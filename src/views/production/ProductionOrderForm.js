@@ -136,6 +136,8 @@ function ProductionOrderForm({ orderId, isOpen, toggle, onSuccess, initialValues
   // El back rechazó bajar una cantidad por debajo de lo asignado/recibido: se pide un motivo y se reintenta.
   const [needsQtyReason, setNeedsQtyReason] = useState(false);
   const [qtyReason, setQtyReason] = useState("");
+  // Líneas guardadas que el usuario quitó en esta edición; si las vuelve a agregar se reusa su id.
+  const [removedLines, setRemovedLines] = useState([]);
 
   // Formulario para agregar items
   const [itemForm, setItemForm] = useState(createEmptyItemForm);
@@ -429,11 +431,13 @@ function ProductionOrderForm({ orderId, isOpen, toggle, onSuccess, initialValues
     setError("");
     setNeedsQtyReason(false);
     setQtyReason("");
+    setRemovedLines([]);
   };
 
   useEffect(() => {
     setNeedsQtyReason(false);
     setQtyReason("");
+    setRemovedLines([]);
   }, [orderId, isOpen]);
 
   const loadPackingMaterials = async () => {
@@ -558,9 +562,27 @@ function ProductionOrderForm({ orderId, isOpen, toggle, onSuccess, initialValues
           },
         ];
 
+    // Si el usuario quitó una línea guardada y la vuelve a agregar (p. ej. para cambiar tallas
+    // de un cincho), se reusa su id: así el back la actualiza en vez de intentar borrarla,
+    // lo que falla con «No se puede quitar la línea … porque tiene tareas».
+    const usedIds = new Set(formData.items.map((row) => row.id).filter(Boolean));
+    const itemsWithIds = newItems.map((row) => {
+      const brandKey = String(row.brandName || "").trim().toUpperCase();
+      const idx = removedLines.findIndex(
+        (old) =>
+          !usedIds.has(old.id)
+          && Number(old.productId) === Number(row.productId)
+          && Number(old.colorId || 0) === Number(row.colorId || 0)
+          && String(old.brandName || "").trim().toUpperCase() === brandKey
+      );
+      if (idx < 0) return row;
+      usedIds.add(removedLines[idx].id);
+      return { ...row, id: removedLines[idx].id };
+    });
+
     setFormData({
       ...formData,
-      items: [...formData.items, ...newItems],
+      items: [...formData.items, ...itemsWithIds],
     });
 
     setItemForm(createEmptyItemForm());
@@ -570,6 +592,10 @@ function ProductionOrderForm({ orderId, isOpen, toggle, onSuccess, initialValues
   };
 
   const handleRemoveItem = (index) => {
+    const removed = formData.items[index];
+    if (removed?.id) {
+      setRemovedLines((prev) => [...prev.filter((old) => old.id !== removed.id), removed]);
+    }
     const newItems = formData.items.filter((_, i) => i !== index);
     setFormData({
       ...formData,
