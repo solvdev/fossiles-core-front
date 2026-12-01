@@ -29,6 +29,7 @@ import {
   isConsolidatedTask,
   leftoverQuantity,
   lineFromItem,
+  isPriorityOrder,
   orderPrioritiesFromSelection,
   packGroupLines,
   packOrderLines,
@@ -41,8 +42,8 @@ import {
 const DRAFT_KEY = "dayplanner.draft.v1";
 /** Valor del filtro de familia que deja solo las OPV de Luis Felipe. */
 export const LF_FILTER = "LF";
-/** Tipos de OP que siempre aparecen en el filtro (las OPL tienen su propia sección). */
-const BASE_FAMILIES = ["OPK", "OPV", "OPI", "OPCK", "OPD"];
+/** Tipos de OP que siempre aparecen en el filtro (OPL y OPCK van en la sección de prioridad). */
+const BASE_FAMILIES = ["OPK", "OPV", "OPI", "OPD"];
 /** El servidor devuelve a lo más 200 OPs por consulta (TaskOrganizerService). */
 const ORDERS_PAGE_SIZE = 200;
 /** Cuántas OPs piden sus ítems a la vez. */
@@ -236,7 +237,7 @@ export default function useDayPlanner() {
       setOrders(list);
       setTotalElements(Number(data?.totalElements) || list.length);
       setSelectedIds((prev) => (prev === null
-        ? list.filter((o) => o.onlineSale).map((o) => o.id)
+        ? list.filter(isPriorityOrder).map((o) => o.id)
         : prev.filter((id) => list.some((o) => o.id === id))));
       // Un borrador restaurado puede haberse quedado atrás: alguien más pudo tomar unidades.
       const draftOrderIds = !restoredCheck.current
@@ -269,12 +270,13 @@ export default function useDayPlanner() {
   useEffect(() => { loadOrders(); }, [loadOrders]);
 
   const ids = useMemo(() => selectedIds || [], [selectedIds]);
-  // Lo que se marca trae sus productos (las OPL vienen premarcadas, así que sus productos van primero).
+  // Lo que se marca trae sus productos (OPL y OPCK vienen premarcadas, así que sus productos van primero).
   useEffect(() => {
     if (ids.length > 0 && orders.length > 0) ensureItems(ids);
   }, [ids, orders.length, ensureItems]);
-  const oplOrders = useMemo(() => orders.filter((o) => o.onlineSale), [orders]);
-  const otherOrdersAll = useMemo(() => orders.filter((o) => !o.onlineSale), [orders]);
+  // Sección de prioridad: OPL y luego OPCK (el servidor ya las manda en ese orden).
+  const priorityOrders = useMemo(() => orders.filter(isPriorityOrder), [orders]);
+  const otherOrdersAll = useMemo(() => orders.filter((o) => !isPriorityOrder(o)), [orders]);
   const families = useMemo(
     () => [
       "ALL",
@@ -309,8 +311,8 @@ export default function useDayPlanner() {
     });
   }, []);
 
-  const markSection = useCallback((onlineSale) => {
-    const sectionIds = (onlineSale ? oplOrders : otherOrders).map((o) => o.id);
+  const markSection = useCallback((priority) => {
+    const sectionIds = (priority ? priorityOrders : otherOrders).map((o) => o.id);
     setSelectedIds((prev) => {
       const cur = prev || [];
       const all = sectionIds.length > 0 && sectionIds.every((id) => cur.includes(id));
@@ -318,7 +320,7 @@ export default function useDayPlanner() {
         ? cur.filter((id) => !sectionIds.includes(id))
         : [...cur, ...sectionIds.filter((id) => !cur.includes(id))];
     });
-  }, [oplOrders, otherOrders]);
+  }, [priorityOrders, otherOrders]);
 
   const selectedOrders = useMemo(
     () => ids.map((id) => orders.find((o) => o.id === id)).filter(Boolean),
@@ -534,7 +536,8 @@ export default function useDayPlanner() {
     const clientId = `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
     const task = {
       clientId, orderId: order.id, orderCode: order.code, family: order.family || null,
-      onlineSale: !!order.onlineSale, luisFelipe: !!order.luisFelipe,
+      onlineSale: !!order.onlineSale, kioskClient: isPriorityOrder(order) && !order.onlineSale,
+      luisFelipe: !!order.luisFelipe,
       groupId: order.groupId || null, groupCode: order.groupCode || null,
       customerName: order.customerName || null, lines: [],
     };
@@ -771,7 +774,7 @@ export default function useDayPlanner() {
     // pasos
     step, reached, goTo,
     // paso 1
-    orders, oplOrders, otherOrders, families, hasMoreOrders: totalElements > ORDERS_PAGE_SIZE,
+    orders, priorityOrders, otherOrders, families, hasMoreOrders: totalElements > ORDERS_PAGE_SIZE,
     loading, loadError, loadOrders, ensureItems, itemsLoading,
     selectedIds: ids, selectedOrders, toggleOrder, markSection,
     search, setSearch, familyFilter, setFamilyFilter,

@@ -84,3 +84,39 @@ export const cancelLeatherMovement = async (id, reason) => {
   return handleResponse(res, 'Error al anular movimiento');
 };
 
+
+// ─── Requisición de cuero (Materiales entrega por tarea) ───────
+export const getLeatherRequisitionQueue = async () => {
+  const res = await fetch(`${API_URL}/leather/requisitions/queue`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener el cuero por entregar');
+};
+
+export const createLeatherRequisition = async (data) => {
+  const res = await fetch(`${API_URL}/leather/requisitions`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(data),
+  });
+  return handleResponse(res, 'Error al registrar la requisición de cuero');
+};
+
+export const getLeatherRequisitions = async (from, to) => {
+  const params = new URLSearchParams();
+  if (from) params.append('from', from);
+  if (to) params.append('to', to);
+  const res = await fetch(`${API_URL}/leather/requisitions?${params}`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener las requisiciones de cuero');
+};
+
+let leatherModeCache = null;
+/** ¿El cuero de las tareas ya solo lo entrega Materiales? Se pide una vez por carga de página. */
+export const getLeatherRequisitionMode = () => {
+  if (!leatherModeCache) {
+    leatherModeCache = Promise.resolve()
+      .then(() => fetch(`${API_URL}/leather/requisitions/mode`, { headers: headers() }))
+      .then((res) => handleResponse(res, 'Error al consultar la entrega de cuero'))
+      .catch(() => {
+        leatherModeCache = null;
+        return { materialsOwnsLeather: false, canDeliver: true };
+      });
+  }
+  return leatherModeCache;
+};

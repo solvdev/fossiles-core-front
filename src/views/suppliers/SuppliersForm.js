@@ -20,6 +20,8 @@ import {
   normalizeSupplierCode,
 } from "services/supplierService";
 import { enterMovesNext, Kbd } from "hooks/useKeyboard";
+import { lookupTaxpayerByNit } from "services/kioskPosService";
+import { formatFelCustomerName, isValidGuatemalaNit, normalizeNit } from "views/kiosks/pos/posUtils";
 
 const EMPTY = {
   code: "",
@@ -39,6 +41,8 @@ function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // Consulta del NIT en FEL (la misma que usan Clientes y el POS): trae el nombre fiscal.
+  const [nitLookup, setNitLookup] = useState({ loading: false, nit: "", name: "", message: "" });
   const nameRef = useRef(null);
 
   useEffect(() => {
@@ -85,6 +89,37 @@ function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }
   };
 
   const set = (field) => (e) => setFormData({ ...formData, [field]: e.target.value });
+
+  /** Consulta el NIT y pone el nombre fiscal en Nombre y en Nombre en el cheque si están vacíos. */
+  const lookupNit = async ({ quiet = false } = {}) => {
+    const nit = normalizeNit(formData.nit);
+    if (!nit || nit === "CF") {
+      if (!quiet) setNitLookup({ loading: false, nit: "", name: "", message: "Ingrese el NIT del proveedor." });
+      return;
+    }
+    if (quiet && nit === nitLookup.nit) return;
+    if (!isValidGuatemalaNit(nit)) {
+      setNitLookup({ loading: false, nit, name: "", message: "El NIT ingresado no es válido." });
+      return;
+    }
+    setNitLookup({ loading: true, nit, name: "", message: "" });
+    try {
+      const result = await lookupTaxpayerByNit(nit);
+      const satName = formatFelCustomerName(result?.customerName || "");
+      const resolvedNit = normalizeNit(result?.taxId || nit) || nit;
+      setNitLookup({ loading: false, nit: resolvedNit, name: satName, message: satName ? "" : "El NIT no devolvió nombre." });
+      if (satName) {
+        setFormData((prev) => ({
+          ...prev,
+          nit: resolvedNit,
+          name: prev.name.trim() ? prev.name : satName,
+          payeeName: prev.payeeName.trim() ? prev.payeeName : satName,
+        }));
+      }
+    } catch (err) {
+      setNitLookup({ loading: false, nit, name: "", message: err.message || "No se pudo consultar el NIT." });
+    }
+  };
 
   const codeProblem = (raw) => {
     if (!raw.trim()) return "";
@@ -182,8 +217,51 @@ function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }
             <Col md="6">
               <FormGroup>
                 <Label for="sup-nit">NIT *</Label>
-                <Input id="sup-nit" type="text" value={formData.nit} onChange={set("nit")} invalid={!!errors.nit} />
+                <div className="d-flex" style={{ gap: 6 }}>
+                  <Input
+                    id="sup-nit"
+                    type="text"
+                    value={formData.nit}
+                    onChange={(e) => {
+                      setNitLookup((cur) => ({ ...cur, name: "", message: "" }));
+                      setFormData({ ...formData, nit: e.target.value });
+                    }}
+                    onBlur={() => lookupNit({ quiet: true })}
+                    invalid={!!errors.nit}
+                  />
+                  <Button
+                    type="button"
+                    color="info"
+                    className="m-0"
+                    style={{ whiteSpace: "nowrap" }}
+                    disabled={loading || nitLookup.loading}
+                    onClick={() => lookupNit()}
+                  >
+                    {nitLookup.loading ? "Consultando…" : "Consultar"}
+                  </Button>
+                </div>
                 {errors.nit && <div className="text-danger small">{errors.nit}</div>}
+                {nitLookup.message && <div className="text-danger small">{nitLookup.message}</div>}
+                {nitLookup.name && (
+                  <small className="text-muted d-block">
+                    Nombre en SAT: <strong>{nitLookup.name}</strong>
+                    {formData.name.trim() !== nitLookup.name && (
+                      <>
+                        {" · "}
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0 align-baseline"
+                          onClick={() => setFormData((prev) => ({ ...prev, name: nitLookup.name }))}
+                        >
+                          Usar este nombre
+                        </button>
+                      </>
+                    )}
+                  </small>
+                )}
+                {!nitLookup.name && !nitLookup.message && !errors.nit && (
+                  <small className="text-muted d-block">Al salir del campo se consulta el NIT y se pone el nombre.</small>
+                )}
               </FormGroup>
             </Col>
             <Col md="6">

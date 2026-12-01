@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import useLeatherByMaterials from "hooks/useLeatherByMaterials";
 import { useSearchParams } from "react-router-dom";
 import {
   Button, Card, CardHeader, CardBody, CardTitle, Table, Alert,
@@ -104,6 +105,8 @@ const fuzzyTextFilterFn = (rows, id, filterValue) =>
 fuzzyTextFilterFn.autoRemove = val => !val || !val.length;
 
 function LeatherInventory() {
+  // Con la requisición encendida, el cuero de las tareas lo entrega Materiales; aquí queda el kardex.
+  const { byMaterials: cueroPorMateriales } = useLeatherByMaterials();
   const [searchParams, setSearchParams] = useSearchParams();
   // ─── Estado global ─────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState("inventory");
@@ -2333,6 +2336,12 @@ function LeatherInventory() {
               </FormGroup>
             </Col>
           </Row>
+          {cueroPorMateriales && deliveryMode === "WITH_PO" && (
+            <Alert color="warning" className="py-2">
+              El cuero de las tareas lo entrega Materiales por requisición (Entrega de Materiales → Cuero por entregar).
+              Aquí solo se pueden registrar órdenes que todavía no tienen tareas.
+            </Alert>
+          )}
           {quickLeatherOptions.length > 0 && (
             <Alert color="light" className="py-2">
               <strong>Cueros principales / más usados:</strong>

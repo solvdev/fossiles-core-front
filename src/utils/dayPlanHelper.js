@@ -84,6 +84,7 @@ function emptyTask(order, newId) {
     orderCode: order.code,
     family: order.family || null,
     onlineSale: !!order.onlineSale,
+    kioskClient: !order.onlineSale && isPriorityOrder(order),
     luisFelipe: !!order.luisFelipe,
     groupId: order.groupId || null,
     groupCode: order.groupCode || null,
@@ -301,9 +302,12 @@ export function capacityStatus(baseHours, capacity) {
 export function suggestGrouping(orders, selectedIds, existing = [], opts = {}) {
   const byId = new Map((orders || []).map((o) => [o.id, o]));
   const chosen = (selectedIds || []).map((id) => byId.get(id)).filter(Boolean);
+  // OPL, luego OPCK (en el orden del listado), luego el resto en el orden en que se marcaron.
+  // Las OPCK sí cuentan contra el cupo, pero lo toman antes que las demás.
   const oplFirst = [
     ...(orders || []).filter((o) => o.onlineSale && selectedIds.includes(o.id)),
-    ...chosen.filter((o) => !o.onlineSale),
+    ...(orders || []).filter((o) => !o.onlineSale && isPriorityOrder(o) && selectedIds.includes(o.id)),
+    ...chosen.filter((o) => !isPriorityOrder(o)),
   ];
   const picks = opts.picks || {};
   const perUnitOf = (item) => item.prdTimePerUnit || DEFAULT_HOURS_PER_UNIT;
@@ -382,12 +386,13 @@ export function splitOverflow(task, order, opts = {}) {
 export function sortTasksBySelection(tasks, orders, selectedIds) {
   const rank = new Map((selectedIds || []).map((id, i) => [id, i]));
   const position = new Map((orders || []).map((o, i) => [o.id, i]));
-  const weight = (t) => (t.onlineSale ? -1 : rank.has(t.orderId) ? rank.get(t.orderId) : 1e6);
+  // OPL primero, luego OPCK; el resto en el orden en que se marcaron.
+  const weight = (t) => (t.onlineSale ? -2 : t.kioskClient ? -1 : rank.has(t.orderId) ? rank.get(t.orderId) : 1e6);
   return [...(tasks || [])].sort((a, b) => {
     const wa = weight(a);
     const wb = weight(b);
     if (wa !== wb) return wa - wb;
-    if (wa === -1) return (position.get(a.orderId) ?? 0) - (position.get(b.orderId) ?? 0);
+    if (wa < 0) return (position.get(a.orderId) ?? 0) - (position.get(b.orderId) ?? 0);
     return 0;
   });
 }
@@ -488,13 +493,30 @@ export function buildDayPlanPayload(tasks, ctx) {
  * Prioridad de las OPs que no son OPL: el orden en que se marcaron, desde 2
  * (0 y 1 están reservados para venta en línea y kiosko; el servidor descarta lo que pase de 99).
  */
+/**
+ * OPs con lugar reservado en la cola: ventas en línea (OPL) y cliente kiosko (OPCK).
+ * Van en la sección de prioridad, premarcadas, y no toman prioridad manual.
+ */
+export function isPriorityOrder(o) {
+  return !!o && (!!o.onlineSale || !!o.kioskClient || o.family === "OPCK");
+}
+
+/** OPCK metida en las últimas 48 h: se marca «Nueva» para que no pase desapercibida. */
+export function isRecentOrder(o, now = Date.now()) {
+  if (!o?.createdAt) return false;
+  const t = new Date(o.createdAt).getTime();
+  return Number.isFinite(t) && now - t <= 48 * 3600 * 1000;
+}
+
 export function orderPrioritiesFromSelection(orders, selectedIds) {
   const byId = new Map((orders || []).map((o) => [o.id, o]));
   const map = {};
   let next = 2;
   (selectedIds || []).forEach((id) => {
     const o = byId.get(id);
-    if (!o || o.onlineSale) return;
+    // OPL y OPCK no toman prioridad manual: su lugar lo da el tipo (antes las OPCK la recibían
+    // y quedaban detrás de lo que se marcó primero).
+    if (!o || isPriorityOrder(o)) return;
     map[String(id)] = Math.min(next++, 99);
   });
   return map;

@@ -127,6 +127,7 @@ import SupplierStatement from "views/accounting/SupplierStatement.js";
 import SupplierPaymentsList from "views/accounting/SupplierPaymentsList.js";
 import PaymentSettings from "views/accounting/PaymentSettings.js";
 import KioskRents from "views/accounting/KioskRents.js";
+import ManualJournal from "views/accounting/ManualJournal.js";
 import PayrollRuns from "views/payroll/PayrollRuns.js";
 import EmployeeCharges from "views/payroll/EmployeeCharges.js";
 import PayrollIncidents from "views/payroll/PayrollIncidents.js";
@@ -1506,6 +1507,20 @@ const routes = [
         permissions: {
           view: "CONTABILIDAD.PAGOS_PROVEEDORES.CONFIGURAR",
           edit: "CONTABILIDAD.PAGOS_PROVEEDORES.CONFIGURAR",
+        },
+      },
+      {
+        path: "/accounting/journal-entries",
+        name: "Partidas contables",
+        mini: "PC",
+        component: <ManualJournal />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.PARTIDAS.VER",
+          create: "CONTABILIDAD.PARTIDAS.CREAR",
+          edit: "CONTABILIDAD.PARTIDAS.CREAR",
+          delete: "CONTABILIDAD.PARTIDAS.ANULAR",
         },
       },
       {
