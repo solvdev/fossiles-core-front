@@ -947,9 +947,12 @@ function TasksByTable() {
         && t.status !== "AWAITING_WAREHOUSE"
         && matchesSearchTerm(t)
     ).sort((a, b) => {
-      const aOpl = String(a.productionOrderCode || "").toUpperCase().startsWith("OPL") ? 0 : 1;
-      const bOpl = String(b.productionOrderCode || "").toUpperCase().startsWith("OPL") ? 0 : 1;
-      if (aOpl !== bOpl) return aOpl - bOpl;
+      // OPL primero, luego OPCK, luego el resto.
+      const rank = (t) => {
+        const code = String(t.productionOrderCode || "").toUpperCase();
+        return code.startsWith("OPL") ? 0 : code.startsWith("OPCK") ? 1 : 2;
+      };
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
       return (a.id || 0) - (b.id || 0);
     }),
     [tableCenterTasks, matchesSearchTerm]

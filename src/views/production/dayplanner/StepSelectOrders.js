@@ -4,6 +4,7 @@ import { formatDateGt } from "utils/dateTimeHelper";
 import { contar } from "utils/textHelper";
 import FamilyBadge from "../dayboard/FamilyBadge";
 import { LF_FILTER } from "./useDayPlanner";
+import { isPriorityOrder, isRecentOrder } from "utils/dayPlanHelper";
 
 const fmt = (n) => (Math.round((n || 0) * 10) / 10).toFixed(1);
 const orderHours = (o) => (o.items
@@ -60,7 +61,7 @@ export function buildOrderRows(visibleOrders, allOrders) {
     }
     if (seen.has(o.groupId)) return;
     seen.add(o.groupId);
-    const members = allOrders.filter((x) => x.groupId === o.groupId && !x.onlineSale);
+    const members = allOrders.filter((x) => x.groupId === o.groupId && !isPriorityOrder(x));
     const list = members.length > 0 ? members : [o];
     rows.push({ key: `g${o.groupId}`, order: mergeGroupOrders(list), members: list });
   });
@@ -83,7 +84,7 @@ function OrderRow({ order, members, selected, number, onToggle, picks, setPick, 
   const setAll = (mode) => visible.forEach((i) => setPick(
     i.productionOrderItemId, mode === "all" ? i.remainingQuantity : mode === "none" ? 0 : null));
   return (
-    <div className={`dp-orow ${selected ? "is-sel" : ""} ${order.onlineSale ? "is-opl" : ""}`}>
+    <div className={`dp-orow ${selected ? "is-sel" : ""} ${isPriorityOrder(order) ? "is-opl" : ""}`}>
       <label className="dp-chk">
         <input
           type="checkbox"
@@ -101,6 +102,9 @@ function OrderRow({ order, members, selected, number, onToggle, picks, setPick, 
             <span className="dp-chip lf" title="OP consolidada: sus órdenes se marcan y se reparten juntas">Consolidada</span>
           ) : order.luisFelipe && (
             <span className="dp-chip lf" title="Se puede juntar con otras en una OP consolidada desde el Tablero">Luis Felipe</span>
+          )}
+          {order.kioskClient && isRecentOrder(order) && (
+            <span className="dp-chip near" title="OPCK metida en las últimas 48 horas">Nueva</span>
           )}
           {order.customerName && <span className="dp-muted">{order.customerName}</span>}
         </div>
@@ -200,12 +204,12 @@ function OrderRow({ order, members, selected, number, onToggle, picks, setPick, 
 }
 
 /**
- * Paso 1: elegir OPs. Las OPL van fijas arriba, con marca de prioridad y ya marcadas; las
+ * Paso 1: elegir OPs. Las OPL y las OPCK van fijas arriba, con marca de prioridad y ya marcadas; las
  * demás van debajo en el orden de prioridad vigente, y el orden en que se marcan es su prioridad.
  */
 export default function StepSelectOrders({ planner }) {
   const {
-    loading, loadError, loadOrders, oplOrders, otherOrders, selectedIds, toggleOrder, markSection,
+    loading, loadError, loadOrders, priorityOrders, otherOrders, selectedIds, toggleOrder, markSection,
     search, setSearch, families, familyFilter, setFamilyFilter, hasMoreOrders, orders, picks, setPick,
     ensureItems,
   } = planner;
@@ -236,16 +240,20 @@ export default function StepSelectOrders({ planner }) {
     );
   }
 
-  const allOpl = oplOrders.length > 0 && oplOrders.every((o) => selectedIds.includes(o.id));
+  const allPriority = priorityOrders.length > 0 && priorityOrders.every((o) => selectedIds.includes(o.id));
+  const priorityLabel = [
+    priorityOrders.some((o) => o.onlineSale) && "OPL · ventas en línea",
+    priorityOrders.some((o) => !o.onlineSale) && "OPCK · cliente kiosko",
+  ].filter(Boolean).join(" y ");
   const allOthers = otherOrders.length > 0 && otherOrders.every((o) => selectedIds.includes(o.id));
   const rowKeyOf = (o) => (o.groupId ? `g${o.groupId}` : `o${o.id}`);
   // El orden de marcado cuenta por fila: una OP consolidada es un solo número.
   const selectedKeys = Array.from(new Set(selectedIds
     .map((id) => orders.find((x) => x.id === id))
-    .filter((x) => x && !x.onlineSale)
+    .filter((x) => x && !isPriorityOrder(x))
     .map(rowKeyOf)));
   const rows = buildOrderRows(otherOrders, orders);
-  const others = orders.filter((o) => !o.onlineSale);
+  const others = orders.filter((o) => !isPriorityOrder(o));
   const familyCount = (f) => (f === "ALL" ? others.length
     : f === LF_FILTER ? others.filter((o) => o.luisFelipe).length
       : others.filter((o) => o.family === f).length);
@@ -257,17 +265,17 @@ export default function StepSelectOrders({ planner }) {
           <div className="dp-x">Hay más de 200 OPs activas y aquí caben 200. Use el buscador para encontrar una OP que no vea.</div>
         </div>
       )}
-      {oplOrders.length > 0 && (
+      {priorityOrders.length > 0 && (
         <div className="dp-sec">
           <div className="dp-sec-h opl">
             <span className="dp-tag">PRIORIDAD</span>
-            <span>OPL · ventas en línea</span>
+            <span>{priorityLabel}</span>
             <span className="dp-sp" />
             <Button className="dp-sm" onClick={() => markSection(true)}>
-              {allOpl ? "Quitar todas" : "Marcar todas"}
+              {allPriority ? "Quitar todas" : "Marcar todas"}
             </Button>
           </div>
-          {oplOrders.map((o) => (
+          {priorityOrders.map((o) => (
             <OrderRow key={o.id} order={o} selected={selectedIds.includes(o.id)} number={0} onToggle={toggleOrder} picks={picks} setPick={setPick} ensureItems={ensureItems} />
           ))}
         </div>
