@@ -761,11 +761,17 @@ function ExchangeSlipWizard({ isOpen, onClose, kioskLocationId, kioskCode, kiosk
       return { ...preview, givenItems, returnedItems };
     }
     const productReturned = sumGivenLineAmounts(editedReturnedItems);
+    // Redondeo acumulado (igual que el back): 2 × 230.525 suma 461.05, no 230.53 + 230.53 = 461.06.
+    let givenExactRunning = 0;
+    let givenRoundedRunning = 0;
     const editedGivenItems = givenItems.map((line, index) => {
       const key = givenLines[index]?.lineKey;
       const unit = Number(editGivenUnitPrices[key] || line.unitPrice || 0);
       const qty = Number(line.quantity || 0);
-      const lineTotal = Number((unit * qty).toFixed(2));
+      givenExactRunning += unit * qty;
+      const roundedRunning = Math.round((givenExactRunning + Number.EPSILON) * 100) / 100;
+      const lineTotal = Math.round((roundedRunning - givenRoundedRunning) * 100) / 100;
+      givenRoundedRunning = roundedRunning;
       return { ...line, unitPrice: unit, lineTotal };
     });
     const productGiven = sumGivenLineAmounts(editedGivenItems);
@@ -1504,24 +1510,18 @@ function ExchangeSlipWizard({ isOpen, onClose, kioskLocationId, kioskCode, kiosk
                   {differenceMode === DIFFERENCE_NONE
                     && exchangeMode === "SALE"
                     && Number(displayPreview.catalogDifferenceAmount || 0) > 0.009 && (
-                    <Alert color="warning" className="mt-3 mb-0 small">
-                      <strong>El precio de hoy es mayor.</strong> Lo que ingresa se pagó a{" "}
-                      {formatCurrency(displayPreview.returnedAmount)} y lo que se entrega vale{" "}
-                      {formatCurrency(displayPreview.catalogGivenAmount)} a precio de catálogo (diferencia{" "}
-                      {formatCurrency(displayPreview.catalogDifferenceAmount)}). Con &quot;Sin diferencia&quot; no se
-                      cobra ni se factura; la supervisora autoriza el movimiento.{" "}
-                      Si el cliente va a pagar la diferencia, cóbrala aquí con factura.
-                      <div className="mt-2">
-                        <Button
-                          color="warning"
-                          size="sm"
-                          onClick={() => void handlePreview({ chargeDifference: true })}
-                          disabled={loading}
-                        >
-                          {loading ? "Calculando..." : "Cobrar la diferencia con factura"}
-                        </Button>
-                      </div>
-                    </Alert>
+                    <p className="small text-muted mt-2 mb-0">
+                      A precio de hoy: {formatCurrency(displayPreview.catalogGivenAmount)}.{" "}
+                      <Button
+                        color="link"
+                        size="sm"
+                        className="p-0 align-baseline small"
+                        onClick={() => void handlePreview({ chargeDifference: true })}
+                        disabled={loading}
+                      >
+                        Cobrar {formatCurrency(displayPreview.catalogDifferenceAmount)}
+                      </Button>
+                    </p>
                   )}
                   {canEditPrices ? (
                     <Button
