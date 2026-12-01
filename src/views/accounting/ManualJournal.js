@@ -9,7 +9,6 @@ import {
   updateLedgerAccount,
   voidJournalEntry,
 } from "services/manualJournalService";
-import { getCostCenters } from "services/costCenterService";
 import { enterMovesNext, Kbd, useHotkeys } from "hooks/useKeyboard";
 import { showError, showSuccess } from "utils/notificationHelper";
 import "./SupplierPayments.css";
@@ -36,7 +35,7 @@ const toCents = (text) => {
   return Number.isFinite(value) ? Math.round(value * 100) : NaN;
 };
 const firstOfMonth = (iso) => `${String(iso).slice(0, 7)}-01`;
-const emptyLine = () => ({ key: Math.random().toString(36).slice(2), account: "", description: "", costCenterId: "", debit: "", credit: "" });
+const emptyLine = () => ({ key: Math.random().toString(36).slice(2), account: "", description: "", debit: "", credit: "" });
 /** «1.1.1.01 — Caja» o «1.1.1.01» → «1.1.1.01». */
 const codeOf = (text) => String(text || "").split(" — ")[0].replace(/\s+/g, "").toUpperCase();
 
@@ -48,7 +47,6 @@ export default function ManualJournal() {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(null);
   const [accounts, setAccounts] = useState({ rows: [], canEdit: false });
-  const [costCenters, setCostCenters] = useState([]);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [catalog, setCatalog] = useState(null);
@@ -77,7 +75,6 @@ export default function ManualJournal() {
   useEffect(() => {
     load();
     loadAccounts();
-    getCostCenters().then((list) => setCostCenters(Array.isArray(list) ? list : [])).catch(() => setCostCenters([]));
   }, [load, loadAccounts]);
 
   const accountByCode = useMemo(() => new Map(accounts.rows.map((a) => [a.code, a])), [accounts]);
@@ -167,7 +164,6 @@ export default function ManualJournal() {
         lines: lines.map((l) => ({
           accountCode: codeOf(l.account),
           description: l.description.trim() || null,
-          costCenterId: l.costCenterId ? Number(l.costCenterId) : null,
           debit: toCents(l.debit) / 100,
           credit: toCents(l.credit) / 100,
         })),
@@ -210,7 +206,6 @@ export default function ManualJournal() {
         Cuenta: l.accountCode,
         "Nombre de la cuenta": l.accountName,
         "Detalle de la línea": l.description || "",
-        "Centro de costo": l.costCenterName || "",
         Debe: Number(l.debit),
         Haber: Number(l.credit),
       }))
@@ -378,20 +373,19 @@ export default function ManualJournal() {
                           )}
                           <table className="mj-lines">
                             <thead>
-                              <tr><th>Cuenta</th><th>Detalle</th><th>Centro de costo</th><th className="spy-num">Debe</th><th className="spy-num">Haber</th></tr>
+                              <tr><th>Cuenta</th><th>Detalle</th><th className="spy-num">Debe</th><th className="spy-num">Haber</th></tr>
                             </thead>
                             <tbody>
                               {(r.lines || []).map((l, i) => (
                                 <tr key={i}>
                                   <td><span className="mj-code">{l.accountCode}</span> {l.accountName}</td>
                                   <td className="spy-sub">{l.description}</td>
-                                  <td className="spy-sub">{l.costCenterName || ""}</td>
                                   <td className="spy-num">{Number(l.debit) ? fmtMoney(l.debit) : ""}</td>
                                   <td className="spy-num">{Number(l.credit) ? fmtMoney(l.credit) : ""}</td>
                                 </tr>
                               ))}
                               <tr className="mj-sum">
-                                <td colSpan={3}>Sumas iguales</td>
+                                <td colSpan={2}>Sumas iguales</td>
                                 <td className="spy-num">{fmtMoney(r.total)}</td>
                                 <td className="spy-num">{fmtMoney(r.total)}</td>
                               </tr>
@@ -439,9 +433,8 @@ export default function ManualJournal() {
                 <table className="mj-edit">
                   <thead>
                     <tr>
-                      <th style={{ width: "26%" }}>Cuenta</th>
+                      <th style={{ width: "30%" }}>Cuenta</th>
                       <th>Detalle <span className="spy-sub">(opcional)</span></th>
-                      <th style={{ width: "16%" }}>Centro de costo</th>
                       <th style={{ width: "13%" }} className="spy-num">Debe</th>
                       <th style={{ width: "13%" }} className="spy-num">Haber</th>
                       <th style={{ width: 36 }}><span className="sr-only">Quitar</span></th>
@@ -466,13 +459,6 @@ export default function ManualJournal() {
                               onChange={(e) => setLine(l.key, "description", e.target.value)} />
                           </td>
                           <td>
-                            <Input type="select" bsSize="sm" value={l.costCenterId} aria-label={`Centro de costo línea ${i + 1}`}
-                              onChange={(e) => setLine(l.key, "costCenterId", e.target.value)}>
-                              <option value="">—</option>
-                              {costCenters.map((c) => <option key={c.id} value={c.id}>{c.code ? `${c.code} · ` : ""}{c.name}</option>)}
-                            </Input>
-                          </td>
-                          <td>
                             <Input bsSize="sm" inputMode="decimal" className="mj-amount" value={l.debit} aria-label={`Debe línea ${i + 1}`}
                               onChange={(e) => setLine(l.key, "debit", e.target.value)} invalid={Number.isNaN(toCents(l.debit))} />
                           </td>
@@ -490,7 +476,7 @@ export default function ManualJournal() {
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td colSpan={3}>
+                      <td colSpan={2}>
                         <button type="button" className="spy-btn" onClick={addLine}>+ Agregar línea</button>
                         <span className="spy-sub" style={{ marginLeft: 8 }}>La línea nueva trae lo que falta para cuadrar.</span>
                       </td>
@@ -499,7 +485,7 @@ export default function ManualJournal() {
                       <td />
                     </tr>
                     <tr>
-                      <td colSpan={3} />
+                      <td colSpan={2} />
                       <td colSpan={2} className={`spy-num mj-diff ${difference === 0 && totals.debit > 0 ? "ok" : "bad"}`}>
                         {difference === 0 && totals.debit > 0 ? "Cuadra" : `Diferencia ${fmtMoney(Math.abs(difference) / 100)}`}
                       </td>
