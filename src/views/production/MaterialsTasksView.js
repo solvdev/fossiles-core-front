@@ -700,7 +700,9 @@ const MaterialsTasksView = () => {
                   <i className="nc-icon nc-bag-16 mr-1" />
                   {product.productName || product.productCode}
                   {product.colorName && (
-                    <span className="text-muted"> - {product.colorName}</span>
+                    <Badge color="dark" className="ml-2" style={{ fontSize: "0.85em" }} title="Color del producto">
+                      Color: {product.colorName}
+                    </Badge>
                   )}
                   <Badge color="primary" className="ml-2">x{product.quantity}</Badge>
                 </h6>
@@ -749,7 +751,18 @@ const MaterialsTasksView = () => {
                             />
                           </td>
                           <td><code>{mat.materialSku}</code></td>
-                          <td>{mat.materialName}</td>
+                          <td>
+                            {mat.materialName}
+                            {mat.colorVariant && (
+                              <Badge
+                                color="warning"
+                                className="ml-1"
+                                title={mat.baseMaterialName ? `En otros colores: ${mat.baseMaterialName}` : "Material del color del producto"}
+                              >
+                                del color
+                              </Badge>
+                            )}
+                          </td>
                           <td className="text-right">{mat.quantityPerUnit}</td>
                           <td className="text-right font-weight-bold">{mat.totalQuantity}</td>
                           <td className="text-right">{mat.availableStock ?? "-"}</td>
@@ -1139,7 +1152,7 @@ const MaterialsTasksView = () => {
                                         <strong>{(block.productCode || "").trim() || "—"}</strong>
                                         <span className="ml-2">{block.productName || "Producto"}</span>
                                         {block.colorName ? (
-                                          <span className="text-muted ml-1">— {block.colorName}</span>
+                                          <Badge color="dark" className="ml-1">Color: {block.colorName}</Badge>
                                         ) : null}
                                       </div>
                                       <Badge color="info">Piezas {block.pieceQty}</Badge>
@@ -1165,7 +1178,15 @@ const MaterialsTasksView = () => {
                                           {block.recipe.map((m) => (
                                             <tr key={m.materialId}>
                                               <td><code>{m.materialSku || "—"}</code></td>
-                                              <td>{m.materialName || "—"}</td>
+                                              <td>
+                                                {m.materialName || "—"}
+                                                {m.colorVariant && (
+                                                  <Badge color="warning" className="ml-1"
+                                                    title={m.baseMaterialName ? `En otros colores: ${m.baseMaterialName}` : "Material del color del producto"}>
+                                                    del color
+                                                  </Badge>
+                                                )}
+                                              </td>
                                               <td className="text-right">{m.quantityPerUnit}</td>
                                               <td className="text-right font-weight-bold">{m.totalQuantity}</td>
                                               <td className="text-right">{m.availableStock}</td>
