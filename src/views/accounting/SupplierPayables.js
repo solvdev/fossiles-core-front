@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import {
   createPayableDocument,
   createSupplierPayment,
+  updatePayableDocument,
   downloadPayablesTemplate,
   generateRentPayables,
   getPayables,
@@ -193,7 +194,19 @@ export default function SupplierPayables() {
     }
   };
 
-  const openDocument = () => setDocForm({ payee: "", concept: "", number: "", issueDate: data.today, dueDate: data.today, amount: "" });
+  const openDocument = (kind = "MANUAL") =>
+    setDocForm({ id: null, kind, payee: "", concept: kind === "OPENING" ? "Saldo inicial" : "", number: "", issueDate: data.today, dueDate: data.today, amount: "" });
+  const editDocument = (row) =>
+    setDocForm({
+      id: row.documentId,
+      kind: row.kind === "SALDO_INICIAL" ? "OPENING" : row.kind === "RENTA" ? "RENT" : "MANUAL",
+      payee: row.supplierName || row.payeeName || "",
+      concept: row.concept || "",
+      number: row.invoiceNumber || "",
+      issueDate: String(row.orderDate || data.today).slice(0, 10),
+      dueDate: String(row.dueDate || data.today).slice(0, 10),
+      amount: Number(row.total).toFixed(2),
+    });
   const setDoc = (name, value) => setDocForm((f) => ({ ...f, [name]: value }));
 
   const submitDocument = async () => {
@@ -203,10 +216,12 @@ export default function SupplierPayables() {
     if (!Number.isFinite(amount) || amount <= 0) return showError("Indique el monto.");
     if (!docForm.issueDate || !docForm.dueDate) return showError("Indique la fecha y cuándo vence.");
     if (docForm.dueDate < docForm.issueDate) return showError("«Vence» no puede ser anterior a la fecha.");
-    const supplier = suppliers.find((x) => String(x.name || "").trim().toLowerCase() === docForm.payee.trim().toLowerCase());
+    const typed = docForm.payee.trim().toLowerCase();
+    const supplier = suppliers.find((x) => String(x.name || "").trim().toLowerCase() === typed)
+      || suppliers.find((x) => x.code && String(x.code).toLowerCase() === typed);
     setBusy(true);
     try {
-      await createPayableDocument({
+      const body = {
         supplierId: supplier ? supplier.id : null,
         payeeName: docForm.payee.trim(),
         concept: docForm.concept.trim(),
@@ -214,9 +229,12 @@ export default function SupplierPayables() {
         issueDate: docForm.issueDate,
         dueDate: docForm.dueDate,
         amount: Number(amount.toFixed(2)),
-      });
+        kind: docForm.kind,
+      };
+      if (docForm.id) await updatePayableDocument(docForm.id, body);
+      else await createPayableDocument(body);
       setData(await getPayables(scope));
-      showSuccess("Documento por pagar guardado.");
+      showSuccess(docForm.id ? "Documento corregido." : docForm.kind === "OPENING" ? "Saldo inicial guardado." : "Documento por pagar guardado.");
       setDocForm(null);
     } catch (e) {
       showError(e.message);
@@ -333,7 +351,8 @@ export default function SupplierPayables() {
                   Plantilla de saldos
                 </button>
                 <button type="button" className="spy-btn" disabled={busy} onClick={() => fileRef.current?.click()}>Subir saldos</button>
-                <button type="button" className="spy-btn primary" disabled={busy} onClick={openDocument}>Nuevo documento por pagar</button>
+                <button type="button" className="spy-btn" disabled={busy} onClick={() => openDocument("OPENING")}>Saldo inicial a mano</button>
+                <button type="button" className="spy-btn primary" disabled={busy} onClick={() => openDocument("MANUAL")}>Nuevo documento por pagar</button>
                 <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={handleFile} />
               </>
             )}
@@ -417,6 +436,9 @@ export default function SupplierPayables() {
                     <td className="spy-num" style={{ fontWeight: 700 }}>{fmtMoney(r.balance)}</td>
                     <td style={{ textAlign: "left", whiteSpace: "nowrap" }}>
                       <span className={`spy-badge spy-s-${r.status}`}>{STATUS_LABEL[r.status]}</span>
+                      {data.canPay && r.documentId && Number(r.paid) === 0 && (
+                        <button type="button" className="spy-linkbtn" style={{ marginLeft: 6 }} onClick={() => editDocument(r)}>Corregir</button>
+                      )}
                       {data.canPay && r.documentId && (
                         <button type="button" className="spy-linkbtn" style={{ marginLeft: 6 }} onClick={() => voidDocument(r)}>Anular</button>
                       )}
@@ -544,16 +566,36 @@ export default function SupplierPayables() {
 
       {/* Documento por pagar a mano */}
       <Modal isOpen={!!docForm} toggle={() => !busy && setDocForm(null)} modalClassName="spy-modal">
-        <ModalHeader toggle={() => !busy && setDocForm(null)}>Nuevo documento por pagar</ModalHeader>
+        <ModalHeader toggle={() => !busy && setDocForm(null)}>
+          {docForm?.id ? "Corregir documento por pagar" : docForm?.kind === "OPENING" ? "Saldo inicial a mano" : "Nuevo documento por pagar"}
+        </ModalHeader>
         <ModalBody>
           {docForm && (
             <div className="spy-form">
-              <div className="spy-sub">Para lo que se debe y no viene de una orden de compra: servicios, fletes, facturas anteriores.</div>
+              <div className="spy-sub">
+                {docForm.id
+                  ? "Solo se puede corregir mientras no tenga pagos. El tipo no cambia."
+                  : docForm.kind === "OPENING"
+                    ? "Lo que ya se le debía al proveedor antes de usar el sistema. Uno por uno; para muchos use «Subir saldos»."
+                    : "Para lo que se debe y no viene de una orden de compra: servicios, fletes, facturas anteriores."}
+              </div>
+              {!docForm.id && (
+                <div className="spy-field">
+                  <label htmlFor="doc-kind">Tipo</label>
+                  <Input id="doc-kind" type="select" value={docForm.kind} onChange={(e) => setDoc("kind", e.target.value)}>
+                    <option value="MANUAL">Documento (factura, servicio, flete)</option>
+                    <option value="OPENING">Saldo inicial</option>
+                  </Input>
+                </div>
+              )}
               <div className="spy-field">
                 <label htmlFor="doc-payee">A quién se le debe</label>
                 <Input id="doc-payee" list="doc-suppliers" value={docForm.payee} maxLength={200} onChange={(e) => setDoc("payee", e.target.value)} />
-                <datalist id="doc-suppliers">{suppliers.map((x) => <option key={x.id} value={x.name} />)}</datalist>
-                <small>Si coincide con un proveedor del sistema, queda ligado a él.</small>
+                <datalist id="doc-suppliers">{suppliers.map((x) => <option key={x.id} value={x.name}>{x.code || ""}</option>)}</datalist>
+                <small>
+                  Si coincide con un proveedor del sistema (nombre o código PV), queda ligado a él.{" "}
+                  <Link to="/admin/accounting/suppliers">¿No existe? Créelo en Proveedores.</Link>
+                </small>
               </div>
               <div className="spy-field">
                 <label htmlFor="doc-concept">Concepto</label>
