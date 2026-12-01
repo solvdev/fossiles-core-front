@@ -11,6 +11,7 @@ import {
   setTaskItemLeatherDelivery,
 } from "services/taskService";
 import ConfirmModal from "components/ConfirmModal/ConfirmModal";
+import useLeatherByMaterials from "hooks/useLeatherByMaterials";
 import DatePickerField from "components/common/DatePickerField";
 import { exportRowsToCsv } from "utils/reportExportHelper";
 import { formatDateGt } from "utils/dateTimeHelper";
@@ -68,6 +69,8 @@ export default function DieCutListPanel({ tareas: todas, loading, onReload, only
   }, [todas, onlyTaskIds]);
   const [trabajando, setTrabajando] = useState(null);
   const [confirmacion, setConfirmacion] = useState(null);
+  // Con la requisición encendida el cuero lo entrega Materiales: aquí solo se corta lo que ya lo tiene.
+  const { byMaterials: cueroPorMateriales } = useLeatherByMaterials();
   const [busqueda, setBusqueda] = useState("");
   // "todas" | "sinCuero" | "conCuero" | "aMedias" | "conFecha"
   const [filtro, setFiltro] = useState("todas");
@@ -217,6 +220,36 @@ export default function DieCutListPanel({ tareas: todas, loading, onReload, only
   const pedirCortarTodo = (tarea) => {
     const faltan = (tarea.items || []).filter((i) => !i.dieCutReady);
     const sinCuero = faltan.filter((i) => !i.leatherDelivered && !tarea.leatherDelivered).length;
+    if (cueroPorMateriales) {
+      const cortables = faltan.length - sinCuero;
+      if (cortables === 0) {
+        showError(`${tarea.code || "La tarea"}: ningún producto tiene cuero. Materiales lo entrega por requisición.`);
+        return;
+      }
+      setConfirmacion({
+        tipo: "todo",
+        tone: "info",
+        title: "Cortar lo que tiene cuero",
+        message: `${contar(cortables, "producto")} de ${tarea.code || "la tarea"} ${concordar(cortables, "queda cortado", "quedan cortados")}.`,
+        detail: refTarea(tarea),
+        warning: sinCuero > 0
+          ? `${contar(sinCuero, "producto")} sin cuero ${concordar(sinCuero, "se queda", "se quedan")} sin cortar hasta que Materiales entregue su cuero.`
+          : "Con todo cortado, el sistema le asigna mesa.",
+        confirmText: "Cortar",
+        accion: () =>
+          conBloqueo(
+            `all-${tarea.id}`,
+            () => setTaskDieCutAll(tarea.id, false),
+            (r) => {
+              const t = r?.task;
+              const base = `${t?.code || tarea.code || "Tarea"}: ${contar(r?.cutItems || 0, "producto cortado", "productos cortados")}`;
+              if (t?.desk) return `${base} · pasó a Mesa ${t.desk}`;
+              return base;
+            }
+          ),
+      });
+      return;
+    }
     setConfirmacion({
       tipo: "todo",
       tone: "info",
@@ -490,6 +523,10 @@ export default function DieCutListPanel({ tareas: todas, loading, onReload, only
                             <td>
                               {it.leatherDelivered ? (
                                 <Badge color="success">Entregado</Badge>
+                              ) : cueroPorMateriales ? (
+                                <Badge color="warning" title="Materiales entrega el cuero por requisición">
+                                  Espera Materiales
+                                </Badge>
                               ) : (
                                 <Button
                                   color="warning"

@@ -97,6 +97,7 @@ import DayCapacityBar from "./dayplanner/DayCapacityBar";
 import { capacityStatus, dayCapacity, parseConsolidated } from "utils/dayPlanHelper";
 import { useAuth } from "contexts/AuthContext";
 import useMoveTaskItem from "./hooks/useMoveTaskItem";
+import useLeatherByMaterials from "hooks/useLeatherByMaterials";
 import { MAX_HOURS_PER_DESK, getTaskBaseHours, getTaskExtraHours } from "utils/taskHoursHelper";
 import { formatProductionDuration, workingMinutesBetween } from "utils/productionTimeHelper";
 
@@ -440,6 +441,8 @@ function TasksByTable() {
   const [loadingDaySaleCandidates, setLoadingDaySaleCandidates] = useState(false);
   const [savingDaySaleItems, setSavingDaySaleItems] = useState(false);
   const [showLeatherModal, setShowLeatherModal] = useState(false);
+  // Con la requisición encendida el cuero se entrega en Entrega de Materiales, no desde aquí.
+  const { byMaterials: cueroPorMateriales } = useLeatherByMaterials();
   const [leatherTask, setLeatherTask] = useState(null);
   const [selectedLeatherItems, setSelectedLeatherItems] = useState([]);
   const [leatherSelectionCount, setLeatherSelectionCount] = useState("");
@@ -744,6 +747,10 @@ function TasksByTable() {
   };
 
   const openLeatherDeliveryModal = (task) => {
+    if (cueroPorMateriales) {
+      navigate(`/admin/materials-tasks?tab=leather&q=${encodeURIComponent(task?.code || "")}`);
+      return;
+    }
     const query = task?.productionOrderId
       ? `?openDelivery=1&productionOrderId=${task.productionOrderId}`
       : "?openDelivery=1";
@@ -1417,9 +1424,9 @@ function TasksByTable() {
             size={small}
             style={compact ? style : { fontWeight: 700, minWidth: 220 }}
             onClick={() => openLeatherDeliveryModal(task)}
-            title="Registrar entrega de cuero por producto"
+            title={cueroPorMateriales ? "Materiales entrega el cuero por requisición" : "Registrar entrega de cuero por producto"}
           >
-            {compact ? "Cuero" : actionLabel}
+            {compact ? "Cuero" : cueroPorMateriales ? "Ver en Materiales" : actionLabel}
           </Button>
           {totalItems > 0 && (
             <Badge
