@@ -199,6 +199,16 @@ describe("cuerpo para el servidor", () => {
 });
 
 describe("orden y recorte", () => {
+  test("las OPCK van después de las OPL y antes de lo marcado, aunque se marquen al final", () => {
+    const opl = order(1, "OPL-0042", [item(11, 2, 0.5)]);
+    const opk = order(2, "OPK-0029", [item(21, 2, 0.5)]);
+    const opck = order(3, "OPCK-0107", [item(31, 2, 0.5)]);
+    const tasks = suggestGrouping([opl, opck, opk], [1, 2, 3], [], { newId });
+    const sorted = sortTasksBySelection(tasks, [opl, opck, opk], [1, 2, 3]);
+    expect(sorted.map((t) => t.orderCode)).toEqual(["OPL-0042", "OPCK-0107", "OPK-0029"]);
+    expect(orderPrioritiesFromSelection([opl, opck, opk], [1, 2, 3])).toEqual({ "2": 2 });
+  });
+
   test("las tareas se ordenan: OPL primero y luego por orden de marcado", () => {
     const opl = order(1, "OPL-0042", [item(11, 2, 0.5)]);
     const a = order(2, "OPV-0220", [item(21, 2, 0.5)]);
