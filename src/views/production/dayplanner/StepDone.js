@@ -7,6 +7,7 @@ import { concordar, contar } from "utils/textHelper";
 import { isConsolidatedTask, taskOrderCodes } from "utils/dayPlanHelper";
 import { dayShort } from "./StepReview";
 import DieCutListPanel from "../dayboard/DieCutListPanel";
+import useLeatherByMaterials from "hooks/useLeatherByMaterials";
 
 const fmt = (n) => (Math.round((n || 0) * 10) / 10).toFixed(1);
 
@@ -18,6 +19,8 @@ const fmt = (n) => (Math.round((n || 0) * 10) / 10).toFixed(1);
 export default function StepDone({ planner, cut }) {
   const { result, tasks, date, downloadSheet, printSheet, loadOpsDownload, startOver } = planner;
   const navigate = useNavigate();
+  // Con la requisición encendida, las tareas nuevas esperan el cuero de Materiales antes del corte.
+  const { byMaterials: cueroPorMateriales } = useLeatherByMaterials();
   const [opsData, setOpsData] = useState(null);
   const [opsBusy, setOpsBusy] = useState(false);
   const openOps = async (ymd) => {
@@ -75,6 +78,17 @@ export default function StepDone({ planner, cut }) {
               <Button className="dp-sm" onClick={() => downloadSheet(d)}>⬇ Hoja del {dayShort(d)}</Button>
             </React.Fragment>
           ))}
+        </div>
+      )}
+      {cueroPorMateriales && createdTasks.length > 0 && (
+        <div className="dp-note info">
+          <div className="dp-x">
+            El cuero de {concordar(createdTasks.length, "esta tarea", "estas tareas")} lo entrega Materiales: ya{" "}
+            {concordar(createdTasks.length, "aparece", "aparecen")} en «Cuero por entregar». Aquí solo se corta lo que ya tiene cuero.
+          </div>
+          <Button className="dp-sm" onClick={() => navigate("/admin/materials-tasks?tab=leather")}>
+            Ver cuero por entregar
+          </Button>
         </div>
       )}
       {cut && (

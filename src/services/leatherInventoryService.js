@@ -110,7 +110,8 @@ let leatherModeCache = null;
 /** ¿El cuero de las tareas ya solo lo entrega Materiales? Se pide una vez por carga de página. */
 export const getLeatherRequisitionMode = () => {
   if (!leatherModeCache) {
-    leatherModeCache = fetch(`${API_URL}/leather/requisitions/mode`, { headers: headers() })
+    leatherModeCache = Promise.resolve()
+      .then(() => fetch(`${API_URL}/leather/requisitions/mode`, { headers: headers() }))
       .then((res) => handleResponse(res, 'Error al consultar la entrega de cuero'))
       .catch(() => {
         leatherModeCache = null;
