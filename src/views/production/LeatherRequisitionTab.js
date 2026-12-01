@@ -1,45 +1,39 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert, Badge, Button, Card, CardBody, CardHeader, Col, Input, Modal, ModalBody,
-  ModalFooter, ModalHeader, Row, Spinner, Table,
-} from "reactstrap";
+import { Alert, Modal, ModalBody, ModalFooter, ModalHeader, Spinner } from "reactstrap";
 import {
   createLeatherRequisition,
   getLeatherRequisitionQueue,
   getLeatherRequisitions,
 } from "../../services/leatherInventoryService";
 import { openLeatherRequisitionPrint } from "../../utils/leatherRequisitionPrint";
+import { leatherRequisitionStyles } from "./leatherRequisitionStyles";
 
 /**
  * «Cuero por entregar»: Materiales entrega a producción los pies² exactos que pide cada tarea.
  *
- * Se marcan productos (o tareas completas), arriba se ve cuánto sale de cada cuero contra el stock
+ * Se tocan productos (o la tarea completa), abajo se ve cuánto sale de cada cuero contra el stock
  * del kardex, y al confirmar se registra un vale (REQC-…) que se imprime para firmar.
+ * Funciona igual en computadora y en teléfono: en pantallas angostas cada producto es una tarjeta.
  */
 
 const RECEIVER_KEY = "fossiles.leatherRequisition.receivedBy";
 
-const STATUS_BADGE = {
-  PENDIENTE: { color: "warning", label: "Pendiente" },
-  ENTREGADO: { color: "success", label: "Entregado" },
-  SIN_RECETA: { color: "danger", label: "Sin receta" },
-  NO_LLEVA: { color: "secondary", label: "No lleva cuero" },
-  CUBIERTO_OP: { color: "info", label: "Cubierto por OP" },
+const STATUS = {
+  PENDIENTE: { cls: "pend", label: "Pendiente" },
+  ENTREGADO: { cls: "ok", label: "Entregado" },
+  SIN_RECETA: { cls: "bad", label: "Sin receta" },
+  NO_LLEVA: { cls: "muted", label: "No lleva cuero" },
+  CUBIERTO_OP: { cls: "info", label: "Cubierto por OP" },
 };
 
-const ORDER_TYPE_LABELS = {
-  NORMAL: "Kiosko",
-  DISTRIBUTION: "Distribución",
-  VENTA_EN_LINEA: "Venta en línea",
-  CLIENTE_KIOSKO: "Cliente kiosko",
-  MARCAS: "Marcas",
-  INTERNA: "Interna (OPI)",
+const FAMILY = {
+  VENTA_EN_LINEA: { label: "OPL", cls: "opl" },
+  CLIENTE_KIOSKO: { label: "OPCK", cls: "opck" },
+  NORMAL: { label: "OPK", cls: "" },
+  DISTRIBUTION: { label: "OPD", cls: "" },
+  MARCAS: { label: "OPV", cls: "" },
+  INTERNA: { label: "OPI", cls: "" },
 };
-
-const SCOPES = [
-  { key: "URGENT", label: "Para hoy y atrasadas" },
-  { key: "ALL", label: "Todas" },
-];
 
 const todayIso = () => {
   const d = new Date();
@@ -58,7 +52,7 @@ const fmt = (v) => {
 };
 
 const fmtDate = (iso) => {
-  if (!iso) return "—";
+  if (!iso) return "sin fecha";
   const [y, m, d] = String(iso).split("T")[0].split("-");
   return d && m ? `${d}/${m}/${String(y).slice(2)}` : iso;
 };
@@ -81,6 +75,8 @@ const saveReceiver = (value) => {
   }
 };
 
+const emptyDraft = (taskId) => ({ taskId, actualFt2: "", reason: "", manualMaterialId: "" });
+
 /** Pies² que salen por una línea marcada: lo escrito, o lo exacto de la receta. */
 const lineFt2 = (item, draft) => {
   const typed = num(draft?.actualFt2);
@@ -92,6 +88,12 @@ const lineFt2 = (item, draft) => {
 /** Material que sale por una línea marcada. */
 const lineMaterial = (item, draft) =>
   item.leatherStatus === "SIN_RECETA" ? num(draft?.manualMaterialId) : item.materialId;
+
+const differsFromRecipe = (item, draft) => {
+  const typed = num(draft?.actualFt2);
+  return item.leatherStatus === "PENDIENTE" && typed !== null
+    && Math.abs(typed - (Number(item.ft2Total) || 0)) > 0.0005;
+};
 
 /** Qué le falta a una línea marcada para poder entregarse (null = lista). */
 const lineProblem = (item, draft) => {
@@ -105,12 +107,12 @@ const lineProblem = (item, draft) => {
     if (!reason) return "Escriba el motivo";
     return null;
   }
-  if (item.leatherStatus === "PENDIENTE" && typed !== null
-      && Math.abs(typed - (Number(item.ft2Total) || 0)) > 0.0005 && !reason) {
-    return "Distinto a la receta: escriba el motivo";
-  }
+  if (differsFromRecipe(item, draft) && !reason) return "Distinto a la receta: escriba el motivo";
   return null;
 };
+
+/** Fecha que manda: la de troquel prevista o, si no hay, la programada. */
+const taskWhen = (t) => [t.dieCutPlannedDate, t.scheduledDate].filter(Boolean).sort()[0] || null;
 
 const LeatherRequisitionTab = ({ initialSearch = "" }) => {
   const [queue, setQueue] = useState(null);
@@ -119,7 +121,7 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
   const [notice, setNotice] = useState(null);
   const [scope, setScope] = useState(initialSearch ? "ALL" : "URGENT");
   const [search, setSearch] = useState(initialSearch);
-  const [onlyStock, setOnlyStock] = useState("");
+  const [materialFilter, setMaterialFilter] = useState("");
   // taskItemId -> { taskId, actualFt2, reason, manualMaterialId }
   const [selected, setSelected] = useState({});
   const [collapsed, setCollapsed] = useState({});
@@ -174,26 +176,43 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
   }, [queue]);
 
   const canDeliver = Boolean(queue?.canDeliver);
+  const today = todayIso();
+
+  const scopedTasks = useMemo(() => (queue?.tasks || []).filter((t) => {
+    if (scope !== "URGENT") return true;
+    const when = taskWhen(t);
+    return !when || when <= today;
+  }), [queue, scope, today]);
 
   const visibleTasks = useMemo(() => {
-    const today = todayIso();
     const q = search.trim().toLowerCase();
-    const materialFilter = num(onlyStock);
-    return (queue?.tasks || []).filter((t) => {
-      if (scope === "URGENT") {
-        const when = [t.dieCutPlannedDate, t.scheduledDate].filter(Boolean).sort()[0];
-        if (when && when > today) return false;
-      }
-      if (materialFilter && !(t.items || []).some((i) => i.materialId === materialFilter && selectable(i))) {
-        return false;
-      }
+    const mat = num(materialFilter);
+    return scopedTasks.filter((t) => {
+      if (mat && !(t.items || []).some((i) => i.materialId === mat && selectable(i))) return false;
       if (!q) return true;
       const hay = [t.taskCode, t.productionOrderCode, t.customerName,
         ...(t.items || []).flatMap((i) => [i.productCode, i.productName, i.colorName, i.materialName])]
         .filter(Boolean).join(" ").toLowerCase();
       return hay.includes(q);
     });
-  }, [queue, scope, search, onlyStock]);
+  }, [scopedTasks, search, materialFilter]);
+
+  /** Lo que falta entregar en lo que está a la vista: pies² por cuero contra stock, y sin receta. */
+  const pendingSummary = useMemo(() => {
+    const byMaterial = {};
+    let noRecipe = 0;
+    visibleTasks.forEach((t) => (t.items || []).forEach((i) => {
+      if (i.leatherStatus === "SIN_RECETA") noRecipe += 1;
+      if (i.leatherStatus !== "PENDIENTE" || !i.materialId) return;
+      byMaterial[i.materialId] = (byMaterial[i.materialId] || 0) + (Number(i.ft2Total) || 0);
+    }));
+    const materials = Object.entries(byMaterial).map(([id, ft2]) => {
+      const stock = stockById[id];
+      const available = Number(stock?.availableFt2) || 0;
+      return { materialId: Number(id), name: stock?.materialName || `Material ${id}`, ft2, available, short: ft2 > available + 0.0005 };
+    }).sort((a, b) => b.ft2 - a.ft2);
+    return { materials, noRecipe, totalFt2: materials.reduce((s, m) => s + m.ft2, 0) };
+  }, [visibleTasks, stockById]);
 
   const itemIndex = useMemo(() => {
     const map = {};
@@ -204,14 +223,12 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
   }, [queue]);
 
   const selectedEntries = useMemo(
-    () => Object.entries(selected)
-      .map(([id, draft]) => ({ ...itemIndex[id], draft }))
-      .filter((e) => e.item),
+    () => Object.entries(selected).map(([id, draft]) => ({ ...itemIndex[id], draft })).filter((e) => e.item),
     [selected, itemIndex]
   );
 
   /** Total por cuero de lo marcado, contra el stock del kardex. */
-  const summary = useMemo(() => {
+  const selectionSummary = useMemo(() => {
     const byMaterial = {};
     selectedEntries.forEach(({ item, draft }) => {
       const materialId = lineMaterial(item, draft);
@@ -219,33 +236,26 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
       if (!materialId || ft2 <= 0 || item.leatherStatus === "CUBIERTO_OP" || item.leatherStatus === "NO_LLEVA") return;
       byMaterial[materialId] = (byMaterial[materialId] || 0) + ft2;
     });
-    return Object.entries(byMaterial)
-      .map(([materialId, ft2]) => {
-        const stock = stockById[materialId];
-        const available = Number(stock?.availableFt2) || 0;
-        return {
-          materialId: Number(materialId),
-          name: stock?.materialName || `Material ${materialId}`,
-          ft2,
-          available,
-          short: ft2 > available + 0.0005,
-        };
-      })
-      .sort((a, b) => b.ft2 - a.ft2);
+    return Object.entries(byMaterial).map(([materialId, ft2]) => {
+      const stock = stockById[materialId];
+      const available = Number(stock?.availableFt2) || 0;
+      return { materialId: Number(materialId), name: stock?.materialName || `Material ${materialId}`, ft2, available, short: ft2 > available + 0.0005 };
+    }).sort((a, b) => b.ft2 - a.ft2);
   }, [selectedEntries, stockById]);
 
-  const problems = selectedEntries
-    .map((e) => ({ ...e, problem: lineProblem(e.item, e.draft) }))
-    .filter((e) => e.problem);
-  const anyShort = summary.some((s) => s.short);
+  const problems = selectedEntries.map((e) => ({ ...e, problem: lineProblem(e.item, e.draft) })).filter((e) => e.problem);
+  const anyShort = selectionSummary.some((s) => s.short);
   const taskCount = new Set(selectedEntries.map((e) => e.task?.taskId)).size;
+  const blockReason = problems.length > 0
+    ? `${problems[0].item.productCode || "Un producto"}: ${problems[0].problem}`
+    : anyShort ? "No alcanza el stock de algún cuero" : null;
 
   const toggleItem = (task, item) => {
     if (!canDeliver || !selectable(item)) return;
     setSelected((prev) => {
       const next = { ...prev };
       if (next[item.taskItemId]) delete next[item.taskItemId];
-      else next[item.taskItemId] = { taskId: task.taskId, actualFt2: "", reason: "", manualMaterialId: "" };
+      else next[item.taskItemId] = emptyDraft(task.taskId);
       return next;
     });
   };
@@ -258,9 +268,7 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
       const next = { ...prev };
       items.forEach((i) => {
         if (allOn) delete next[i.taskItemId];
-        else if (!next[i.taskItemId]) {
-          next[i.taskItemId] = { taskId: task.taskId, actualFt2: "", reason: "", manualMaterialId: "" };
-        }
+        else if (!next[i.taskItemId]) next[i.taskItemId] = emptyDraft(task.taskId);
       });
       return next;
     });
@@ -271,9 +279,7 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
     setSelected((prev) => {
       const next = { ...prev };
       visibleTasks.forEach((t) => (t.items || []).filter(selectable).forEach((i) => {
-        if (!next[i.taskItemId]) {
-          next[i.taskItemId] = { taskId: t.taskId, actualFt2: "", reason: "", manualMaterialId: "" };
-        }
+        if (!next[i.taskItemId]) next[i.taskItemId] = emptyDraft(t.taskId);
       }));
       return next;
     });
@@ -314,355 +320,381 @@ const LeatherRequisitionTab = ({ initialSearch = "" }) => {
     }
   };
 
-  const renderItemRow = (task, item) => {
+  // ───────────────────────────────────────────── Producto
+
+  const renderItem = (task, item) => {
     const draft = selected[item.taskItemId];
-    const badge = STATUS_BADGE[item.leatherStatus] || { color: "light", label: item.leatherStatus };
+    const st = STATUS[item.leatherStatus] || { cls: "muted", label: item.leatherStatus };
     const problem = draft ? lineProblem(item, draft) : null;
-    const typed = num(draft?.actualFt2);
-    const differs = item.leatherStatus === "PENDIENTE" && typed !== null
-      && Math.abs(typed - (Number(item.ft2Total) || 0)) > 0.0005;
-    const needsReason = item.leatherStatus === "SIN_RECETA" || differs;
+    const needsReason = item.leatherStatus === "SIN_RECETA" || differsFromRecipe(item, draft);
     const stock = item.materialId ? stockById[item.materialId] : null;
+    const short = stock && item.leatherStatus === "PENDIENTE"
+      && (Number(item.ft2Total) || 0) > (Number(stock.availableFt2) || 0) + 0.0005;
+    const clickable = canDeliver && selectable(item);
+    const editable = draft && (item.leatherStatus === "PENDIENTE" || item.leatherStatus === "SIN_RECETA");
+
     return (
-      <tr key={item.taskItemId} className={draft ? "table-active" : ""}>
-        <td style={{ width: 32 }}>
-          {selectable(item) && canDeliver && (
-            <Input
+      <div
+        key={item.taskItemId}
+        className={`lrq-row${draft ? " is-sel" : ""}${clickable ? " is-click" : ""}${item.leatherStatus === "ENTREGADO" ? " is-done" : ""}`}
+        onClick={(e) => {
+          if (!clickable || e.target.closest("input,select,button,textarea,label")) return;
+          toggleItem(task, item);
+        }}
+      >
+        <div className="lrq-c-check">
+          {clickable && (
+            <input
               type="checkbox"
-              className="position-static m-0"
+              className="lrq-check"
               checked={Boolean(draft)}
               onChange={() => toggleItem(task, item)}
+              aria-label={`Entregar cuero de ${item.productCode || "producto"}`}
             />
           )}
-        </td>
-        <td>
-          <strong>{item.productCode}</strong> {item.colorName}
-          <div className="text-muted small">{item.productName}</div>
-        </td>
-        <td className="text-right">{item.quantity}</td>
-        <td>
+        </div>
+        <div className="lrq-c-prod">
+          <div className="lrq-prod"><strong>{item.productCode}</strong> {item.colorName}</div>
+          <div className="lrq-sub">{item.productName}<span className="lrq-m-only"> · {item.quantity} u.</span></div>
+        </div>
+        <div className="lrq-c-qty">{item.quantity}</div>
+        <div className="lrq-c-leather">
           {item.leatherStatus === "SIN_RECETA" && draft ? (
-            <Input
-              type="select"
-              bsSize="sm"
+            <select
+              className="lrq-input"
               value={draft.manualMaterialId}
               onChange={(e) => updateDraft(item.taskItemId, "manualMaterialId", e.target.value)}
             >
               <option value="">Elija el cuero…</option>
               {(queue?.stock || []).map((s) => (
-                <option key={s.materialId} value={s.materialId}>
-                  {s.materialName} ({fmt(s.availableFt2)} ft²)
-                </option>
+                <option key={s.materialId} value={s.materialId}>{s.materialName} ({fmt(s.availableFt2)} ft²)</option>
               ))}
-            </Input>
+            </select>
+          ) : item.leatherStatus === "SIN_RECETA" ? (
+            <span className="lrq-sub">Sin receta de cuero. Márquelo para elegir el cuero y los pies².</span>
           ) : (
             <>
-              {item.materialName || "—"}
+              <div>{item.materialName || "—"}</div>
               {stock && item.leatherStatus === "PENDIENTE" && (
-                <div className="small text-muted">Stock {fmt(stock.availableFt2)} ft²</div>
+                <div className={`lrq-sub${short ? " lrq-short" : ""}`}>Stock {fmt(stock.availableFt2)} ft²</div>
               )}
             </>
           )}
-        </td>
-        <td className="text-right">{item.ft2PerUnit != null ? fmt(item.ft2PerUnit) : "—"}</td>
-        <td className="text-right font-weight-bold">{item.ft2Total != null ? fmt(item.ft2Total) : "—"}</td>
-        <td style={{ minWidth: 190 }}>
-          {item.leatherStatus === "ENTREGADO" ? (
-            <span>
-              {item.deliveredFt2 != null ? `${fmt(item.deliveredFt2)} ft²` : "Entregado"}
-              {item.requisitionCode && <div className="small text-muted">{item.requisitionCode}</div>}
-            </span>
-          ) : draft && (item.leatherStatus === "PENDIENTE" || item.leatherStatus === "SIN_RECETA") ? (
+        </div>
+        <div className="lrq-c-ft2">
+          {item.ft2Total != null && (
             <>
-              <Input
-                bsSize="sm"
+              <span className="lrq-ft2">{fmt(item.ft2Total)}</span>
+              <span className="lrq-sub"> ft²{item.ft2PerUnit != null ? ` · ${fmt(item.ft2PerUnit)}/u` : ""}</span>
+            </>
+          )}
+        </div>
+        <div className="lrq-c-deliver">
+          {item.leatherStatus === "ENTREGADO" ? (
+            <span className="lrq-sub">
+              {item.deliveredFt2 != null ? `${fmt(item.deliveredFt2)} ft² entregados` : "Entregado"}
+              {item.requisitionCode ? ` · ${item.requisitionCode}` : ""}
+            </span>
+          ) : editable ? (
+            <>
+              <input
+                className="lrq-input"
                 inputMode="decimal"
-                placeholder={item.ft2Total != null ? `${fmt(item.ft2Total)} (exacto)` : "ft² entregados"}
+                placeholder={item.ft2Total != null ? `${fmt(item.ft2Total)} exacto` : "ft² entregados"}
                 value={draft.actualFt2}
                 onChange={(e) => updateDraft(item.taskItemId, "actualFt2", e.target.value)}
               />
               {needsReason && (
-                <Input
-                  bsSize="sm"
-                  className="mt-1"
+                <input
+                  className="lrq-input"
                   placeholder="Motivo (merma, pieza mala…)"
                   value={draft.reason}
                   onChange={(e) => updateDraft(item.taskItemId, "reason", e.target.value)}
                 />
               )}
-              {problem && <div className="small text-danger mt-1">{problem}</div>}
+              {problem && <div className="lrq-err">{problem}</div>}
             </>
-          ) : (
-            <span className="text-muted small">{item.note || ""}</span>
-          )}
-        </td>
-        <td>
-          <Badge color={badge.color}>{badge.label}</Badge>
-          {item.dieCutReady && <div className="small text-muted">Ya troquelado</div>}
-        </td>
-      </tr>
+          ) : draft ? (
+            <span className="lrq-sub">{item.leatherStatus === "NO_LLEVA" ? "Se marca sin descontar" : "Ya cubierto: no descuenta"}</span>
+          ) : null}
+        </div>
+        <div className="lrq-c-status">
+          <span className={`lrq-pill ${st.cls}`}>{st.label}</span>
+          {item.dieCutReady && <div className="lrq-sub">Ya troquelado</div>}
+        </div>
+      </div>
     );
   };
+
+  // ───────────────────────────────────────────── Tarea
 
   const renderTask = (task) => {
     const pending = (task.items || []).filter(selectable);
     const allOn = pending.length > 0 && pending.every((i) => selected[i.taskItemId]);
-    const ft2 = pending.reduce((sum, i) => sum + (i.leatherStatus === "PENDIENTE" ? Number(i.ft2Total) || 0 : 0), 0);
-    const blocked = pending.filter((i) => i.leatherStatus === "SIN_RECETA").length;
+    const someOn = pending.some((i) => selected[i.taskItemId]);
+    const ft2 = pending.reduce((s, i) => s + (i.leatherStatus === "PENDIENTE" ? Number(i.ft2Total) || 0 : 0), 0);
+    const noRecipe = pending.filter((i) => i.leatherStatus === "SIN_RECETA").length;
+    const when = taskWhen(task);
+    const late = when && when < today;
+    const isToday = when === today;
+    const fam = FAMILY[task.orderType] || null;
     const isCollapsed = collapsed[task.taskId];
-    const when = task.dieCutPlannedDate || task.scheduledDate;
-    const late = when && when < todayIso();
     return (
-      <Card key={task.taskId} className="mb-2" style={{ borderLeft: `4px solid ${allOn ? "#28a745" : late ? "#dc3545" : "#8d6e63"}` }}>
-        <CardHeader className="py-2" style={{ cursor: "pointer" }}
-          onClick={() => setCollapsed((p) => ({ ...p, [task.taskId]: !p[task.taskId] }))}>
-          <Row className="align-items-center">
-            <Col md="7">
-              {canDeliver && pending.length > 0 && (
-                <Input
-                  type="checkbox"
-                  className="position-static mr-2"
-                  checked={allOn}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={() => toggleTask(task)}
-                  title="Marcar toda la tarea"
-                />
-              )}
-              <strong>{task.taskCode}</strong>
-              <span className="text-muted"> · {task.productionOrderCode}</span>
-              {task.orderType && (
-                <Badge color="light" className="ml-2">{ORDER_TYPE_LABELS[task.orderType] || task.orderType}</Badge>
-              )}
-              {task.customerName && <span className="text-muted small ml-2">{task.customerName}</span>}
-            </Col>
-            <Col md="5" className="text-md-right small">
-              {task.desk ? <Badge color="dark" className="mr-2">Mesa {task.desk}</Badge> : null}
-              <span className={late ? "text-danger font-weight-bold mr-2" : "mr-2"}>
-                Troquel: {fmtDate(when)}
-              </span>
-              <strong>{fmt(ft2)} ft²</strong>
-              {blocked > 0 && <Badge color="danger" className="ml-2">{blocked} sin receta</Badge>}
-              <i className={`nc-icon ${isCollapsed ? "nc-minimal-down" : "nc-minimal-up"} ml-2`} />
-            </Col>
-          </Row>
-        </CardHeader>
-        {!isCollapsed && (
-          <CardBody className="p-0">
-            <Table size="sm" responsive className="mb-0">
-              <thead>
-                <tr>
-                  <th />
-                  <th>Producto</th>
-                  <th className="text-right">Cant.</th>
-                  <th>Cuero</th>
-                  <th className="text-right">ft²/u</th>
-                  <th className="text-right">Receta ft²</th>
-                  <th>Entregar</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody>{(task.items || []).map((i) => renderItemRow(task, i))}</tbody>
-            </Table>
-          </CardBody>
-        )}
-      </Card>
+      <section key={task.taskId} className={`lrq-task${allOn ? " is-all" : ""}${late ? " is-late" : ""}`}>
+        <header className="lrq-task-h">
+          {canDeliver && pending.length > 0 ? (
+            <input
+              type="checkbox"
+              className="lrq-check"
+              checked={allOn}
+              ref={(el) => { if (el) el.indeterminate = someOn && !allOn; }}
+              onChange={() => toggleTask(task)}
+              aria-label={`Marcar toda la tarea ${task.taskCode}`}
+            />
+          ) : <span className="lrq-check-space" />}
+          <button
+            type="button"
+            className="lrq-task-title"
+            onClick={() => setCollapsed((p) => ({ ...p, [task.taskId]: !p[task.taskId] }))}
+            aria-expanded={!isCollapsed}
+          >
+            <span className="lrq-code">{task.taskCode}</span>
+            <span className="lrq-op">{task.productionOrderCode}</span>
+            {fam && <span className={`lrq-fam ${fam.cls}`}>{fam.label}</span>}
+            {task.customerName && <span className="lrq-cust">{task.customerName}</span>}
+          </button>
+          <div className="lrq-task-meta">
+            {task.desk ? <span className="lrq-chip">Mesa {task.desk}</span> : null}
+            <span className={`lrq-chip${late ? " late" : isToday ? " today" : ""}`}>
+              Troquel {late ? "atrasado · " : isToday ? "hoy · " : ""}{fmtDate(when)}
+            </span>
+            {noRecipe > 0 && <span className="lrq-chip bad">{noRecipe} sin receta</span>}
+            <span className="lrq-total">{fmt(ft2)} ft²</span>
+            <span className="lrq-caret" aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
+          </div>
+        </header>
+        {!isCollapsed && <div className="lrq-rows">{(task.items || []).map((i) => renderItem(task, i))}</div>}
+      </section>
     );
   };
 
   const materialsInQueue = useMemo(() => {
     const ids = new Set();
-    (queue?.tasks || []).forEach((t) => (t.items || []).forEach((i) => {
+    scopedTasks.forEach((t) => (t.items || []).forEach((i) => {
       if (i.materialId && selectable(i)) ids.add(i.materialId);
     }));
     return (queue?.stock || []).filter((s) => ids.has(s.materialId));
-  }, [queue]);
+  }, [queue, scopedTasks]);
+
+  const urgentCount = (queue?.tasks || []).filter((t) => { const w = taskWhen(t); return !w || w <= today; }).length;
+  const allCount = (queue?.tasks || []).length;
 
   return (
-    <div>
+    <div className="lrq lrq-page">
+      <style>{leatherRequisitionStyles}</style>
       {error && <Alert color="danger" toggle={() => setError(null)}>{error}</Alert>}
       {notice && <Alert color="success" toggle={() => setNotice(null)}>{notice}</Alert>}
-      {queue && !queue.materialsOwnsLeather && (
-        <Alert color="info" className="py-2">
-          La entrega por requisición todavía no es la única vía: producción aún puede marcar cuero desde Armar el día.
-        </Alert>
-      )}
-      {queue && !canDeliver && (
-        <Alert color="warning" className="py-2">
-          Solo consulta: su usuario no tiene el permiso para entregar cuero.
-        </Alert>
-      )}
 
-      <Row className="mb-2 align-items-center">
-        <Col md="3" className="mb-1">
-          <Input type="select" bsSize="sm" value={scope} onChange={(e) => setScope(e.target.value)}>
-            {SCOPES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </Input>
-        </Col>
-        <Col md="3" className="mb-1">
-          <Input type="select" bsSize="sm" value={onlyStock} onChange={(e) => setOnlyStock(e.target.value)}>
-            <option value="">Todos los cueros</option>
-            {materialsInQueue.map((s) => <option key={s.materialId} value={s.materialId}>{s.materialName}</option>)}
-          </Input>
-        </Col>
-        <Col md="3" className="mb-1">
-          <Input bsSize="sm" placeholder="Buscar tarea, OP, producto…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </Col>
-        <Col md="3" className="text-right mb-1">
-          <Button size="sm" color="primary" onClick={load} disabled={loading}>
-            {loading ? <Spinner size="sm" /> : "Actualizar"}
-          </Button>
-          <Button size="sm" color="secondary" outline onClick={() => setShowHistory((v) => !v)}>
-            {showHistory ? "Ocultar vales" : "Vales entregados"}
-          </Button>
-        </Col>
-      </Row>
+      {/* Resumen de lo pendiente */}
+      <div className="lrq-kpis">
+        <div className="lrq-kpi">
+          <div className="lrq-kpi-n">{visibleTasks.length}</div>
+          <div className="lrq-kpi-l">tareas con cuero pendiente</div>
+        </div>
+        <div className="lrq-kpi">
+          <div className="lrq-kpi-n">{fmt(pendingSummary.totalFt2)}</div>
+          <div className="lrq-kpi-l">ft² por entregar</div>
+        </div>
+        {pendingSummary.noRecipe > 0 && (
+          <div className="lrq-kpi warn">
+            <div className="lrq-kpi-n">{pendingSummary.noRecipe}</div>
+            <div className="lrq-kpi-l">productos sin receta</div>
+          </div>
+        )}
+        <div className="lrq-kpi lrq-kpi-wide">
+          <div className="lrq-kpi-l">Por cuero (pedido / stock)</div>
+          <div className="lrq-mats">
+            {pendingSummary.materials.length === 0 && <span className="lrq-sub">Nada pendiente</span>}
+            {pendingSummary.materials.slice(0, 6).map((m) => (
+              <button
+                type="button"
+                key={m.materialId}
+                className={`lrq-mat${m.short ? " short" : ""}${num(materialFilter) === m.materialId ? " on" : ""}`}
+                onClick={() => setMaterialFilter((v) => (num(v) === m.materialId ? "" : String(m.materialId)))}
+                title={m.short ? "No alcanza el stock" : "Filtrar por este cuero"}
+              >
+                {m.name} <b>{fmt(m.ft2)}</b> / {fmt(m.available)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Filtros */}
+      <div className="lrq-tools">
+        <div className="lrq-seg" role="group" aria-label="Qué mostrar">
+          <button type="button" aria-pressed={scope === "URGENT"} onClick={() => setScope("URGENT")}>
+            Hoy y atrasadas ({urgentCount})
+          </button>
+          <button type="button" aria-pressed={scope === "ALL"} onClick={() => setScope("ALL")}>
+            Todas ({allCount})
+          </button>
+        </div>
+        <select className="lrq-input lrq-grow" value={materialFilter} onChange={(e) => setMaterialFilter(e.target.value)}>
+          <option value="">Todos los cueros</option>
+          {materialsInQueue.map((s) => <option key={s.materialId} value={s.materialId}>{s.materialName}</option>)}
+        </select>
+        <input
+          className="lrq-input lrq-grow"
+          type="search"
+          placeholder="Buscar tarea, OP, producto…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <button type="button" className="lrq-btn" onClick={load} disabled={loading}>
+          {loading ? <Spinner size="sm" /> : "Actualizar"}
+        </button>
+        <button type="button" className="lrq-btn ghost" onClick={() => setShowHistory((v) => !v)}>
+          {showHistory ? "Ocultar vales" : "Vales entregados"}
+        </button>
+      </div>
+
+      {queue && !canDeliver && (
+        <div className="lrq-note">Solo consulta: su usuario no tiene el permiso para entregar cuero.</div>
+      )}
+      {queue && canDeliver && !queue.materialsOwnsLeather && (
+        <div className="lrq-note">Producción también puede marcar cuero desde Armar el día mientras no se active la entrega solo por Materiales.</div>
+      )}
 
       {showHistory && (
-        <Card className="mb-3">
-          <CardHeader className="py-2">
-            <Row className="align-items-center">
-              <Col md="4"><strong>Vales de cuero entregados</strong></Col>
-              <Col md="3"><Input type="date" bsSize="sm" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} /></Col>
-              <Col md="3"><Input type="date" bsSize="sm" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} /></Col>
-              <Col md="2" className="text-right">
-                {loadingHistory && <Spinner size="sm" />}
-              </Col>
-            </Row>
-          </CardHeader>
-          <CardBody className="p-0">
-            <Table size="sm" responsive className="mb-0">
-              <thead>
-                <tr><th>Vale</th><th>Fecha</th><th>Recibe</th><th>Entrega</th><th>Productos</th><th className="text-right">ft²</th><th /></tr>
-              </thead>
-              <tbody>
-                {history.length === 0 && (
-                  <tr><td colSpan={7} className="text-muted text-center">Sin vales en esas fechas.</td></tr>
-                )}
-                {history.map((v) => {
-                  const total = (v.totals || []).reduce((s, t) => s + (Number(t.ft2) || 0), 0);
-                  const voided = (v.lines || []).filter((l) => l.status === "ANULADA").length;
-                  return (
-                    <tr key={v.id}>
-                      <td><strong>{v.code}</strong></td>
-                      <td>{v.createdAt ? new Date(v.createdAt).toLocaleString("es-GT", { dateStyle: "short", timeStyle: "short" }) : ""}</td>
-                      <td>{v.receivedBy}</td>
-                      <td>{v.deliveredBy}</td>
-                      <td>
-                        {(v.lines || []).length}
-                        {voided > 0 && <Badge color="secondary" className="ml-1">{voided} anulada(s)</Badge>}
-                      </td>
-                      <td className="text-right">{fmt(total)}</td>
-                      <td className="text-right">
-                        <Button size="sm" color="link" className="p-0" onClick={() => openLeatherRequisitionPrint(v)}>Reimprimir</Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
-          </CardBody>
-        </Card>
+        <section className="lrq-task lrq-history">
+          <header className="lrq-task-h">
+            <strong className="lrq-grow">Vales de cuero entregados</strong>
+            <input type="date" className="lrq-input" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} />
+            <input type="date" className="lrq-input" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} />
+            {loadingHistory && <Spinner size="sm" />}
+          </header>
+          <div className="lrq-rows">
+            {history.length === 0 && <div className="lrq-empty-row">Sin vales en esas fechas.</div>}
+            {history.map((v) => {
+              const total = (v.totals || []).reduce((s, t) => s + (Number(t.ft2) || 0), 0);
+              const voided = (v.lines || []).filter((l) => l.status === "ANULADA").length;
+              return (
+                <div key={v.id} className="lrq-vale">
+                  <div><strong>{v.code}</strong> <span className="lrq-sub">{v.createdAt ? new Date(v.createdAt).toLocaleString("es-GT", { dateStyle: "short", timeStyle: "short" }) : ""}</span></div>
+                  <div className="lrq-sub">Recibe {v.receivedBy} · entrega {v.deliveredBy}</div>
+                  <div>{(v.lines || []).length} producto(s) · <b>{fmt(total)} ft²</b>{voided > 0 ? ` · ${voided} anulada(s)` : ""}</div>
+                  <button type="button" className="lrq-btn ghost sm" onClick={() => openLeatherRequisitionPrint(v)}>Reimprimir</button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
-      {canDeliver && (
-        <Card className="mb-3" style={{ position: "sticky", top: 70, zIndex: 5 }}>
-          <CardBody className="py-2">
-            <Row className="align-items-center">
-              <Col md="8">
-                {selectedEntries.length === 0 ? (
-                  <span className="text-muted">
-                    Marque productos o tareas completas. Se entrega lo exacto de la receta; si entrega otra cantidad, escríbala con su motivo.
-                  </span>
-                ) : (
-                  <>
-                    <strong>{selectedEntries.length} producto(s) de {taskCount} tarea(s)</strong>
-                    <div className="d-flex flex-wrap mt-1">
-                      {summary.map((s) => (
-                        <Badge key={s.materialId} color={s.short ? "danger" : "light"} className="mr-1 mb-1 p-2" style={{ fontSize: "0.8em" }}>
-                          {s.name}: {fmt(s.ft2)} ft² {s.short ? `· solo hay ${fmt(s.available)}` : `· stock ${fmt(s.available)}`}
-                        </Badge>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </Col>
-              <Col md="4" className="text-right">
-                <Button size="sm" color="light" onClick={selectAllVisible} disabled={visibleTasks.length === 0}>
-                  Marcar lo visible
-                </Button>
-                {selectedEntries.length > 0 && (
-                  <Button size="sm" color="secondary" outline onClick={() => setSelected({})}>Limpiar</Button>
-                )}
-                <Button
-                  size="sm"
-                  color="success"
-                  disabled={selectedEntries.length === 0 || problems.length > 0 || anyShort}
-                  onClick={() => setConfirmOpen(true)}
-                  title={problems.length > 0 ? problems[0].problem : anyShort ? "Hay cuero sin stock suficiente" : ""}
-                >
-                  Entregar e imprimir vale
-                </Button>
-              </Col>
-            </Row>
-          </CardBody>
-        </Card>
-      )}
-
+      {/* Lista */}
       {loading && !queue ? (
-        <div className="text-center py-4"><Spinner /></div>
+        <div className="lrq-empty"><Spinner /></div>
       ) : visibleTasks.length === 0 ? (
-        <Alert color="light" className="text-center">
-          {scope === "URGENT" ? "No hay cuero pendiente para hoy. Cambie a «Todas» para ver lo que viene." : "No hay cuero pendiente de entregar."}
-        </Alert>
+        <div className="lrq-empty">
+          {scope === "URGENT" && allCount > 0
+            ? <>No hay cuero pendiente para hoy. <button type="button" className="lrq-link" onClick={() => setScope("ALL")}>Ver todas ({allCount})</button></>
+            : "No hay cuero pendiente de entregar."}
+        </div>
       ) : (
         <>
-          <div className="text-muted small mb-2">{visibleTasks.length} tarea(s) con cuero pendiente</div>
+          <div className="lrq-cols" aria-hidden="true">
+            <span />
+            <span>Producto</span>
+            <span>Cant.</span>
+            <span>Cuero</span>
+            <span>Receta</span>
+            <span>Entregar</span>
+            <span>Estado</span>
+          </div>
           {visibleTasks.map(renderTask)}
         </>
+      )}
+
+      {/* Barra de entrega */}
+      {canDeliver && (
+        <div className={`lrq-bar${selectedEntries.length > 0 ? " has-sel" : ""}`}>
+          <div className="lrq-bar-info">
+            {selectedEntries.length === 0 ? (
+              <span className="lrq-sub">Toque productos o tareas completas. Se entrega lo exacto de la receta; si entrega otra cantidad, escríbala con su motivo.</span>
+            ) : (
+              <>
+                <strong>{selectedEntries.length} producto(s) · {taskCount} tarea(s)</strong>
+                <div className="lrq-mats">
+                  {selectionSummary.map((s) => (
+                    <span key={s.materialId} className={`lrq-mat static${s.short ? " short" : ""}`}>
+                      {s.name} <b>{fmt(s.ft2)}</b>{s.short ? ` · solo hay ${fmt(s.available)}` : ""}
+                    </span>
+                  ))}
+                </div>
+                {blockReason && <div className="lrq-err">{blockReason}</div>}
+              </>
+            )}
+          </div>
+          <div className="lrq-bar-actions">
+            {selectedEntries.length > 0 ? (
+              <button type="button" className="lrq-btn ghost" onClick={() => setSelected({})}>Limpiar</button>
+            ) : (
+              <button type="button" className="lrq-btn ghost" onClick={selectAllVisible} disabled={visibleTasks.length === 0}>Marcar todo lo visible</button>
+            )}
+            <button
+              type="button"
+              className="lrq-btn go"
+              disabled={selectedEntries.length === 0 || Boolean(blockReason)}
+              onClick={() => setConfirmOpen(true)}
+            >
+              Entregar e imprimir vale
+            </button>
+          </div>
+        </div>
       )}
 
       <Modal isOpen={confirmOpen} toggle={() => !saving && setConfirmOpen(false)} size="lg">
         <ModalHeader toggle={() => !saving && setConfirmOpen(false)}>Requisición de cuero</ModalHeader>
         <ModalBody>
-          <Row>
-            <Col md="6">
-              <label className="small font-weight-bold">Recibe *</label>
-              <Input
-                autoFocus
-                value={receivedBy}
-                placeholder="Nombre de quien recibe (troquel / mesa)"
-                onChange={(e) => setReceivedBy(e.target.value)}
-              />
-            </Col>
-            <Col md="6">
-              <label className="small font-weight-bold">Notas</label>
-              <Input value={observations} onChange={(e) => setObservations(e.target.value)} placeholder="Opcional" />
-            </Col>
-          </Row>
-          <Table size="sm" className="mt-3">
-            <thead><tr><th>Cuero</th><th className="text-right">ft² a entregar</th><th className="text-right">Stock</th></tr></thead>
-            <tbody>
-              {summary.length === 0 && (
-                <tr><td colSpan={3} className="text-muted">No sale cuero del kardex (productos sin cuero o ya cubiertos por OP).</td></tr>
-              )}
-              {summary.map((s) => (
-                <tr key={s.materialId}>
-                  <td>{s.name}</td>
-                  <td className="text-right font-weight-bold">{fmt(s.ft2)}</td>
-                  <td className="text-right">{fmt(s.available)}</td>
-                </tr>
+          <div className="lrq">
+            <label className="lrq-lbl" htmlFor="lrq-receiver">Recibe *</label>
+            <input
+              id="lrq-receiver"
+              autoFocus
+              className="lrq-input lrq-full"
+              value={receivedBy}
+              placeholder="Nombre de quien recibe (troquel / mesa)"
+              onChange={(e) => setReceivedBy(e.target.value)}
+            />
+            <label className="lrq-lbl" htmlFor="lrq-notes">Notas</label>
+            <input
+              id="lrq-notes"
+              className="lrq-input lrq-full"
+              value={observations}
+              placeholder="Opcional"
+              onChange={(e) => setObservations(e.target.value)}
+            />
+            <div className="lrq-confirm">
+              {selectionSummary.length === 0 && <div className="lrq-sub">No sale cuero del kardex (productos sin cuero o ya cubiertos por OP).</div>}
+              {selectionSummary.map((s) => (
+                <div key={s.materialId} className="lrq-confirm-row">
+                  <span>{s.name}</span>
+                  <b>{fmt(s.ft2)} ft²</b>
+                  <span className="lrq-sub">stock {fmt(s.available)}</span>
+                </div>
               ))}
-            </tbody>
-          </Table>
-          <div className="small text-muted">
-            {selectedEntries.length} producto(s) de {taskCount} tarea(s). Se descuenta del kardex de cuero y los productos quedan listos para troquel.
+            </div>
+            <div className="lrq-sub">
+              {selectedEntries.length} producto(s) de {taskCount} tarea(s). Se descuenta del kardex de cuero y los productos quedan listos para troquel.
+            </div>
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button color="secondary" onClick={() => setConfirmOpen(false)} disabled={saving}>Cancelar</Button>
-          <Button color="success" onClick={submit} disabled={saving || !receivedBy.trim()}>
+          <button type="button" className="lrq-btn ghost" onClick={() => setConfirmOpen(false)} disabled={saving}>Cancelar</button>
+          <button type="button" className="lrq-btn go" onClick={submit} disabled={saving || !receivedBy.trim()}>
             {saving ? <Spinner size="sm" /> : "Entregar e imprimir"}
-          </Button>
+          </button>
         </ModalFooter>
       </Modal>
     </div>
