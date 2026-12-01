@@ -1,0 +1,36 @@
+/* Partidas contables: usa la base visual de Cuentas por pagar (.spy-*) y agrega lo propio. */
+.mj-range { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mj-range label { margin: 0; font-size: 0.8rem; color: var(--spy-muted, #6b6b66); }
+.mj-range .form-control { width: 150px; }
+
+.mj-detail { background: #fafaf7; padding: 12px 18px 18px !important; }
+.mj-void { margin-bottom: 8px; color: #9a3414; font-size: 0.88rem; }
+.mj-lines { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.mj-lines th { padding: 6px 8px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; color: var(--spy-muted, #6b6b66); text-align: left; }
+.mj-lines td { padding: 6px 8px; border-top: 1px solid #eeeeea; }
+.mj-lines .mj-sum td { font-weight: 700; border-top: 2px solid #d9d9d2; }
+.mj-code { font-family: ui-monospace, Consolas, monospace; font-weight: 600; color: var(--spy-brand, #3b5b4b); }
+.mj-off td { color: #9a9a92; }
+
+.mj-headgrid { display: grid; grid-template-columns: 170px 1fr; gap: 12px; }
+.mj-headgrid .mj-wide { grid-column: 1 / -1; }
+.mj-edit { width: 100%; border-collapse: collapse; }
+.mj-edit th { padding: 6px 4px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; color: var(--spy-muted, #6b6b66); text-align: left; }
+.mj-edit td { padding: 4px; vertical-align: top; }
+.mj-edit tfoot td { padding-top: 10px; }
+.mj-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.mj-accname { font-size: 0.75rem; color: var(--spy-muted, #6b6b66); min-height: 1em; padding: 2px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mj-accname.bad { color: #9a3414; }
+.mj-total { font-weight: 700; }
+.mj-diff { font-weight: 700; }
+.mj-diff.ok { color: #1b6b3a; }
+.mj-diff.bad { color: #9a3414; }
+
+.mj-newacc { display: grid; grid-template-columns: 180px 1fr auto; gap: 8px; }
+.mj-catalog { max-height: 420px; overflow-y: auto; border: 1px solid #eeeeea; border-radius: 8px; }
+
+@media (max-width: 760px) {
+  .mj-headgrid, .mj-newacc { grid-template-columns: 1fr; }
+  .mj-edit thead { display: none; }
+  .mj-edit tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; border-top: 1px solid #eeeeea; padding: 6px 0; }
+}
