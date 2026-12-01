@@ -1459,6 +1459,20 @@ const routes = [
         },
       },
       {
+        // Misma pantalla que Catálogos > Proveedores, para que el contador cree y corrija proveedores sin salir de Contabilidad.
+        path: "/accounting/suppliers",
+        name: "Proveedores",
+        mini: "PR",
+        component: <SuppliersList />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.PROVEEDORES.VER",
+          create: "CONTABILIDAD.PROVEEDORES.EDITAR",
+          edit: "CONTABILIDAD.PROVEEDORES.EDITAR",
+        },
+      },
+      {
         path: "/accounting/supplier-statement",
         name: "Estado de cuenta proveedores",
         mini: "EC",
