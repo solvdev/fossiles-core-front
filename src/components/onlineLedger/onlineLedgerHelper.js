@@ -89,14 +89,16 @@ const STATUS = {
   CANCELADO: { label: "Cancelado", tone: "void" },
   ANULADA: { label: "Anulado", tone: "void" },
   DEVOLUCION: { label: "Devolución", tone: "ret" },
+  CAMBIO: { label: "Cambio", tone: "exch" },
 };
-export const STATUS_OPTIONS = ["Pendiente", "En producción", "Producido", "Enviado", "Entregado", "Cancelado", "Anulado", "Devolución"];
+export const STATUS_OPTIONS = ["Pendiente", "En producción", "Producido", "Enviado", "Entregado", "Cancelado", "Anulado", "Devolución", "Cambio"];
 export const statusOf = (status) =>
   STATUS[String(status || "").toUpperCase()] || { label: status || "—", tone: "wait" };
 
 export const isReturn = (row) => String(row.status || "").toUpperCase() === "DEVOLUCION";
 export const isVoided = (row) => ["ANULADA", "CANCELADO"].includes(String(row.status || "").toUpperCase());
-export const isExchange = (row) => String(row.observations || "").trim().toUpperCase().startsWith("CAMBIO");
+export const isExchange = (row) =>
+  String(row.status || "").toUpperCase() === "CAMBIO" || String(row.observations || "").trim().toUpperCase().startsWith("CAMBIO");
 
 /** Clase de la fila: el estado manda sobre el transporte (como la leyenda del Excel). */
 export const rowTone = (row) => {
