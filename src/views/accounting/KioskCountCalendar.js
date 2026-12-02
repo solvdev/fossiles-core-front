@@ -46,6 +46,7 @@ import { showError, showSuccess } from "utils/notificationHelper";
 import KioskCountImportModal from "components/accounting/KioskCountImportModal";
 import KioskLiquidationTab from "components/accounting/KioskLiquidationTab";
 import KioskCountHistoryTab from "components/accounting/KioskCountHistoryTab";
+import KioskCountDiscountTab from "components/accounting/KioskCountDiscountTab";
 import "./KioskCountCalendar.css";
 
 const REGION_ORDER = ["METROPOLITANA", "CENTRAL", "OCCIDENTE", "SUR", "ORIENTE", "NORTE"];
@@ -466,10 +467,13 @@ export default function KioskCountCalendar() {
           <button type="button" role="tab" aria-selected={section === "history"} className={section === "history" ? "on" : ""} onClick={() => setSection("history")}>
             Historial de conteos
           </button>
+          <button type="button" role="tab" aria-selected={section === "discounts"} className={section === "discounts" ? "on" : ""} onClick={() => setSection("discounts")}>
+            Descuentos
+          </button>
         </div>
 
         <div className="kcc-toolbar">
-          {section !== "history" && (
+          {section !== "history" && section !== "discounts" && (
             <div className="kcc-month">
               <button type="button" className="kcc-icon-btn" onClick={() => goToWeek(addDays(weekStart, -7))} aria-label="Semana anterior">
                 ‹
@@ -517,7 +521,7 @@ export default function KioskCountCalendar() {
           </div>
 
           <div className="kcc-toolbar-right">
-            {canGenerate && (
+            {canGenerate && section !== "discounts" && (
               <Button color="secondary" outline size="sm" onClick={() => setShowImport(true)}>
                 Cargar Excel
               </Button>
@@ -587,7 +591,9 @@ export default function KioskCountCalendar() {
           </div>
         )}
 
-        {section === "history" ? (
+        {section === "discounts" ? (
+          <KioskCountDiscountTab today={today} supervisorId={supervisorId} kiosks={data?.kiosks || []} />
+        ) : section === "history" ? (
           <KioskCountHistoryTab supervisorId={supervisorId} refreshKey={refreshKey} />
         ) : section === "liquidation" ? (
           <KioskLiquidationTab

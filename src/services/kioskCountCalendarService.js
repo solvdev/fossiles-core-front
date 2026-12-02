@@ -115,3 +115,7 @@ export const fixLiquidationManually = ({
     method: "POST",
     body: { locationId, countDate, liquidationDate, liquidationDays, accountantUserIds, note, viewWeek },
   });
+
+/** Descuentos a encargadas: diferencias de los conteos cerrados entre from y to (AAAA-MM-DD). */
+export const getCountDiscounts = (from, to) =>
+  apiRequest(`/discounts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
