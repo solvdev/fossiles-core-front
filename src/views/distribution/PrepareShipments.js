@@ -51,7 +51,7 @@ import {
   updateProductionOrderPacking,
   voidVendorShipmentDocument,
 } from "services/productionOrderService";
-import { showError, showSuccess, showWarning } from "utils/notificationHelper";
+import { showError, showInfo, showSuccess, showWarning } from "utils/notificationHelper";
 import { formatShipmentReceiptRepairMessage } from "utils/shipmentReceiptRepairHelper";
 import { isCinchoOrderType, isOpcFamilyProductionOrderCode } from "utils/cinchoProductionHelper";
 import { resolveCinchoUnitPriceWithSize } from "utils/productCinchoHelper";
@@ -274,6 +274,20 @@ const isShipmentRevertible = (status) => normalizeShipmentStatus(status) === "SE
 
 const isShipmentReceiptRepairable = (status, locationId) =>
   normalizeShipmentStatus(status) === "DELIVERED" && locationId != null;
+/**
+ * Envío directo a un cliente de Luis Felipe: marcado por el back; si el back aún no manda la marca, es un ENVP sin
+ * OP, sin distribución y sin kiosco destino.
+ */
+const isDirectSaleLfShipment = (shipment) => {
+  if (!shipment) return false;
+  if (shipment.directSaleCustomerId != null) return true;
+  return (
+    String(shipment.shipmentNumber || "").trim().toUpperCase().startsWith("ENVP-")
+    && !shipment.productionOrderId
+    && !shipment.distributionId
+    && !shipment.locationId
+  );
+};
 const isSyntheticShipmentId = (id) => /^(opv|opi)-/i.test(String(id || ""));
 const syntheticShipmentOrderId = (id) => {
   const m = String(id || "").match(/^(?:opv|opi)-(\d+)$/i);
@@ -1061,6 +1075,15 @@ function PrepareShipments() {
       setSelectedGlobalShipmentId(String(hit.id));
 
       const shipment = await getShipmentById(hit.id);
+
+      // Envío directo LF (sin OP): se imprime con el formato de Luis Felipe desde su pantalla, no como envío a kiosco.
+      if (isDirectSaleLfShipment(shipment)) {
+        focusedShipmentIdRef.current = "";
+        setLoadingShipments(false);
+        showInfo(`${shipment.shipmentNumber} es un envío directo de Luis Felipe: se abre para imprimirlo con su formato.`);
+        navigate(`/admin/direct-sale-shipments?print=${encodeURIComponent(shipment.id)}`);
+        return;
+      }
 
       setDistributionId("");
       setSelectedOpvOrderId("");
