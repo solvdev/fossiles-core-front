@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   Badge,
@@ -121,6 +122,7 @@ function DirectSaleShipments() {
   const [printObservations, setPrintObservations] = useState("");
   const [printCopies, setPrintCopies] = useState(1);
   const [printing, setPrinting] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     setLoadingCatalog(true);
@@ -428,6 +430,17 @@ function DirectSaleShipments() {
       setPrinting(false);
     }
   };
+
+  // Desde Preparar envíos (buscar ENVP) llega ?print=<id>: abre directo la impresión con el formato LF.
+  const printParam = searchParams.get("print");
+  useEffect(() => {
+    if (!printParam) return;
+    const id = Number(printParam);
+    const next = new URLSearchParams(searchParams);
+    next.delete("print");
+    setSearchParams(next, { replace: true });
+    if (Number.isFinite(id) && id > 0) openPrint({ id });
+  }, [printParam]);
 
   const toggleDetail = async (row) => {
     if (expanded?.id === row.id) {
