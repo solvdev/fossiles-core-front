@@ -1388,6 +1388,21 @@ function OnlineSales() {
   // Cálculo automático para multi-items
   // Neto = suma de subtotales de productos (precio sin envío)
   // Total = Neto + Envío
+  // Lo que ya pasó afuera no se cambia desde «Editar» (el servidor también lo rechaza).
+  const editLocks = (() => {
+    const sale = editingId ? sales.find(s => s.id === editingId) : null;
+    if (!sale) return { items: "", date: "", nit: "" };
+    const out = ["ENVIADO", "ENTREGADO", "DEVOLUCION", "ANULADA", "CANCELADO"].includes(String(sale.status || "").toUpperCase());
+    const fel = sale.invoiceStatus === "CERTIFIED";
+    const outWhy = out ? `La venta ya está ${statusOf(sale.status).label || sale.status}.` : "";
+    const felWhy = fel ? "La venta ya tiene factura FEL certificada (se corrige con nota de crédito)." : "";
+    return {
+      items: outWhy || felWhy || (sale.productionOrderId ? "La venta ya tiene orden de producción." : ""),
+      date: outWhy,
+      nit: felWhy,
+    };
+  })();
+
   const computedShipping = getShippingCost(formData.paymentMethod);
   const effectiveShipping = (() => {
     const v = parseFloat(formData.shippingCost);
@@ -4151,6 +4166,16 @@ function OnlineSales() {
           {editingId ? "Editar Venta" : "Nueva Venta Online"}
         </ModalHeader>
         <ModalBody>
+          {(editLocks.items || editLocks.nit) && (
+            <Alert color="warning" className="py-2" style={{ fontSize: 13 }}>
+              {[...new Set([editLocks.items, editLocks.date, editLocks.nit].filter(Boolean))].join(" ")}
+              {" "}Por eso {[
+                editLocks.items && "los productos",
+                editLocks.date && "la fecha",
+                editLocks.nit && "el NIT",
+              ].filter(Boolean).join(", ")} no se pueden cambiar.
+            </Alert>
+          )}
           <Row>
             <Col md="6">
               <FormGroup>
@@ -4164,7 +4189,8 @@ function OnlineSales() {
             <Col md="3">
               <FormGroup>
                 <Label className="font-weight-bold">Fecha</Label>
-                <Input type="date" value={formData.saleDate}
+                <Input type="date" value={formData.saleDate} disabled={Boolean(editLocks.date)}
+                  title={editLocks.date || undefined}
                   onChange={e => setFormData(prev => ({ ...prev, saleDate: e.target.value }))} />
               </FormGroup>
             </Col>
@@ -4227,7 +4253,8 @@ function OnlineSales() {
             <Col md="3">
               <FormGroup>
                 <Label>Factura (NIT / CF)</Label>
-                <Input value={formData.invoiceTaxId}
+                <Input value={formData.invoiceTaxId} disabled={Boolean(editLocks.nit)}
+                  title={editLocks.nit || undefined}
                   onChange={e => setFormData(prev => ({ ...prev, invoiceTaxId: e.target.value }))}
                   placeholder="NIT o CF" />
               </FormGroup>
@@ -4235,6 +4262,8 @@ function OnlineSales() {
           </Row>
 
           <hr />
+          <fieldset disabled={Boolean(editLocks.items)} title={editLocks.items || undefined}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: editLocks.items ? 0.7 : 1 }}>
           <h6 className="text-muted mb-2">
             PRODUCTOS
             <Button color="success" size="sm" className="ml-2" onClick={addItem}
@@ -4307,6 +4336,7 @@ function OnlineSales() {
               </Row>
             </div>
           ))}
+          </fieldset>
           <Row className="mt-2">
             <Col md="4">
               <div style={{ fontSize: 13 }}>
