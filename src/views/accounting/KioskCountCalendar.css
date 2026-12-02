@@ -334,3 +334,33 @@
 .kch-block td.c { text-align: center; }
 .kch-block td.b { font-weight: 700; }
 .kch-block td small { float: right; font-size: 0.72rem; font-weight: 700; margin-left: 8px; }
+
+/* ───────── Descuentos a encargadas ───────── */
+.kcd-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 0.88rem; }
+.kcd-loading { margin-top: 8px; color: #64748b; font-size: 0.88rem; }
+.kcd-list { display: flex; flex-direction: column; gap: 12px; }
+.kcd-kiosk { background: var(--kcc-card); border: 1px solid var(--kcc-line); border-radius: 12px; padding: 12px 14px; }
+.kcd-kiosk-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; margin-bottom: 8px; }
+.kcd-kiosk-head h5 { margin: 0 0 2px; font-size: 1.02rem; }
+.kcd-kiosk-head small { display: block; color: #64748b; }
+.kcd-who { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.kcd-who label { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: 0.75rem; color: #64748b; }
+.kcd-who label input { min-width: 220px; }
+.kcd-total { text-align: right; min-width: 110px; }
+.kcd-total span { display: block; font-size: 0.75rem; color: #64748b; }
+.kcd-total strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.kcd-clean { margin: 0; color: #15803d; font-size: 0.88rem; }
+.kcd-table-wrap { overflow-x: auto; }
+.kcd-table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 0.85rem; }
+.kcd-table th { text-align: left; font-weight: 600; color: #64748b; border-bottom: 1px solid var(--kcc-line); padding: 4px 6px; white-space: nowrap; }
+.kcd-table td { border-bottom: 1px solid var(--kcc-line); padding: 4px 6px; vertical-align: top; }
+.kcd-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kcd-table tr.surplus td:nth-child(2) { color: #b45309; }
+.kcd-table tr.off td { opacity: 0.45; text-decoration: line-through; }
+.kcd-table tr.off td:first-child { opacity: 1; text-decoration: none; }
+.kcd-price { width: 96px; margin-left: auto; text-align: right; }
+.kcd-obs { min-width: 240px; color: #334155; }
+@media (max-width: 640px) {
+  .kcd-who label input { min-width: 0; width: 100%; }
+  .kcd-who label { flex: 1 1 100%; }
+}
