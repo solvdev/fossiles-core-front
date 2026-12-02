@@ -3,18 +3,97 @@ import * as XLSX from "xlsx-js-style";
 /**
  * «Reporte de Descuentos en Kioscos» por quincena, con el formato del libro de contabilidad: hoja de detalle (Kiosco,
  * Cargo, Nombre, Concepto, Descripción, Unidades, Precio, Total, Quincena de cobro, Año, Observaciones) y hoja Resumen
- * (Kiosco › Nombre › Concepto › Descripción). Faltante = unidades positivas, sobrante = negativas.
- * La pantalla y el Excel salen del mismo modelo (buildDiscountModel).
+ * (Kiosco › Nombre › Concepto › Descripción). Los descuentos los escribe contabilidad a mano.
  */
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-export const ROLES = ["Vendedora", "Suplente", "Supervisoras", "Operaciones", "Contabilidad", "Bodega de Despacho"];
+export const ROLES = ["Vendedora", "Suplente", "Facturación", "Venta en Linea", "Control de Calidad", "Supervisoras", "Operaciones", "Contabilidad", "Recepción", "Bodega de Despacho"];
+/** Conceptos de la lista del libro de contabilidad (también se puede escribir otro). */
+export const CONCEPTS = [
+  "Faltante mercaderia",
+  "Sobrante de Mercaderia",
+  "Faltante empaque",
+  "Sobrante empaque",
+  "Cruce de Mercaderia",
+  "cruce de empaque",
+  "Cruce de precios de mercaderia",
+  "Cruce de precios de empaque",
+  "Empaque duplicado",
+  "Mal uso de empaque",
+  "Mercaderia en mal estado",
+  "Mal control de calidad",
+  "Mal despacho de mercaderia",
+  "Ingreso de datos incorrectos dentro del inventario",
+  "Por no colocar los datos completos de la mercaderia que conto en fisico",
+  "Por mal correccion en inventario anterior.",
+  "Error al enviar inventario",
+  "no operar salida de mercaderia en inventario",
+  "Operar envio con codigo de producto incorrecto",
+  "Facturación incorrecta",
+  "Facturas no Certificadas (Falta de Firma)",
+  "Factura sin NIT",
+  "Duplicar facturación",
+  "cobro impuesto por no anular factura ",
+  "Cobro de impuesto por Fact. Incorrecta.",
+  "Por no dictar facturas a area operacional",
+  "Boletas no dictadas a operaciones",
+  "Boletas con Info. Incompleta ",
+  "Boletas con Info. Incorrecta",
+  "Boletas mal redactadas",
+  "Boletas no operada.",
+  "Boleta mal operada",
+  "Boletas con tachones",
+  "Boletas Mal Dictada a Supervisora.",
+  "Por duplicar Boleta de Devo. ",
+  "Mal Cobro en Boletas de Cambio",
+  "Boleta de Cambio Mal Cobrada",
+  "Boleta de Cambio con diferencia no Facturado.",
+  "Cupon de Cambios mal Redactado",
+  "Descuadre caja chica",
+  "Faltante de Caja Chica",
+  "Descuadre bouchers",
+  "Por no traer correcto el cuadre de vouchers",
+  "Descuadre ventas",
+  "Descuadre gastos general",
+  "Faltante efectivo",
+  "Sobrante efectivo",
+  "Faltante Efectivo / Ventas",
+  "Reintegro de Efectivo",
+  "Por mandar un cuadre diferente a lo que la papeleria establece, (faltando papeleria que compruebe el cuadre de la liquidacion)",
+  "Por no hacer la revisión correccta en papeleria fisica",
+  "Por extravio de documentos",
+  "Mal Cobro en Tarjeta de Credito o Debito",
+  "Cobro de Tarjeta Robada",
+  "Por % de tarjeta",
+  "Cobro de comision de tarjeta",
+  "Faltante general de tarjetas e impuesto",
+  "Reembolso por mal Cobro",
+  "Por no reportar completo el cambio de $ a Q ",
+  "Por mal cobro de promocion de verano",
+  "no cobrar envio a cliente",
+  "Cobro de Guia",
+  "Cobro de Guia Guatex ",
+  "Cobro de Exceso de Taxi",
+  "Gasto con factura incompleta",
+  "compras incorrectas",
+  "compras de librería no autorizadas",
+  "Llamadas personales",
+  "Multa uso de teléfono",
+  "Cobros interes por Mora pagos atrasados",
+  "Cobro de reconexion de luz",
+  "Perdida de mobiliario y equipo ",
+  "Día de descuento por no presentarse a laborar",
+  "Vales_Anticipo de planilla",
+  "Pago de Vacaciones",
+  "Complemento de Pago",
+];
 export const DETAIL_HEADERS = ["Kiosco", "Cargo", "Nombre", "Concepto", "Descripción", "Unidades", "Precio Unitario", "Total", "Quincena de cobro", "Año", "Observaciones "];
 const MONEY = '_-[$Q-100A]* #,##0.00_-;\\-[$Q-100A]* #,##0.00_-;_-[$Q-100A]* "-"??_-;_-@_-';
 
 const ymd = (value) => (value ? String(value).slice(0, 10) : "");
 const pad = (n) => String(n).padStart(2, "0");
 export const dmy = (value) => (value ? `${ymd(value).slice(8, 10)}/${ymd(value).slice(5, 7)}/${ymd(value).slice(0, 4)}` : "");
+export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 // ───────── Quincenas ─────────
 
@@ -26,10 +105,10 @@ export function quincenaOf(dateValue) {
 
 export function shiftQuincena(id, step) {
   const [y, m, h] = id.split("-").map(Number);
-  let index = (y * 12 + (m - 1)) * 2 + (h - 1) + step;
+  const index = (y * 12 + (m - 1)) * 2 + (h - 1) + step;
   const half = (index % 2) + 1;
-  index = Math.floor(index / 2);
-  return `${Math.floor(index / 12)}-${pad((index % 12) + 1)}-${half}`;
+  const months = Math.floor(index / 2);
+  return `${Math.floor(months / 12)}-${pad((months % 12) + 1)}-${half}`;
 }
 
 export function quincenaInfo(id) {
@@ -40,18 +119,20 @@ export function quincenaInfo(id) {
   return {
     id,
     year: y,
+    month: m,
+    half: h,
     from: `${y}-${pad(m)}-${h === 1 ? "01" : "16"}`,
     to: `${y}-${pad(m)}-${h === 1 ? "15" : pad(last)}`,
     /** «Primera Quincena Diciembre 26», como en la celda Fecha de la hoja. */
     label: `${ordinal} Quincena ${month} ${String(y).slice(2)}`,
-    /** «Diciembre 1.», como en la columna Quincena de cobro. */
-    charge: `${month} ${h}.`,
     title: `Reporte de Descuentos en Kioscos ${ordinal} Quincena de ${month} ${y}`,
     short: `${h === 1 ? "1 al 15" : `16 al ${last}`} de ${month.toLowerCase()} ${y}`,
   };
 }
 
-// ───────── Modelo ─────────
+/** «Diciembre 1.», como en la columna Quincena de cobro. */
+export const chargeLabel = (month, half) => `${MONTHS[month - 1]} ${half}.`;
+export const quincenaIdOf = (row) => `${row.chargeYear}-${pad(row.chargeMonth)}-${row.chargeHalf}`;
 
 const titleCase = (text) =>
   String(text || "")
@@ -60,66 +141,6 @@ const titleCase = (text) =>
 
 /** «CUEROGLAM INTERPLAZA XELA» → «Interplaza Xela», como lo escribe contabilidad. */
 export const kioskLabel = (name) => titleCase(String(name || "").replace(/^\s*CUEROGLAM\s+/i, "").trim());
-
-export function conceptOf(row) {
-  if (row.units > 0) return row.packaging ? "Faltante empaque" : "Faltante mercaderia";
-  return row.packaging ? "Sobrante empaque" : "Sobrante de Mercaderia";
-}
-
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-
-/**
- * Agrupa las diferencias por kiosco aplicando lo que contabilidad ajustó en pantalla.
- * prefs: { people: {locationId: nombre}, roles: {locationId: cargo}, off: [key], prices: {key: precio}, withSurplus }.
- */
-export function buildDiscountModel(data, prefs, { kioskIds } = {}) {
-  if (!data) return { groups: [], total: 0, rowCount: 0 };
-  const off = new Set(prefs.off || []);
-  const countById = new Map((data.counts || []).map((c) => [c.countId, c]));
-  const groups = new Map();
-  (data.counts || []).forEach((c) => {
-    if (kioskIds && !kioskIds.has(c.locationId)) return;
-    if (!groups.has(c.locationId)) {
-      groups.set(c.locationId, {
-        locationId: c.locationId,
-        kiosk: kioskLabel(c.kiosk),
-        encargada: c.encargada || "",
-        person: prefs.people?.[c.locationId] ?? (c.encargada || ""),
-        role: prefs.roles?.[c.locationId] || "Vendedora",
-        counts: [],
-        rows: [],
-        total: 0,
-      });
-    }
-    groups.get(c.locationId).counts.push(c);
-  });
-  (data.rows || []).forEach((r) => {
-    const group = groups.get(r.locationId);
-    if (!group) return;
-    if (r.units < 0 && !prefs.withSurplus) return;
-    const count = countById.get(r.countId);
-    const price = Number(prefs.prices?.[r.key] ?? r.unitPrice ?? 0) || 0;
-    const included = !off.has(r.key);
-    const liq = count ? `LIQ. DEL ${dmy(count.periodFrom)} AL ${dmy(count.periodTo)}` : "";
-    const row = {
-      ...r,
-      concept: conceptOf(r),
-      price: round2(price),
-      total: round2(r.units * price),
-      included,
-      observationText: [liq, r.observation].filter(Boolean).join(". "),
-    };
-    group.rows.push(row);
-    if (included) group.total = round2(group.total + row.total);
-  });
-  const list = [...groups.values()].sort((a, b) => a.kiosk.localeCompare(b.kiosk, "es"));
-  list.forEach((g) => g.rows.sort((a, b) => b.units - a.units || a.description.localeCompare(b.description, "es")));
-  return {
-    groups: list,
-    total: round2(list.reduce((n, g) => n + g.total, 0)),
-    rowCount: list.reduce((n, g) => n + g.rows.filter((r) => r.included).length, 0),
-  };
-}
 
 // ───────── Excel ─────────
 
@@ -133,7 +154,9 @@ function setCell(ws, addr, value, style, extra = {}) {
   ws[addr] = { ...cell, s: style, ...extra };
 }
 
-function detailSheet(model, q, preparedBy) {
+const num = (value) => (value == null || value === "" ? null : Number(value));
+
+function detailSheet(rows, q, preparedBy) {
   const ws = {};
   const center = { horizontal: "center", vertical: "center" };
   setCell(ws, "A3", "Fecha:", { font: font({ bold: true }), alignment: center });
@@ -155,50 +178,50 @@ function detailSheet(model, q, preparedBy) {
     })
   );
 
-  let r = 9;
-  model.groups.forEach((g) => {
-    g.rows
-      .filter((row) => row.included)
-      .forEach((row) => {
-        const excelRow = r + 1;
-        const base = { font: font(), alignment: { vertical: "top" }, border: box };
-        setCell(ws, `A${excelRow}`, g.kiosk, base);
-        setCell(ws, `B${excelRow}`, g.role, base);
-        setCell(ws, `C${excelRow}`, g.person, base);
-        setCell(ws, `D${excelRow}`, row.concept, base);
-        setCell(ws, `E${excelRow}`, row.description, { ...base, alignment: { vertical: "top", wrapText: true } });
-        setCell(ws, `F${excelRow}`, row.units, { ...base, alignment: { horizontal: "right", vertical: "top" } }, { z: "0.00" });
-        setCell(ws, `G${excelRow}`, row.price, base, { z: MONEY });
-        ws[`H${excelRow}`] = { t: "n", v: row.total, f: `+F${excelRow}*G${excelRow}`, z: MONEY, s: base };
-        setCell(ws, `I${excelRow}`, q.charge, base);
-        setCell(ws, `J${excelRow}`, q.year, base);
-        setCell(ws, `K${excelRow}`, row.observationText, {
-          font: font({ bold: true }),
-          alignment: { vertical: "top", wrapText: true },
-          border: box,
-        });
-        r += 1;
-      });
+  rows.forEach((row, i) => {
+    const n = 10 + i;
+    const base = { font: font(), alignment: { vertical: "top" }, border: box };
+    const units = num(row.units);
+    const price = num(row.unitPrice);
+    setCell(ws, `A${n}`, kioskLabel(row.kioskName), base);
+    setCell(ws, `B${n}`, row.role || "", base);
+    setCell(ws, `C${n}`, row.personName, base);
+    setCell(ws, `D${n}`, row.concept, base);
+    setCell(ws, `E${n}`, row.description || "", { ...base, alignment: { vertical: "top", wrapText: true } });
+    if (units != null) setCell(ws, `F${n}`, units, { ...base, alignment: { horizontal: "right", vertical: "top" } }, { z: "0.00" });
+    else setCell(ws, `F${n}`, "", base);
+    if (price != null) setCell(ws, `G${n}`, price, base, { z: MONEY });
+    else setCell(ws, `G${n}`, "", base);
+    const total = round2(row.total);
+    ws[`H${n}`] =
+      units != null && price != null
+        ? { t: "n", v: total, f: `+F${n}*G${n}`, z: MONEY, s: base }
+        : { t: "n", v: total, z: MONEY, s: base };
+    setCell(ws, `I${n}`, chargeLabel(row.chargeMonth, row.chargeHalf), base);
+    setCell(ws, `J${n}`, row.chargeYear, base);
+    setCell(ws, `K${n}`, row.observations || "", { font: font({ bold: true }), alignment: { vertical: "top", wrapText: true }, border: box });
   });
 
-  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(r, 9), c: DETAIL_HEADERS.length - 1 } });
+  const lastRow = Math.max(9 + rows.length, 10);
+  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow - 1, c: DETAIL_HEADERS.length - 1 } });
   ws["!merges"] = [XLSX.utils.decode_range("E8:G8")];
   ws["!cols"] = [20.7, 26.4, 30.7, 40, 54, 12, 16, 16, 19, 8, 70].map((wch) => ({ wch }));
   ws["!rows"] = [];
   ws["!rows"][8] = { hpt: 32 };
-  ws["!autofilter"] = { ref: `A9:K${Math.max(r, 10)}` };
+  ws["!autofilter"] = { ref: `A9:K${lastRow}` };
   return ws;
 }
 
-function summarySheet(model, q, preparedBy) {
+function summarySheet(rows, q, preparedBy) {
   const ws = {};
   const money = (bold) => ({ font: font({ bold }), alignment: { horizontal: "right" } });
+  const blue = { fgColor: { rgb: "DDEBF7" } };
   setCell(ws, "B4", q.title, { font: font({ bold: true, sz: 16 }), alignment: { horizontal: "center", vertical: "center" } });
   setCell(ws, "B6", "Fecha", { font: font({ bold: true }) });
   setCell(ws, "C6", dmy(q.to), { font: font(), alignment: { horizontal: "left" } });
   setCell(ws, "B7", "Elaborado por", { font: font({ bold: true }) });
   setCell(ws, "C7", preparedBy || "", { font: font() });
-  const head = { font: font({ bold: true }), fill: { fgColor: { rgb: "DDEBF7" } }, border: { bottom: thin, top: thin } };
+  const head = { font: font({ bold: true }), fill: blue, border: { bottom: thin, top: thin } };
   setCell(ws, "C9", "DESCUENTOS TOTALES", head);
   setCell(ws, "D9", "Suma de Total", head);
   setCell(ws, "E9", "Observaciones", head);
@@ -206,38 +229,34 @@ function summarySheet(model, q, preparedBy) {
   let r = 10;
   const line = (label, amount, level, observation) => {
     const bold = level === 0;
-    setCell(ws, `C${r}`, label, {
-      font: font({ bold }),
-      alignment: { indent: level * 2, wrapText: true, vertical: "top" },
-      fill: bold ? { fgColor: { rgb: "DDEBF7" } } : undefined,
-    });
-    setCell(ws, `D${r}`, amount, { ...money(bold), fill: bold ? { fgColor: { rgb: "DDEBF7" } } : undefined }, { z: MONEY });
+    setCell(ws, `C${r}`, label, { font: font({ bold }), alignment: { indent: level * 2, wrapText: true, vertical: "top" }, fill: bold ? blue : undefined });
+    setCell(ws, `D${r}`, amount, { ...money(bold), fill: bold ? blue : undefined }, { z: MONEY });
     if (observation) setCell(ws, `E${r}`, observation, { font: font(), alignment: { wrapText: true, vertical: "top" } });
     r += 1;
   };
-  const sum = (rows) => round2(rows.reduce((n, x) => n + x.total, 0));
-  const by = (rows, key) => {
+  const sum = (list) => round2(list.reduce((n, x) => n + Number(x.total || 0), 0));
+  const by = (list, key) => {
     const map = new Map();
-    rows.forEach((x) => {
+    list.forEach((x) => {
       const k = key(x);
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(x);
     });
-    return [...map.entries()];
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], "es"));
   };
 
-  model.groups.forEach((g) => {
-    const rows = g.rows.filter((x) => x.included);
-    if (!rows.length) return;
-    line(g.kiosk, sum(rows), 0);
-    line(g.person || "(sin nombre)", sum(rows), 1);
-    by(rows, (x) => x.concept).forEach(([concept, list]) => {
-      line(concept, sum(list), 2);
-      list.forEach((x) => line(x.description, x.total, 3, x.observationText));
+  by(rows, (x) => kioskLabel(x.kioskName)).forEach(([kiosk, kioskRows]) => {
+    line(kiosk, sum(kioskRows), 0);
+    by(kioskRows, (x) => x.personName).forEach(([person, personRows]) => {
+      line(person, sum(personRows), 1);
+      by(personRows, (x) => x.concept).forEach(([concept, conceptRows]) => {
+        line(concept, sum(conceptRows), 2);
+        conceptRows.forEach((x) => line(x.description || "(en blanco)", round2(x.total), 3, x.observations));
+      });
     });
   });
   setCell(ws, `C${r}`, "Total general", { font: font({ bold: true }), border: { top: thin, bottom: thin } });
-  setCell(ws, `D${r}`, model.total, { ...money(true), border: { top: thin, bottom: thin } }, { z: MONEY });
+  setCell(ws, `D${r}`, sum(rows), { ...money(true), border: { top: thin, bottom: thin } }, { z: MONEY });
 
   ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r, c: 4 } });
   ws["!merges"] = [XLSX.utils.decode_range("B4:E4")];
@@ -247,10 +266,11 @@ function summarySheet(model, q, preparedBy) {
   return ws;
 }
 
-export function downloadDiscountExcel(model, q, preparedBy) {
+/** Excel de la quincena con los descuentos guardados (en el orden en que se escribieron). */
+export function downloadDiscountExcel(rows, q, preparedBy) {
   const wb = XLSX.utils.book_new();
-  const [, m] = q.id.split("-").map(Number);
-  XLSX.utils.book_append_sheet(wb, detailSheet(model, q, preparedBy), `${MONTHS[m - 1]} ${q.id.endsWith("-1") ? "1" : "2"}`);
-  XLSX.utils.book_append_sheet(wb, summarySheet(model, q, preparedBy), `Resumen ${MONTHS[m - 1]} ${q.year}`);
+  const month = MONTHS[q.month - 1];
+  XLSX.utils.book_append_sheet(wb, detailSheet(rows, q, preparedBy), `${month} ${q.half}`);
+  XLSX.utils.book_append_sheet(wb, summarySheet(rows, q, preparedBy), `Resumen ${month} ${q.year}`);
   XLSX.writeFile(wb, `Descuentos Kioscos ${q.label.replace(/\s+\d+$/, "")} ${q.year}.xlsx`);
 }
