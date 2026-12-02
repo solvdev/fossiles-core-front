@@ -122,6 +122,7 @@ import AccountingInvoiceForm from "views/accounting/AccountingInvoiceForm.js";
 import AccountingInvoiceDetail from "views/accounting/AccountingInvoiceDetail.js";
 import KioskMovementsAccounting from "views/accounting/KioskMovementsAccounting.js";
 import KioskCountCalendar from "views/accounting/KioskCountCalendar.js";
+import EmployeeDiscounts from "views/accounting/EmployeeDiscounts.js";
 import SupplierPayables from "views/accounting/SupplierPayables.js";
 import SupplierStatement from "views/accounting/SupplierStatement.js";
 import SupplierPaymentsList from "views/accounting/SupplierPaymentsList.js";
@@ -1445,6 +1446,18 @@ const routes = [
         permissions: {
           view: "CONTABILIDAD.CALENDARIO.VER",
           edit: "CONTABILIDAD.CALENDARIO.GENERAR",
+        },
+      },
+      {
+        path: "/accounting/discounts",
+        name: "Descuentos",
+        mini: "DE",
+        component: <EmployeeDiscounts />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.DESCUENTOS.VER",
+          edit: "CONTABILIDAD.DESCUENTOS.EDITAR",
         },
       },
       {

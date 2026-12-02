@@ -3,11 +3,14 @@ import * as XLSX from "xlsx-js-style";
 /**
  * «Reporte de Descuentos en Kioscos» por quincena, con el formato del libro de contabilidad: hoja de detalle (Kiosco,
  * Cargo, Nombre, Concepto, Descripción, Unidades, Precio, Total, Quincena de cobro, Año, Observaciones) y hoja Resumen
- * (Kiosco › Nombre › Concepto › Descripción). Los descuentos los escribe contabilidad a mano.
+ * (Kiosco › Nombre › Concepto › Descripción). Los descuentos los escribe contabilidad a mano, para cualquier empleado.
  */
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-export const ROLES = ["Vendedora", "Suplente", "Facturación", "Venta en Linea", "Control de Calidad", "Supervisoras", "Operaciones", "Contabilidad", "Recepción", "Bodega de Despacho"];
+/** Cargos fijos que se eligen en cada descuento (igual que en el back). */
+export const ROLES = ["Vendedora", "Suplente", "Facturación", "Venta en Línea", "Control de Calidad", "Supervisoras", "Operaciones", "Contabilidad", "Recepción", "Bodega de Despacho"];
+/** Áreas que no son kiosco, como en la lista del libro de contabilidad. */
+export const AREAS = ["Oficina", "Contabilidad", "Venta en Línea", "Producción", "Operaciones", "Bodega de Despacho", "Supervisión"];
 /** Conceptos de la lista del libro de contabilidad (también se puede escribir otro). */
 export const CONCEPTS = [
   "Faltante mercaderia",
@@ -125,7 +128,8 @@ export function quincenaInfo(id) {
     to: `${y}-${pad(m)}-${h === 1 ? "15" : pad(last)}`,
     /** «Primera Quincena Diciembre 26», como en la celda Fecha de la hoja. */
     label: `${ordinal} Quincena ${month} ${String(y).slice(2)}`,
-    title: `Reporte de Descuentos en Kioscos ${ordinal} Quincena de ${month} ${y}`,
+    /** Título del Resumen; «en Kioscos» solo si todo es de kioscos, como en el libro. */
+    title: (onlyKiosks) => `Reporte de Descuentos${onlyKiosks ? " en Kioscos" : ""} ${ordinal} Quincena de ${month} ${y}`,
     short: `${h === 1 ? "1 al 15" : `16 al ${last}`} de ${month.toLowerCase()} ${y}`,
   };
 }
@@ -216,7 +220,7 @@ function summarySheet(rows, q, preparedBy) {
   const ws = {};
   const money = (bold) => ({ font: font({ bold }), alignment: { horizontal: "right" } });
   const blue = { fgColor: { rgb: "DDEBF7" } };
-  setCell(ws, "B4", q.title, { font: font({ bold: true, sz: 16 }), alignment: { horizontal: "center", vertical: "center" } });
+  setCell(ws, "B4", q.title(rows.length > 0 && rows.every((x) => x.locationId != null)), { font: font({ bold: true, sz: 16 }), alignment: { horizontal: "center", vertical: "center" } });
   setCell(ws, "B6", "Fecha", { font: font({ bold: true }) });
   setCell(ws, "C6", dmy(q.to), { font: font(), alignment: { horizontal: "left" } });
   setCell(ws, "B7", "Elaborado por", { font: font({ bold: true }) });
@@ -272,5 +276,5 @@ export function downloadDiscountExcel(rows, q, preparedBy) {
   const month = MONTHS[q.month - 1];
   XLSX.utils.book_append_sheet(wb, detailSheet(rows, q, preparedBy), `${month} ${q.half}`);
   XLSX.utils.book_append_sheet(wb, summarySheet(rows, q, preparedBy), `Resumen ${month} ${q.year}`);
-  XLSX.writeFile(wb, `Descuentos Kioscos ${q.label.replace(/\s+\d+$/, "")} ${q.year}.xlsx`);
+  XLSX.writeFile(wb, `Descuentos ${q.label.replace(/\s+\d+$/, "")} ${q.year}.xlsx`);
 }

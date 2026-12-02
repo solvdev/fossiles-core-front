@@ -7,8 +7,9 @@ import {
   getDiscountReference,
   getDiscounts,
   updateDiscount,
-} from "services/kioskCountCalendarService";
+} from "services/employeeDiscountService";
 import {
+  AREAS,
   CONCEPTS,
   ROLES,
   chargeLabel,
@@ -20,15 +21,20 @@ import {
   quincenaOf,
   round2,
   shiftQuincena,
-} from "utils/kioskCountDiscountExport";
+} from "utils/employeeDiscountExport";
 import { showError, showSuccess } from "utils/notificationHelper";
 
 const STATUS = { DRAFT: "en conteo", CONTADO: "contado", REVISADO: "revisado" };
 const money = (n) => `Q ${(Number(n) || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const countLink = (c) => `/admin/kiosk-inventory?location=${c.locationId}&count=${c.countId}`;
 const filled = (v) => v !== "" && v != null && !Number.isNaN(Number(v));
-const units = (v) => (v == null || v === "" ? "" : Number(v).toLocaleString("es-GT", { maximumFractionDigits: 2 }));
+const unitsText = (v) => (v == null || v === "" ? "" : Number(v).toLocaleString("es-GT", { maximumFractionDigits: 2 }));
 const productText = (p) => (p.name.includes(p.code) ? p.name : `${p.name} (${p.code})`);
+const fold = (text) =>
+  String(text || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
 
 const readPreparedBy = () => {
   try {
@@ -50,7 +56,8 @@ const emptyForm = (qid) => ({
   chargeId: qid,
   locationId: null,
   kioskName: "",
-  role: "Vendedora",
+  role: "",
+  employeeId: null,
   personName: "",
   concept: "",
   description: "",
@@ -62,8 +69,10 @@ const emptyForm = (qid) => ({
 });
 
 function DiscountForm({ form, setForm, data, onClose, onSave, saving, qid }) {
-  const kioskByLabel = useMemo(() => new Map((data?.kiosks || []).map((k) => [kioskLabel(k.name).toLowerCase(), k])), [data]);
-  const productByText = useMemo(() => new Map((data?.products || []).map((p) => [productText(p).toLowerCase(), p])), [data]);
+  const kioskByLabel = useMemo(() => new Map((data?.kiosks || []).map((k) => [fold(kioskLabel(k.name)), k])), [data]);
+  const kioskById = useMemo(() => new Map((data?.kiosks || []).map((k) => [k.locationId, k])), [data]);
+  const staffByName = useMemo(() => new Map((data?.staff || []).map((s) => [fold(s.name), s])), [data]);
+  const productByText = useMemo(() => new Map((data?.products || []).map((p) => [fold(productText(p)), p])), [data]);
   const computed = filled(form.units) && filled(form.unitPrice);
   const total = computed ? round2(Number(form.units) * Number(form.unitPrice)) : form.total;
   const chargeOptions = [-2, -1, 0, 1, 2].map((step) => shiftQuincena(qid, step));
@@ -72,7 +81,7 @@ function DiscountForm({ form, setForm, data, onClose, onSave, saving, qid }) {
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
   const setKiosk = (e) => {
     const text = e.target.value;
-    const kiosk = kioskByLabel.get(text.trim().toLowerCase());
+    const kiosk = kioskByLabel.get(fold(text.trim()));
     setForm((f) => ({
       ...f,
       kioskName: text,
@@ -80,9 +89,21 @@ function DiscountForm({ form, setForm, data, onClose, onSave, saving, qid }) {
       personName: kiosk && !f.personName && kiosk.encargada ? kiosk.encargada : f.personName,
     }));
   };
+  const setPerson = (e) => {
+    const text = e.target.value;
+    const employee = staffByName.get(fold(text.trim()));
+    const kiosk = employee?.kioskLocationId ? kioskById.get(employee.kioskLocationId) : null;
+    setForm((f) => ({
+      ...f,
+      personName: text,
+      employeeId: employee ? employee.id : null,
+      locationId: !f.kioskName && kiosk ? kiosk.locationId : f.locationId,
+      kioskName: !f.kioskName && kiosk ? kioskLabel(kiosk.name) : f.kioskName,
+    }));
+  };
   const setDescription = (e) => {
     const text = e.target.value;
-    const product = productByText.get(text.trim().toLowerCase());
+    const product = productByText.get(fold(text.trim()));
     setForm((f) => ({
       ...f,
       description: text,
@@ -106,18 +127,25 @@ function DiscountForm({ form, setForm, data, onClose, onSave, saving, qid }) {
             </Input>
           </label>
           <label>
-            Kiosco *
+            Nombre *
+            <Input bsSize="sm" list="kcd-staff" value={form.personName} onChange={setPerson} placeholder="Busca al empleado" />
+          </label>
+          <label>
+            Cargo *
+            <Input type="select" bsSize="sm" value={form.role} onChange={set("role")}>
+              <option value="">Elige el cargo…</option>
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </Input>
+          </label>
+          <label>
+            Kiosco o área *
             <Input bsSize="sm" list="kcd-kiosks" value={form.kioskName} onChange={setKiosk} placeholder="Elige o escribe" />
           </label>
-          <label>
-            Cargo
-            <Input bsSize="sm" list="kcd-roles" value={form.role} onChange={set("role")} />
-          </label>
-          <label>
-            Nombre *
-            <Input bsSize="sm" list="kcd-staff" value={form.personName} onChange={set("personName")} placeholder="A quién se le descuenta" />
-          </label>
-          <label className="wide">
+          <label className="span2">
             Concepto *
             <Input bsSize="sm" list="kcd-concepts" value={form.concept} onChange={set("concept")} placeholder="Elige de la lista o escribe otro" />
           </label>
@@ -154,16 +182,14 @@ function DiscountForm({ form, setForm, data, onClose, onSave, saving, qid }) {
           {(data?.kiosks || []).map((k) => (
             <option key={k.locationId} value={kioskLabel(k.name)} />
           ))}
-        </datalist>
-        <datalist id="kcd-roles">
-          {ROLES.map((r) => (
-            <option key={r} value={r} />
+          {AREAS.map((a) => (
+            <option key={a} value={a} />
           ))}
         </datalist>
         <datalist id="kcd-staff">
           {(data?.staff || []).map((s) => (
-            <option key={s.name} value={s.name}>
-              {s.position}
+            <option key={s.id} value={s.name}>
+              {[s.position, s.department].filter(Boolean).join(" · ")}
             </option>
           ))}
         </datalist>
@@ -191,7 +217,7 @@ function DiscountForm({ form, setForm, data, onClose, onSave, saving, qid }) {
 }
 
 /** Diferencias de los conteos cerrados en la quincena: solo para consultar al escribir los descuentos. */
-function CountReference({ q, kioskIds, canEdit, onUse }) {
+function CountReference({ q, canEdit, onUse }) {
   const [ref, setRef] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -218,8 +244,6 @@ function CountReference({ q, kioskIds, canEdit, onUse }) {
     );
   }
   if (!ref) return null;
-  const counts = ref.counts.filter((c) => !kioskIds || kioskIds.has(c.locationId));
-  const pending = ref.pending.filter((p) => !kioskIds || kioskIds.has(p.locationId));
 
   return (
     <div className="kcd-ref">
@@ -231,10 +255,10 @@ function CountReference({ q, kioskIds, canEdit, onUse }) {
           {w}
         </p>
       ))}
-      {pending.length > 0 && (
+      {ref.pending.length > 0 && (
         <p className="kcd-ref-pending">
           <strong>Sin cerrar:</strong>{" "}
-          {pending.map((p, i) => (
+          {ref.pending.map((p, i) => (
             <span key={p.countId}>
               {i > 0 && ", "}
               <Link to={countLink(p)}>
@@ -245,10 +269,10 @@ function CountReference({ q, kioskIds, canEdit, onUse }) {
           ))}
         </p>
       )}
-      {counts.length === 0 ? (
+      {ref.counts.length === 0 ? (
         <p className="kcd-ref-pending">No hay conteos cerrados entre el {dmy(q.from)} y el {dmy(q.to)}.</p>
       ) : (
-        counts.map((c) => {
+        ref.counts.map((c) => {
           const diffs = ref.rows.filter((r) => r.countId === c.countId);
           return (
             <section key={c.countId} className="kcd-ref-count">
@@ -263,26 +287,28 @@ function CountReference({ q, kioskIds, canEdit, onUse }) {
               {diffs.length === 0 ? (
                 <p className="kcd-clean">Sin diferencias.</p>
               ) : (
-                <table className="kcd-table">
-                  <tbody>
-                    {diffs.map((d) => (
-                      <tr key={d.key} className={d.units < 0 ? "surplus" : ""}>
-                        <td className="kcd-kind">{d.units > 0 ? "Faltante" : "Sobrante"}</td>
-                        <td>{d.description}</td>
-                        <td className="num">{d.units}</td>
-                        <td className="num">{money(d.unitPrice)}</td>
-                        <td className="kcd-obs">{d.observation}</td>
-                        <td className="kcd-actions">
-                          {canEdit && (
-                            <button type="button" className="kcc-link" onClick={() => onUse(c, d)}>
-                              Usar
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="kcd-table-wrap">
+                  <table className="kcd-table">
+                    <tbody>
+                      {diffs.map((d) => (
+                        <tr key={d.key} className={d.units < 0 ? "surplus" : ""}>
+                          <td className="kcd-kind">{d.units > 0 ? "Faltante" : "Sobrante"}</td>
+                          <td>{d.description}</td>
+                          <td className="num">{d.units}</td>
+                          <td className="num">{money(d.unitPrice)}</td>
+                          <td className="kcd-obs">{d.observation}</td>
+                          <td className="kcd-actions">
+                            {canEdit && (
+                              <button type="button" className="kcc-link" onClick={() => onUse(c, d)}>
+                                Usar
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </section>
           );
@@ -293,15 +319,16 @@ function CountReference({ q, kioskIds, canEdit, onUse }) {
 }
 
 /**
- * Descuentos a encargadas por quincena de cobro, escritos a mano por contabilidad (por los cruces de mercadería el
- * sistema no los calcula). Baja el Excel «Reporte de Descuentos en Kioscos» con el formato de contabilidad.
+ * Descuentos a empleados por quincena de cobro (encargadas de kiosco y cualquier otro), escritos a mano por
+ * contabilidad: por los cruces de mercadería el sistema no los calcula. Baja el Excel con el formato de contabilidad.
  */
-export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
+export default function EmployeeDiscountPanel({ today }) {
   const [qid, setQid] = useState(() => quincenaOf(today));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
   const [showReference, setShowReference] = useState(false);
   const [preparedBy, setPreparedBy] = useState(readPreparedBy);
   const q = useMemo(() => quincenaInfo(qid), [qid]);
@@ -322,25 +349,30 @@ export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
     load();
   }, [load]);
 
-  const kioskIds = useMemo(
-    () => (supervisorId ? new Set((kiosks || []).filter((k) => k.supervisorUserId === supervisorId).map((k) => k.locationId)) : null),
-    [supervisorId, kiosks]
-  );
-  const rows = useMemo(() => (data?.rows || []).filter((r) => !kioskIds || kioskIds.has(r.locationId)), [data, kioskIds]);
+  const rows = useMemo(() => {
+    const words = fold(search).split(/\s+/).filter(Boolean);
+    if (!words.length) return data?.rows || [];
+    return (data?.rows || []).filter((r) => {
+      const text = fold([kioskLabel(r.kioskName), r.role, r.personName, r.concept, r.description, r.observations].join(" "));
+      return words.every((w) => text.includes(w));
+    });
+  }, [data, search]);
   const total = round2(rows.reduce((n, r) => n + Number(r.total || 0), 0));
-  const kioskCount = new Set(rows.map((r) => r.kioskName)).size;
+  const people = new Set(rows.map((r) => r.personName)).size;
   const canEdit = Boolean(data?.canEdit);
   const preparedByText = preparedBy || data?.preparedBy || "";
 
   const save = async (computedTotal) => {
     const charge = quincenaInfo(form.chargeId);
+    const kiosk = form.locationId ? (data.kiosks || []).find((k) => k.locationId === form.locationId) : null;
     const body = {
       chargeYear: charge.year,
       chargeMonth: charge.month,
       chargeHalf: charge.half,
-      locationId: form.locationId,
-      kioskName: form.locationId ? (data.kiosks.find((k) => k.locationId === form.locationId) || {}).name || form.kioskName : form.kioskName,
+      locationId: kiosk ? kiosk.locationId : null,
+      kioskName: kiosk ? kiosk.name : form.kioskName,
       role: form.role,
+      employeeId: form.employeeId,
       personName: form.personName,
       concept: form.concept,
       description: form.description,
@@ -392,6 +424,7 @@ export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
       ...emptyForm(qid),
       locationId: count.locationId,
       kioskName: kioskLabel(count.kiosk),
+      role: "Vendedora",
       personName: count.encargada || "",
       concept: diff.units > 0 ? (diff.packaging ? "Faltante empaque" : "Faltante mercaderia") : diff.packaging ? "Sobrante empaque" : "Sobrante de Mercaderia",
       description: diff.description,
@@ -471,8 +504,8 @@ export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
               <span>descuentos</span>
             </div>
             <div>
-              <strong>{kioskCount}</strong>
-              <span>kioscos</span>
+              <strong>{people}</strong>
+              <span>empleados</span>
             </div>
             <div>
               <strong>{money(total)}</strong>
@@ -480,17 +513,24 @@ export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
             </div>
           </div>
 
+          {(data.rows || []).length > 0 && (
+            <div className="kcd-search">
+              <Input bsSize="sm" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nombre, kiosco, cargo o concepto" aria-label="Buscar descuentos" />
+              {search && <small>El Excel baja solo lo que se ve.</small>}
+            </div>
+          )}
+
           {rows.length === 0 ? (
             <div className="kcc-empty">
-              <h5>Sin descuentos en {q.label}</h5>
-              <p>{canEdit ? "Usa «Agregar descuento» para escribirlos. Puedes consultar las diferencias de los conteos abajo." : "Contabilidad aún no ha escrito descuentos para esta quincena."}</p>
+              <h5>{search ? "Ningún descuento coincide con la búsqueda" : `Sin descuentos en ${q.label}`}</h5>
+              {!search && <p>{canEdit ? "Usa «Agregar descuento» para escribirlos." : "Contabilidad aún no ha escrito descuentos para esta quincena."}</p>}
             </div>
           ) : (
             <div className="kcd-table-wrap kcd-kiosk">
               <table className="kcd-table">
                 <thead>
                   <tr>
-                    <th>Kiosco</th>
+                    <th>Kiosco / área</th>
                     <th>Cargo</th>
                     <th>Nombre</th>
                     <th>Concepto</th>
@@ -510,7 +550,7 @@ export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
                       <td>{r.personName}</td>
                       <td>{r.concept}</td>
                       <td>{r.description}</td>
-                      <td className="num">{units(r.units)}</td>
+                      <td className="num">{unitsText(r.units)}</td>
                       <td className="num">{r.unitPrice != null ? money(r.unitPrice) : ""}</td>
                       <td className="num">
                         <strong>{money(r.total)}</strong>
@@ -550,7 +590,7 @@ export default function KioskCountDiscountTab({ today, supervisorId, kiosks }) {
               {showReference ? "▾" : "▸"} Consultar diferencias de los conteos cerrados en esta quincena
             </button>
           </div>
-          {showReference && <CountReference q={q} kioskIds={kioskIds} canEdit={canEdit} onUse={applyDiff} />}
+          {showReference && <CountReference q={q} canEdit={canEdit} onUse={applyDiff} />}
         </>
       )}
 
