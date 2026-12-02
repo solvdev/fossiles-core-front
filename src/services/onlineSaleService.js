@@ -313,11 +313,25 @@ export const returnOnlineSale = async (id, data) => {
   return response.json();
 };
 
-export const voidOnlineSale = async (id, reason) => {
+/**
+ * Antes de anular: qué salió de bodega, qué se produjo y qué no, y si hay que elegir
+ * a qué bodega regresa (PT o DEVOLUCIONES).
+ */
+export const previewVoidOnlineSale = async (id) => {
+  const response = await fetch(`${API_URL}/online-sales/${id}/void-preview`, { headers: headers() });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ message: 'No se pudo revisar la venta' }));
+    throw new Error(err.message || 'No se pudo revisar la venta');
+  }
+  return response.json();
+};
+
+/** destination: 'PT' | 'DEVOLUCIONES' — a dónde regresa lo que ya existe físicamente. */
+export const voidOnlineSale = async (id, reason, destination) => {
   const response = await fetch(`${API_URL}/online-sales/${id}/void`, {
     method: 'PUT',
     headers: headers(),
-    body: JSON.stringify({ reason })
+    body: JSON.stringify({ reason, destination: destination || null })
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ message: 'Error al anular venta' }));
