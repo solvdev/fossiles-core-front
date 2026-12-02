@@ -115,18 +115,3 @@ export const fixLiquidationManually = ({
     method: "POST",
     body: { locationId, countDate, liquidationDate, liquidationDays, accountantUserIds, note, viewWeek },
   });
-
-// ───────── Descuentos a encargadas (se escriben a mano) ─────────
-
-/** Descuentos de una quincena de cobro: half 1 = del 1 al 15, 2 = del 16 a fin de mes. */
-export const getDiscounts = (year, month, half) => apiRequest(`/discounts?year=${year}&month=${month}&half=${half}`);
-
-export const createDiscount = (discount) => apiRequest("/discounts", { method: "POST", body: discount });
-
-export const updateDiscount = (id, discount) => apiRequest(`/discounts/${id}`, { method: "PUT", body: discount });
-
-export const deleteDiscount = (id) => apiRequest(`/discounts/${id}`, { method: "DELETE" });
-
-/** Diferencias de los conteos cerrados entre from y to (AAAA-MM-DD): solo consulta. */
-export const getDiscountReference = (from, to) =>
-  apiRequest(`/discounts/reference?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
