@@ -520,3 +520,27 @@ export const getProductKardexHistoricoFilters = async () => {
   }
   return response.json();
 };
+
+// ========== KARDEX VALORIZADO (paginado, con costos y totales del servidor) ==========
+
+/**
+ * Kardex de producto valorizado. params: { productId, locationId, movementType, direction, from, to (YYYY-MM-DD),
+ * q, archiveReference, scope (ALL | ACTIVE | ARCHIVED), sort (asc | desc), page, size, breaksOnly }.
+ */
+export const getProductKardexPage = async (params = {}, signal) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '' && value !== false) {
+      qs.set(key, String(value).trim());
+    }
+  });
+  const response = await fetch(`${API_URL}/product-inventory/kardex/page?${qs.toString()}`, {
+    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+    signal,
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ message: 'Error al obtener el kardex de producto' }));
+    throw new Error(err.message || 'Error al obtener el kardex de producto');
+  }
+  return response.json();
+};

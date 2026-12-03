@@ -2,9 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "reactstrap";
 import Select from "react-select";
 import KardexPanel from "components/kardex/KardexPanel";
-import { getMaterialKardex, getMaterialKardexByMovementType } from "services/inventoryService";
+import { getMaterialKardexValuedPage } from "services/inventoryService";
 import { getMaterials } from "services/materialService";
-import { normalizeKardexRows } from "utils/kardexModel";
 import { showError } from "utils/notificationHelper";
 
 const QUICK = [
@@ -42,9 +41,6 @@ function MaterialInventoryKardex({
   const [materials, setMaterials] = useState([]);
   const [selected, setSelected] = useState(null);
   const [typeOnly, setTypeOnly] = useState("");
-  const [raw, setRaw] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
   const materialId = materialLocked ? String(lockedMaterialId) : selected ? String(selected.value) : "";
 
@@ -59,31 +55,16 @@ function MaterialInventoryKardex({
     })();
   }, [materialLocked]);
 
-  const load = useCallback(async () => {
-    if (!materialId && !typeOnly) {
-      setRaw(null);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      let data = [];
-      if (materialId) data = await getMaterialKardex(materialId);
-      else data = await getMaterialKardexByMovementType(typeOnly);
-      setRaw(data || []);
-    } catch (err) {
-      setRaw(null);
-      setError(err.message || "No se pudo cargar el kardex del material.");
-    } finally {
-      setLoading(false);
-    }
-  }, [materialId, typeOnly]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const rows = useMemo(() => (raw === null ? null : normalizeKardexRows(raw)), [raw]);
+  // El servidor filtra, pagina y valora; sin material, un tipo de movimiento de todos los materiales.
+  const fetchPage = useCallback(
+    (params, signal) =>
+      getMaterialKardexValuedPage(
+        { ...params, materialId, movementType: params.movementType || (materialId ? "" : typeOnly) },
+        signal
+      ),
+    [materialId, typeOnly]
+  );
+  const queryKey = materialId ? `m:${materialId}` : typeOnly ? `t:${typeOnly}` : "";
 
   const options = useMemo(
     () => materials.map((m) => ({ value: m.id, label: `${m.sku || ""} — ${m.name || ""}`.replace(/^ — /, "") })),
@@ -145,11 +126,9 @@ function MaterialInventoryKardex({
   return (
     <KardexPanel
       title={materialLocked && lockedMaterialLabel ? `Kardex — ${lockedMaterialLabel}` : "Kardex de materiales"}
-      subtitle="Cada entrada y salida de un material, con el saldo que quedó. Las salidas se valoran por FIFO: se consume primero el lote más antiguo."
-      rows={rows}
-      loading={loading}
-      error={error}
-      onRetry={load}
+      subtitle="Cada entrada y salida de un material con su valor y el saldo que quedó, en cantidad y en quetzales. Se valora con el costo actual del material."
+      fetchPage={fetchPage}
+      queryKey={queryKey}
       toolbar={toolbar}
       banner={banner}
       start={start}
