@@ -78,6 +78,65 @@ const num = (v) => (v === null || v === undefined || v === "" ? "" : Number(v));
 const fileDate = () => localIso().replace(/-/g, "");
 const periodText = (from, to) => `Del ${fmtDateEs(from)} al ${fmtDateEs(to)}`;
 
+export const UNIT_COST_LABEL = "Costo puesto en bodega (sin IVA, incl. flete/DAI)";
+export const UNIT_COST_REQUIRED_MSG =
+  "Indique el costo puesto en bodega (sin IVA, incl. flete/DAI). Debe ser mayor que 0.";
+export const AVG_COST_NULL_HINT = "Sin recepciones: usa promedio de lista";
+
+/** Costo unitario de recepción: número > 0. Vacío, 0 o no numérico no sirven. */
+export const isValidUnitCost = (raw) => {
+  if (raw === null || raw === undefined || raw === "") return false;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0;
+};
+
+const asList = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.content)) return payload.content;
+  if (Array.isArray(payload?.rows)) return payload.rows;
+  return [];
+};
+
+/** Inventario / Control de Cuero: acepta lista o envoltorio del back. */
+export const leatherInventoryItems = (payload) =>
+  asList(payload).map((r) => ({
+    materialId: r.materialId ?? r.id ?? null,
+    sku: r.sku ?? r.materialSku ?? "",
+    name: r.name ?? r.materialName ?? "",
+    avgCost: Object.prototype.hasOwnProperty.call(r, "avgCost") ? r.avgCost : undefined,
+    avgCostUpdatedAt: r.avgCostUpdatedAt ?? null,
+    lastReceiptDate: r.lastReceiptDate ?? null,
+  }));
+
+export const hasAvgCostField = (row) => row != null && Object.prototype.hasOwnProperty.call(row, "avgCost");
+
+/**
+ * Valor de existencia para mostrar: el `stockValue` del back si viene;
+ * si no, qty × avgCost del back. Nunca usa el promedio de lista.
+ */
+export const displayStockValue = (row) => {
+  if (!row) return null;
+  if (row.stockValue !== null && row.stockValue !== undefined && row.stockValue !== "") {
+    const provided = Number(row.stockValue);
+    if (Number.isFinite(provided)) return provided;
+  }
+  if (!hasAvgCostField(row) || row.avgCost === null || row.avgCost === undefined || row.avgCost === "") return null;
+  const qty = Number(row.stockFt2);
+  const avg = Number(row.avgCost);
+  if (!Number.isFinite(qty) || !Number.isFinite(avg)) return null;
+  return qty * avg;
+};
+
+export const overviewStockValue = (overview) => {
+  const totals = overview?.totals;
+  if (totals && totals.stockValue !== null && totals.stockValue !== undefined && totals.stockValue !== "") {
+    const n = Number(totals.stockValue);
+    if (Number.isFinite(n)) return n;
+  }
+  return (overview?.rows || []).reduce((sum, row) => sum + (Number(displayStockValue(row)) || 0), 0);
+};
+
 /** Los cueros de cincho («CUERO DE CINCHO …») se valorizan a su propio precio. */
 export const isCinchoLeather = (name) => String(name || "").toUpperCase().includes("CINCHO");
 
@@ -94,7 +153,8 @@ export function exportStockExcel({ rows, from, to, price }) {
     { label: "SKU", width: 12, get: (r) => r.sku, style: () => textStyle },
     { label: "Color", width: 14, get: (r) => r.colorName || "", style: () => textStyle },
     { label: "Existencia (pie²)", width: 16, get: (r) => num(r.stockFt2), style: () => numStyle(QTY), total: "sum" },
-    { label: "Valor (Q)", width: 15, get: (r) => num(r.stockValue), style: () => numStyle(MONEY), total: "sum", totalFmt: MONEY },
+    { label: "Valor (Q)", width: 15, get: (r) => num(displayStockValue(r)), style: () => numStyle(MONEY), total: "sum", totalFmt: MONEY },
+    { label: "Costo prom. ponderado", width: 16, get: (r) => num(r.avgCost), style: () => numStyle(MONEY) },
     { label: "Recibido periodo (pie²)", width: 16, get: (r) => num(r.receivedFt2), style: () => numStyle(QTY), total: "sum" },
     { label: "Entregado periodo (pie²)", width: 16, get: (r) => num(r.deliveredFt2), style: () => numStyle(QTY), total: "sum" },
     { label: "Entregado periodo (Q)", width: 16, get: (r) => num(r.deliveredValue), style: () => numStyle(MONEY), total: "sum", totalFmt: MONEY },

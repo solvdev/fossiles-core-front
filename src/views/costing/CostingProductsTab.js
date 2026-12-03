@@ -8,6 +8,8 @@ import {
   PRODUCT_FILTERS,
   buildProductUpdates,
   filterProducts,
+  isListAvgFallback,
+  leatherAvgCostOf,
   previewRow,
 } from "./costingModel";
 
@@ -140,6 +142,9 @@ export default function CostingProductsTab({ products, settings, onSaved, notify
       { label: "Precio de venta", width: 14, get: (r) => num(r.salePrice), style: () => numStyle(MONEY) },
       { label: "Materiales", width: 13, get: (r) => num(r.materialCost), style: () => numStyle(MONEY) },
       { label: "Pies² de cuero", width: 12, get: (r) => num(r.leatherSqft), style: () => numStyle(QTY) },
+      { label: "SKU cuero", width: 12, get: (r) => r.leatherSku || "", style: () => textStyle },
+      { label: "Costo prom. cuero", width: 14, get: (r) => num(leatherAvgCostOf(r)), style: () => numStyle(MONEY) },
+      { label: "Origen costo cuero", width: 16, get: (r) => (isListAvgFallback(r) ? "Promedio de lista" : r.costSource || ""), style: () => textStyle },
       { label: "Cuero", width: 12, get: (r) => num(r.leatherCost), style: () => numStyle(MONEY) },
       { label: "Horas por pieza", width: 12, get: (r) => num(r.prdTime), style: () => numStyle(QTY) },
       { label: "Mano de obra", width: 13, get: (r) => num(r.laborCost), style: () => numStyle(MONEY) },
@@ -340,11 +345,14 @@ export default function CostingProductsTab({ products, settings, onSaved, notify
                   <td className="is-num" title={colorTitle(r)}>
                     {fmtMoney(r.leatherCost)}
                     <span className="cst-sub">
+                      {r.leatherSku ? `${r.leatherSku} · ` : ""}
+                      {leatherAvgCostOf(r) != null ? `${fmtMoney(leatherAvgCostOf(r), { decimals: 4 })}/pie² · ` : ""}
                       {fmtNumber(r.leatherSqft)} pie²
                       {Number(r.minLeatherSqft) !== Number(r.maxLeatherSqft)
                         ? ` (${fmtNumber(r.minLeatherSqft)}–${fmtNumber(r.maxLeatherSqft)} según color)`
                         : ""}
                     </span>
+                    <LeatherCostSourceBadge costSource={r.costSource} />
                   </td>
                   <td className="is-num">
                     <input
@@ -450,6 +458,17 @@ function colorTitle(r) {
   return `Colores con otra cantidad de cuero:\n${r.colors
     .map((c) => `${c.colorName}: ${fmtNumber(c.leatherSqft)} pie² → ${fmtMoney(c.totalCost)}`)
     .join("\n")}`;
+}
+
+const FALLBACK_HELP = "Sin recepciones de este cuero: el costo usa el promedio de lista de proveedores.";
+
+export function LeatherCostSourceBadge({ costSource }) {
+  if (costSource !== "LIST_AVG_FALLBACK") return null;
+  return (
+    <span className="cst-flag cst-flag--mid" title={FALLBACK_HELP}>
+      Promedio de lista
+    </span>
+  );
 }
 
 function num(v) {

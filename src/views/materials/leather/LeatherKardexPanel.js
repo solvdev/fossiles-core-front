@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getLeatherControlKardex } from "services/leatherInventoryService";
 import { fmtMoney, fmtNumber, fmtDateEs } from "utils/financeFormat";
-import { typeLabel, typeTone, exportKardexExcel, isCinchoLeather, leatherPriceFor } from "./leatherModel";
+import { AVG_COST_NULL_HINT, typeLabel, typeTone, exportKardexExcel, hasAvgCostField, isCinchoLeather, leatherPriceFor } from "./leatherModel";
 
 /**
- * Kardex de un cuero: saldo inicial, cada recepción y entrega con su saldo, y el valor al precio promedio.
- * El saldo final coincide con la existencia actual menos lo que se movió después del periodo.
+ * Kardex de un cuero: saldo inicial, cada recepción y entrega con su saldo.
+ * El valor lo manda el back; si hay avgCost se anota el promedio ponderado.
  */
 export default function LeatherKardexPanel({ from, to, leathers, materialId, onMaterialChange, reloadKey }) {
   const [data, setData] = useState(null);
@@ -34,6 +34,18 @@ export default function LeatherKardexPanel({ from, to, leathers, materialId, onM
   }, [materialId, from, to, reloadKey]);
 
   const rows = data?.rows || [];
+  const selectedLeather = (leathers || []).find((l) => String(l.materialId) === String(materialId));
+  const listPrice = leatherPriceFor(data?.price, data?.materialName);
+  const avgFootnote = (() => {
+    if (!hasAvgCostField(selectedLeather) && !hasAvgCostField(data)) {
+      return `Valor a ${fmtMoney(listPrice)}/pie² (${isCinchoLeather(data?.materialName) ? "precio del cuero de cinchos" : "precio promedio del cuero"}).`;
+    }
+    const avg = selectedLeather?.avgCost ?? data?.avgCost;
+    if (avg === null || avg === undefined || avg === "") {
+      return `${AVG_COST_NULL_HINT} (${fmtMoney(listPrice)}/pie²).`;
+    }
+    return `Valor al costo promedio ponderado ${fmtMoney(avg, { decimals: 4 })}/pie².`;
+  })();
 
   return (
     <div>
@@ -169,9 +181,7 @@ export default function LeatherKardexPanel({ from, to, leathers, materialId, onM
             </div>
           )}
           <p className="kfin-foot kfin-muted">
-            Valor a {fmtMoney(leatherPriceFor(data.price, data.materialName))}/pie² (
-            {isCinchoLeather(data.materialName) ? "precio del cuero de cinchos" : "precio promedio del cuero"}). Los anulados se muestran tachados y no
-            mueven el saldo: su reversa ya lo devolvió.
+            {avgFootnote} Los anulados se muestran tachados y no mueven el saldo: su reversa ya lo devolvió.
           </p>
         </div>
       ) : null}

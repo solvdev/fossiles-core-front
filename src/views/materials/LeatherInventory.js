@@ -22,7 +22,10 @@ import { fmtMoney, fmtNumber, fmtDateEs } from "utils/financeFormat";
 import LeatherStockPanel from "./leather/LeatherStockPanel";
 import LeatherMovementsPanel from "./leather/LeatherMovementsPanel";
 import LeatherKardexPanel from "./leather/LeatherKardexPanel";
-import { PERIOD_PRESETS, presetRange, matchPreset, exportStockExcel, leatherPriceFor } from "./leather/leatherModel";
+import {
+  PERIOD_PRESETS, presetRange, matchPreset, exportStockExcel, leatherPriceFor,
+  UNIT_COST_LABEL, UNIT_COST_REQUIRED_MSG, isValidUnitCost, overviewStockValue, AVG_COST_NULL_HINT,
+} from "./leather/leatherModel";
 import "views/kiosks/finance/KioskFinance.css";
 import "./leather/leatherControl.css";
 import { showSuccess, showError } from "utils/notificationHelper";
@@ -133,6 +136,7 @@ function LeatherInventory() {
   const [receptionDraft, setReceptionDraft] = useState({ materialId: "", quantity: "", unitCost: "" });
   const [receptionItems, setReceptionItems] = useState([]);
   const [savingReception, setSavingReception] = useState(false);
+  const [receptionError, setReceptionError] = useState("");
   const receptionQtyRef = useRef(null);
 
   // ─── Modal Entrega ─────────────────────────────────────────────
@@ -159,6 +163,7 @@ function LeatherInventory() {
     observations: "", purchaseDocument: "", supplierId: "",
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [movementActionError, setMovementActionError] = useState("");
 
   // ─── Modal Anular ──────────────────────────────────────────────
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -339,6 +344,7 @@ function LeatherInventory() {
     setReceptionForm(emptyReceptionForm());
     setReceptionDraft({ materialId: "", quantity: "", unitCost: "" });
     setReceptionItems([]);
+    setReceptionError("");
   };
 
   const selectReceptionLeather = (materialId) => {
@@ -355,19 +361,20 @@ function LeatherInventory() {
   const addReceptionItem = () => {
     const materialId = Number(receptionDraft.materialId);
     const quantity = Number(receptionDraft.quantity);
-    const unitCost = receptionDraft.unitCost === "" ? null : Number(receptionDraft.unitCost);
     if (!materialId || !quantity || quantity <= 0) {
       showError("Seleccione cuero y cantidad válida para agregar.");
       return;
     }
-    const normalizedCost = unitCost != null && Number.isFinite(unitCost) ? unitCost : null;
+    if (!isValidUnitCost(receptionDraft.unitCost)) {
+      showError(UNIT_COST_REQUIRED_MSG);
+      setReceptionError(UNIT_COST_REQUIRED_MSG);
+      return;
+    }
+    setReceptionError("");
+    const normalizedCost = Number(receptionDraft.unitCost);
 
     setReceptionItems((prev) => {
-      const sameIdx = prev.findIndex((it) => {
-        if (Number(it.materialId) !== materialId) return false;
-        if (it.unitCost == null && normalizedCost == null) return true;
-        return Number(it.unitCost) === Number(normalizedCost);
-      });
+      const sameIdx = prev.findIndex((it) => Number(it.materialId) === materialId && Number(it.unitCost) === Number(normalizedCost));
       if (sameIdx >= 0) {
         return prev.map((it, i) => (
           i === sameIdx ? { ...it, quantity: Number(it.quantity) + quantity } : it
@@ -390,6 +397,7 @@ function LeatherInventory() {
   const openReceptionModal = useCallback((materialId) => {
     setReceptionForm(emptyReceptionForm());
     setReceptionItems([]);
+    setReceptionError("");
     if (materialId) {
       const last = lastUnitCostByMaterial[Number(materialId)];
       setReceptionDraft({
@@ -459,6 +467,11 @@ function LeatherInventory() {
       showError("Agregue al menos un cuero para registrar la recepción.");
       return;
     }
+    if (receptionItems.some((it) => !isValidUnitCost(it.unitCost))) {
+      showError(UNIT_COST_REQUIRED_MSG);
+      setReceptionError(UNIT_COST_REQUIRED_MSG);
+      return;
+    }
     if (!receptionForm.deliveredBy || !receptionForm.deliveredBy.trim()) {
       showError("Complete el campo 'Entregado por'.");
       return;
@@ -469,13 +482,14 @@ function LeatherInventory() {
     }
 
     setSavingReception(true);
+    setReceptionError("");
     try {
       const savedMovements = [];
       for (const item of receptionItems) {
         const saved = await createLeatherReception({
           materialId: Number(item.materialId),
           quantity: Number(item.quantity),
-          unitCost: item.unitCost != null ? Number(item.unitCost) : null,
+          unitCost: Number(item.unitCost),
           movementDate: receptionForm.movementDate,
           supplierId: receptionForm.supplierId ? Number(receptionForm.supplierId) : null,
           purchaseDocument: receptionForm.purchaseDocument || null,
@@ -510,7 +524,9 @@ function LeatherInventory() {
       resetReceptionModal();
       refreshAll();
     } catch (err) {
-      showError(err.message);
+      const msg = err.message || "Error al registrar recepción de cuero";
+      setReceptionError(msg);
+      showError(msg);
     } finally {
       setSavingReception(false);
     }
@@ -1110,6 +1126,7 @@ function LeatherInventory() {
 
   // ─── Abrir modal editar ──────────────────────────────────────
   const openEditModal = (mov) => {
+    setMovementActionError("");
     setEditForm({
       id: mov.id,
       movementDate: mov.movementDate || "",
@@ -1124,6 +1141,7 @@ function LeatherInventory() {
 
   const handleSaveEdit = async () => {
     setSavingEdit(true);
+    setMovementActionError("");
     try {
       await updateLeatherMovement(editForm.id, {
         movementDate: editForm.movementDate || null,
@@ -1137,7 +1155,9 @@ function LeatherInventory() {
       setShowEditModal(false);
       refreshAll();
     } catch (err) {
-      showError(err.message);
+      const msg = err.message || "Error al editar movimiento";
+      setMovementActionError(msg);
+      showError(msg);
     } finally {
       setSavingEdit(false);
     }
@@ -1145,6 +1165,7 @@ function LeatherInventory() {
 
   // ─── Anular movimiento ──────────────────────────────────────
   const openCancelModal = (mov) => {
+    setMovementActionError("");
     setCancelTarget(mov);
     setCancelReason("");
     setShowCancelModal(true);
@@ -1153,6 +1174,7 @@ function LeatherInventory() {
   const handleConfirmCancel = async () => {
     if (!cancelTarget) return;
     setSavingCancel(true);
+    setMovementActionError("");
     try {
       await cancelLeatherMovement(cancelTarget.id, cancelReason);
       showSuccess("Movimiento anulado correctamente. Se generó un movimiento de reversa.");
@@ -1160,7 +1182,9 @@ function LeatherInventory() {
       setCancelTarget(null);
       refreshAll();
     } catch (err) {
-      showError(err.message);
+      const msg = err.message || "Error al anular movimiento";
+      setMovementActionError(msg);
+      showError(msg);
     } finally {
       setSavingCancel(false);
     }
@@ -1205,9 +1229,11 @@ function LeatherInventory() {
 
   const receptionTotals = useMemo(() => {
     const ft2 = receptionItems.reduce((s, it) => s + Number(it.quantity || 0), 0);
-    const withCost = receptionItems.filter((it) => it.unitCost != null);
-    const money = withCost.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.unitCost || 0), 0);
-    return { ft2, money, missingCost: withCost.length !== receptionItems.length && receptionItems.length > 0 };
+    const money = receptionItems.reduce(
+      (s, it) => s + (isValidUnitCost(it.unitCost) ? Number(it.quantity || 0) * Number(it.unitCost) : 0),
+      0
+    );
+    return { ft2, money, invalidCost: receptionItems.some((it) => !isValidUnitCost(it.unitCost)) };
   }, [receptionItems]);
 
   const selectedReceptionLeather = useMemo(
@@ -1313,6 +1339,7 @@ function LeatherInventory() {
   // ═════════════════════════════════════════════════════════════════
 
   const totals = overview?.totals;
+  const stockValueDisplay = overviewStockValue(overview);
   const activePreset = matchPreset(period.from, period.to);
   const periodInvalid = period.from && period.to && period.from > period.to;
   const leatherList = overviewRows;
@@ -1433,7 +1460,7 @@ function LeatherInventory() {
                   <Kpi
                     label="En existencia"
                     value={`${fmtNumber(totals.stockFt2)} pie²`}
-                    money={fmtMoney(totals.stockValue)}
+                    money={fmtMoney(stockValueDisplay)}
                     note={`${totals.withStock} de ${totals.leathers} cueros con existencia`}
                   />
                   <Kpi
@@ -1463,10 +1490,11 @@ function LeatherInventory() {
                 </div>
                 <div className={`lc-price ${price?.isDefault ? "lc-price--default" : ""}`} role="note">
                   <span>
-                    Valores a <b>{fmtMoney(price?.pricePerSqft)}/pie²</b>
+                    Existencias al costo promedio ponderado de cada cuero (recepciones). {AVG_COST_NULL_HINT}.
+                    Promedio de lista: <b>{fmtMoney(price?.pricePerSqft)}/pie²</b>
                     {price?.isDefault
                       ? " — precio por defecto: captura los precios de tus proveedores en Costeo de productos."
-                      : ` — promedio de ${price?.suppliers} proveedor${price?.suppliers === 1 ? "" : "es"} (Costeo de productos).`}
+                      : ` — ${price?.suppliers} proveedor${price?.suppliers === 1 ? "" : "es"} (Costeo de productos).`}
                     {" "}Cuero de cincho a <b>{fmtMoney(price?.cinchoPricePerSqft)}/pie²</b>
                     {price?.cinchoIsDefault ? " (sin proveedor de cinchos todavía)." : "."}
                   </span>
@@ -1653,7 +1681,7 @@ function LeatherInventory() {
           )}
 
           <Row className="align-items-end">
-            <Col md="5">
+            <Col md="4">
               <FormGroup>
                 <Label>Tipo de cuero</Label>
                 <FilterableSelect
@@ -1701,15 +1729,19 @@ function LeatherInventory() {
                 </InputGroup>
               </FormGroup>
             </Col>
-            <Col md="2">
+            <Col md="3">
               <FormGroup>
-                <Label>Costo / ft²</Label>
+                <Label for="lc-reception-unit-cost">{UNIT_COST_LABEL} *</Label>
                 <Input
+                  id="lc-reception-unit-cost"
                   type="number"
                   step="0.01"
-                  min="0"
+                  min="0.01"
+                  required
+                  invalid={receptionDraft.unitCost !== "" && !isValidUnitCost(receptionDraft.unitCost)}
                   value={receptionDraft.unitCost}
-                  placeholder="Opcional"
+                  placeholder="Obligatorio"
+                  aria-label={UNIT_COST_LABEL}
                   onChange={e => setReceptionDraft(p => ({ ...p, unitCost: e.target.value }))}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -1729,9 +1761,15 @@ function LeatherInventory() {
             </Col>
           </Row>
 
+          {receptionError ? (
+            <Alert color="danger" className="py-2" data-testid="reception-error">
+              {receptionError}
+            </Alert>
+          ) : null}
+
           {receptionItems.length === 0 ? (
             <Alert color="light" className="py-2">
-              Agregue uno o más cueros. Enter en cantidad suma la línea. El mismo cuero se agrupa.
+              Agregue uno o más cueros. El costo puesto en bodega es obligatorio. Enter en cantidad suma la línea. El mismo cuero se agrupa.
             </Alert>
           ) : (
             <Table bordered size="sm" className="mb-3">
@@ -1739,7 +1777,7 @@ function LeatherInventory() {
                 <tr>
                   <th>Cuero</th>
                   <th style={{ width: 140 }}>Cantidad (ft²)</th>
-                  <th style={{ width: 140 }}>Costo/ft²</th>
+                  <th style={{ width: 180 }} title={UNIT_COST_LABEL}>Costo puesto/ft²</th>
                   <th className="text-right">Total</th>
                   <th className="text-right" style={{ width: 110 }}>Nuevo saldo</th>
                   <th style={{ width: 70 }} />
@@ -1748,7 +1786,7 @@ function LeatherInventory() {
               <tbody>
                 {receptionItems.map((it, idx) => {
                   const mat = materialOptions.find(m => Number(m.id) === Number(it.materialId));
-                  const rowTotal = it.unitCost != null ? Number(it.unitCost) * Number(it.quantity || 0) : null;
+                  const rowTotal = isValidUnitCost(it.unitCost) ? Number(it.unitCost) * Number(it.quantity || 0) : null;
                   const incomingSame = receptionItems
                     .filter((row) => Number(row.materialId) === Number(it.materialId))
                     .reduce((s, row) => s + Number(row.quantity || 0), 0);
@@ -1774,12 +1812,14 @@ function LeatherInventory() {
                           type="number"
                           bsSize="sm"
                           step="0.01"
-                          min="0"
+                          min="0.01"
+                          required
+                          invalid={!isValidUnitCost(it.unitCost)}
                           value={it.unitCost == null ? "" : it.unitCost}
-                          placeholder="—"
+                          aria-label={`${UNIT_COST_LABEL} de ${mat?.name || "cuero"}`}
                           onChange={(e) => {
                             const raw = e.target.value;
-                            updateReceptionItem(idx, { unitCost: raw === "" ? null : Number(raw) });
+                            updateReceptionItem(idx, { unitCost: raw === "" ? "" : Number(raw) });
                           }}
                         />
                       </td>
@@ -1801,8 +1841,8 @@ function LeatherInventory() {
             <Alert color="success" className="mt-2 mb-0">
               <strong>{formatNum(receptionTotals.ft2)} ft²</strong>
               {" · "}
-              {receptionTotals.missingCost
-                ? <span>Costo parcial: {formatQ(receptionTotals.money)}</span>
+              {receptionTotals.invalidCost
+                ? <span>Costo incompleto: {formatQ(receptionTotals.money)}</span>
                 : <span>Costo total: {formatQ(receptionTotals.money)}</span>}
               {" · "}
               {receptionItems.length} tipo{receptionItems.length === 1 ? "" : "s"}
@@ -1811,7 +1851,11 @@ function LeatherInventory() {
         </ModalBody>
         <ModalFooter>
           <Button color="secondary" onClick={() => { setShowReceptionModal(false); resetReceptionModal(); }}>Cancelar</Button>
-          <Button color="success" onClick={handleSaveReception} disabled={savingReception || receptionItems.length === 0}>
+          <Button
+            color="success"
+            onClick={handleSaveReception}
+            disabled={savingReception || receptionItems.length === 0 || receptionTotals.invalidCost}
+          >
             {savingReception ? <Spinner size="sm" /> : `Registrar recepción (${receptionItems.length})`}
           </Button>
         </ModalFooter>
@@ -1824,6 +1868,11 @@ function LeatherInventory() {
           Editar Movimiento #{editForm.id}
         </ModalHeader>
         <ModalBody>
+          {movementActionError ? (
+            <Alert color="danger" className="py-2" data-testid="movement-action-error">
+              {movementActionError}
+            </Alert>
+          ) : null}
           <Alert color="info" className="py-2" style={{ fontSize: 13 }}>
             <strong>Nota:</strong> Solo se pueden editar datos descriptivos (responsables, fecha, notas, proveedor, documento).
             Para corregir cantidad o material, anule este movimiento y cree uno nuevo.
@@ -1891,6 +1940,11 @@ function LeatherInventory() {
           Anular Movimiento
         </ModalHeader>
         <ModalBody>
+          {movementActionError ? (
+            <Alert color="danger" className="py-2" data-testid="movement-action-error">
+              {movementActionError}
+            </Alert>
+          ) : null}
           {cancelTarget && (
             <>
               <Alert color="danger" className="py-2">

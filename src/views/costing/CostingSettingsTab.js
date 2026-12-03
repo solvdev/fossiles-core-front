@@ -2,17 +2,33 @@ import React, { useEffect, useMemo, useState } from "react";
 import { getSuppliers } from "services/supplierService";
 import { saveLabor, saveLeatherPrices } from "services/productCostingService";
 import { fmtMoney } from "utils/financeFormat";
-import { hourlyCost, leatherAverage } from "./costingModel";
+import { hourlyCost, round } from "./costingModel";
+import LeatherMovingAvgTable from "./LeatherMovingAvgTable";
 
 const emptySupplier = (cincho = false) => ({ supplierId: null, supplierName: "", pricePerSqft: "", active: true, cincho });
 
-/** Precio del cuero (promedio de proveedores; cinchos aparte) y mano de obra (planilla ÷ minutos). */
+/** Promedio simple de la lista de proveedores que se está editando (no es el costeo del producto). */
+const listPriceAverage = (rows) => {
+  const prices = (rows || [])
+    .filter((r) => r.active !== false && r.pricePerSqft !== "" && r.pricePerSqft !== null && r.pricePerSqft !== undefined)
+    .map((r) => Number(r.pricePerSqft))
+    .filter((v) => Number.isFinite(v));
+  if (!prices.length) return null;
+  return round(prices.reduce((a, b) => a + b, 0) / prices.length, 4);
+};
+
+/** Precio de lista del cuero (proveedores) y mano de obra. El costeo usa el promedio ponderado del inventario. */
 export default function CostingSettingsTab({ settings, onSaved, notify }) {
   return (
-    <div className="cst-grid">
-      <LeatherCard settings={settings} onSaved={onSaved} notify={notify} />
-      <LaborCard labor={settings.labor} onSaved={onSaved} notify={notify} />
-    </div>
+    <>
+      <div className="cst-grid">
+        <LeatherCard settings={settings} onSaved={onSaved} notify={notify} />
+        <LaborCard labor={settings.labor} onSaved={onSaved} notify={notify} />
+      </div>
+      <div className="mt-3">
+        <LeatherMovingAvgTable />
+      </div>
+    </>
   );
 }
 
@@ -33,7 +49,7 @@ function LeatherCard({ settings, onSaved, notify }) {
   const initial = useMemo(
     () =>
       LEATHER_GROUPS.flatMap(({ cincho }) => {
-        const saved = settings.leatherPrices
+        const saved = (settings.leatherPrices || [])
           .filter((p) => Boolean(p.cincho) === cincho)
           .map((p) => ({
             supplierId: p.supplierId,
@@ -58,8 +74,8 @@ function LeatherCard({ settings, onSaved, notify }) {
       .catch(() => setSuppliers([]));
   }, []);
 
-  const avg = leatherAverage(rows.filter((r) => !r.cincho));
-  const cinchoAvg = leatherAverage(rows.filter((r) => r.cincho));
+  const avg = listPriceAverage(rows.filter((r) => !r.cincho));
+  const cinchoAvg = listPriceAverage(rows.filter((r) => r.cincho));
   const update = (i, patch) => setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
 
   const onSupplierName = (i, name) => {
