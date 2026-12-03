@@ -57,6 +57,7 @@
 .ol-st.ret { background: #eadcf7; color: #5d2f8a; }
 .ol-st.exch { background: #ececec; color: #4a4a4a; }
 .ol-social { font-size: 16px; line-height: 1; cursor: default; }
+.ol-social-tag { font-size: 10px; font-weight: 700; color: #128C7E; margin-left: 1px; }
 
 /* ── Pestañas y filtros ── */
 .ol-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }

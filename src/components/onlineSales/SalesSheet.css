@@ -199,7 +199,10 @@ body.ss-resizing, body.ss-resizing * { cursor: col-resize !important; user-selec
 .ss-carrier.guatex { color: #0284c7; border-color: #bae6fd; background: #f0f9ff; }
 
 .ss-net { width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 6px; background: #f3f4f6; font-size: 14px; }
-.ss-net.whatsapp { background: #edfbf2; }
+.ss-net.whatsapp, .ss-net.whatsapp-2 { background: #edfbf2; }
+.ss-net { position: relative; }
+.ss-net-tag { position: absolute; right: -4px; bottom: -4px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px; background: #25D366; color: #fff; font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; }
+.ss-net.whatsapp-2 .ss-net-tag { background: #128C7E; }
 .ss-net.facebook { background: #edf4ff; }
 .ss-net.instagram { background: #fdf0f7; }
 

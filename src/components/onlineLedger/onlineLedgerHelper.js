@@ -65,7 +65,8 @@ export const CARRIER_OPTIONS = ["Motorista", "Forza", "Guatex"];
 
 // ── Red social: emoji + nombre ──
 const SOCIAL = {
-  WHATSAPP: { icon: "💬", label: "WhatsApp" },
+  WHATSAPP: { icon: "💬", tag: "1", label: "WhatsApp 1" },
+  WHATSAPP_2: { icon: "💬", tag: "2", label: "WhatsApp 2" },
   FACEBOOK: { icon: "📘", label: "Facebook" },
   INSTAGRAM: { icon: "📷", label: "Instagram" },
   WEB: { icon: "🌐", label: "Página web" },
