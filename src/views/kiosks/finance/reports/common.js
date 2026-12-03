@@ -70,7 +70,9 @@ export function KpiCard({ kpi, year, baseYear }) {
       ? "Ventas / meta, sólo de kioscos con meta definida en el periodo."
       : kpi.key === "cost"
         ? "Costos variables + costos fijos del periodo (fijos prorrateados por días)."
-        : null;
+        : kpi.key === "productCost" || kpi.key === "productCostPct"
+          ? "Lo que costó producir lo vendido: unidades del POS × costo del producto vigente en la fecha (Costeo de productos). Histórico sin detalle y productos sin costo se estiman con el % de costo del kiosco."
+          : null;
   return (
     <div className="kfin-kpi" role="group" aria-label={`${kpi.label}: ${fullValue}`}>
       <div className="kfin-kpi-label" title={help || undefined}>
