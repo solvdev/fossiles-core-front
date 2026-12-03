@@ -338,3 +338,37 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Costos y saldo que no cuadra ---- */
+.kdx-tile-money {
+  display: block;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #374151;
+  margin-top: 2px;
+}
+
+.kdx-break .kdx-saldo {
+  color: #92400e;
+}
+
+.kdx-break-icon {
+  color: #b45309;
+  margin-right: 4px;
+  cursor: help;
+}
+
+.kdx-cost-note {
+  font-size: 0.78rem;
+  color: #5f5a55;
+  margin: -6px 0 12px;
+}
+
+.kdx-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

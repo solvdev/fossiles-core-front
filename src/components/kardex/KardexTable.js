@@ -1,27 +1,41 @@
 import React, { useState } from "react";
 import { Table } from "reactstrap";
 import { formatDateTimeGt } from "utils/dateTimeHelper";
-import { DIRECTIONS, fmtDay, fmtMoney, fmtNum } from "utils/kardexModel";
+import { DIRECTIONS, costSourceLabel, fmtDay, fmtMoney, fmtNum } from "utils/kardexModel";
 import "./kardexDesign.css";
 
 const isTransfer = (row) =>
   (row.type === "TRANSFER_IN" || row.type === "TRANSFER_OUT") && row.referenceId && row.referenceType === "TRANSFER";
 
-/** Qué columnas llevan los datos: material, producto o archivo histórico. */
-function columnPlan({ showItem, showValue }) {
+/** Qué columnas llevan los datos: material, producto o archivo histórico; con o sin costos y lotes. */
+function columnPlan({ showItem, showValue, showLots }) {
   const plan = [
-    { key: "date", label: "Fecha", width: showItem ? "11%" : "13%", sortable: true },
-    { key: "move", label: "Movimiento", width: showItem ? "24%" : "36%" },
+    { key: "date", label: "Fecha", width: showValue ? "9%" : showItem ? "11%" : "13%", sortable: true },
+    { key: "move", label: "Movimiento", width: showValue ? (showItem ? "21%" : "30%") : showItem ? "24%" : "36%" },
   ];
-  if (showItem) plan.push({ key: "item", label: "Ítem", width: "21%" });
+  if (showItem) plan.push({ key: "item", label: "Ítem", width: showValue ? "17%" : "21%" });
   plan.push(
-    { key: "in", label: "Entra", width: "8%", numeric: true },
-    { key: "out", label: "Sale", width: "8%", numeric: true },
-    { key: "saldo", label: "Saldo", width: "10%", numeric: true }
+    { key: "in", label: "Entra", width: "7%", numeric: true },
+    { key: "out", label: "Sale", width: "7%", numeric: true },
+    { key: "saldo", label: "Saldo", width: "9%", numeric: true }
   );
-  if (showValue) plan.push({ key: "value", label: "Valor", width: showItem ? "11%" : "14%", numeric: true });
-  plan.push({ key: "more", label: "", width: "4%" });
+  if (showValue) {
+    plan.push(
+      { key: "unit", label: "Costo c/u", width: "9%", numeric: true },
+      { key: "value", label: "Valor", width: "10%", numeric: true },
+      { key: "balanceValue", label: "Saldo en Q", width: "11%", numeric: true }
+    );
+  }
+  if (showLots) plan.push({ key: "more", label: "", width: "4%" });
   return plan;
+}
+
+function NoCost({ row }) {
+  return (
+    <span className="kdx-zero" title={costSourceLabel(row)}>
+      {row.costSource === "PACKAGING" ? "Empaque" : "sin costo"}
+    </span>
+  );
 }
 
 function QtyCell({ value, kind }) {
@@ -70,7 +84,8 @@ function KardexTable({
   dim = false,
 }) {
   const [open, setOpen] = useState({});
-  const plan = columnPlan({ showItem, showValue });
+  const showLots = rows.some((r) => r.lots && r.lots.length > 0);
+  const plan = columnPlan({ showItem, showValue, showLots });
   const toggle = (key) => setOpen((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
@@ -141,22 +156,60 @@ function KardexTable({
                   <td className="kdx-num">
                     <QtyCell value={row.qtyOut} kind="out" />
                   </td>
-                  <td className="kdx-num">
-                    <span className="kdx-saldo">{row.after === null ? "—" : fmtNum(row.after)}</span>
+                  <td className={`kdx-num${row.balanceBreak ? " kdx-break" : ""}`}>
+                    <span className="kdx-saldo">
+                      {row.balanceBreak && (
+                        <span
+                          className="kdx-break-icon"
+                          role="img"
+                          aria-label="El saldo no cuadra"
+                          title={
+                            row.previousBalance !== null
+                              ? `No cuadra: el movimiento anterior dejó ${fmtNum(row.previousBalance)} y este empieza en ${fmtNum(row.before)}.`
+                              : "No cuadra: antes + cantidad no da el saldo después."
+                          }
+                        >
+                          ⚠
+                        </span>
+                      )}
+                      {row.after === null ? "—" : fmtNum(row.after)}
+                    </span>
                     {row.before !== null && <span className="kdx-sub">antes {fmtNum(row.before)}</span>}
                   </td>
                   {showValue && (
-                    <td className="kdx-num">
-                      {row.value ? (
-                        <>
-                          <span className="kdx-main">{fmtMoney(row.value)}</span>
-                          {row.unitCost ? <span className="kdx-sub">{fmtMoney(row.unitCost)} c/u</span> : null}
-                        </>
-                      ) : (
-                        <span className="kdx-zero">—</span>
-                      )}
-                    </td>
+                    <>
+                      <td className="kdx-num">
+                        {row.hasCost ? (
+                          <>
+                            <span className="kdx-main">{fmtMoney(row.unitCost)}</span>
+                            <span className="kdx-sub" title={costSourceLabel(row)}>
+                              {row.costSource === "VERSION" && row.costFrom ? `desde ${fmtDay(row.costFrom)}` : costSourceLabel(row)}
+                            </span>
+                          </>
+                        ) : (
+                          <NoCost row={row} />
+                        )}
+                      </td>
+                      <td className="kdx-num">
+                        {row.hasCost && row.value ? (
+                          <span className={row.change > 0 ? "kdx-in" : row.change < 0 ? "kdx-out" : "kdx-main"}>
+                            {row.change > 0 ? "+" : row.change < 0 ? "−" : ""}
+                            {fmtMoney(row.value)}
+                          </span>
+                        ) : (
+                          <span className="kdx-zero">—</span>
+                        )}
+                      </td>
+                      <td className="kdx-num">
+                        {row.hasCost && row.balanceValue !== null ? (
+                          <span className="kdx-saldo">{fmtMoney(row.balanceValue)}</span>
+                        ) : (
+                          <span className="kdx-zero">—</span>
+                        )}
+                      </td>
+                    </>
                   )}
+                  {showLots && (
                   <td className="text-center">
                     {hasLots && (
                       <button
@@ -171,6 +224,7 @@ function KardexTable({
                       </button>
                     )}
                   </td>
+                  )}
                 </tr>
                 {hasLots && expanded && (
                   <tr className="kdx-lots">
