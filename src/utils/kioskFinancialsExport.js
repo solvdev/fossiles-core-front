@@ -236,8 +236,18 @@ export const buildOriginalSheetLayout = ({
   push("blank", "text", {});
   push("section", "text", { 1: "COSTOS" });
   push("section", "text", { 1: "Costos Variables" });
+  // El costo del producto usa el % efectivo del P&L: costo real de lo vendido (versión de costos vigente en
+  // la fecha de cada venta) más el % estimado solo en lo que no tiene costo. Sin versiones, es el % configurado.
+  const effectiveRate = (b, s) =>
+    b.rate === "productCostPct" && P(s).variable?.productCostPct != null ? P(s).variable.productCostPct : R(s)[b.rate];
   VARIABLE_BLOCKS.forEach((b) => {
-    perSite(b.label, "rate", "pct", (s) => R(s)[b.rate], null);
+    perSite(
+      b.label,
+      "rate",
+      "pct",
+      (s) => effectiveRate(b, s),
+      b.rate === "productCostPct" ? numOrNull(totals.variable?.productCostPct) : null
+    );
     perSite("", "calc", "money", (s) => P(s).variable?.[b.calc], numOrNull(totals.variable?.[b.calc]));
   });
   // Bono por meta de la encargada (Q500 desde 90 % de la meta, Q800 desde 100 %; desde septiembre 2026)

@@ -25,8 +25,10 @@ import { getProductCategories } from "services/productCategoryService";
 import { getCurrentManufacturingCosts } from "services/systemConfigService";
 import { isProductLeatherOnly } from "utils/materialRequirementHelper";
 
-/** Debe coincidir con PurchaseReportService.LEATHER_COST_PER_SQFT */
-const LEATHER_COST_PER_SQFT = 7.75;
+import { getLeatherPrice } from "services/productCostingService";
+
+/** Precio del cuero mientras carga el promedio de Costeo de productos (era el valor fijo anterior). */
+const DEFAULT_LEATHER_COST_PER_SQFT = 7.75;
 
 /** Subtotal materiales (excluye cuero primario); misma lógica que PurchaseReportService. Retorna -1 si no hay ítems. */
 function bomMaterialsSubtotalForReport(bom, materialsList) {
@@ -87,6 +89,7 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
   const [uoms, setUoms] = useState([]);
   const [categories, setCategories] = useState([]);
   const [costoHoraCinchos, setCostoHoraCinchos] = useState(0);
+  const [leatherCostPerSqFt, setLeatherCostPerSqFt] = useState(DEFAULT_LEATHER_COST_PER_SQFT);
   const [costoHoraMesas, setCostoHoraMesas] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -180,7 +183,18 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
     }
   };
 
+  const loadLeatherPrice = async () => {
+    try {
+      const res = await getLeatherPrice();
+      const price = Number(res?.pricePerSqft);
+      if (Number.isFinite(price) && price > 0) setLeatherCostPerSqFt(price);
+    } catch (err) {
+      setLeatherCostPerSqFt(DEFAULT_LEATHER_COST_PER_SQFT);
+    }
+  };
+
   const loadManufacturingConfig = async () => {
+    loadLeatherPrice();
     try {
       const costs = await getCurrentManufacturingCosts();
       console.log("Costos cargados del backend:", costs);
@@ -352,7 +366,7 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
       ? parseFloat(product.leatherConsumption)
       : 0;
   const leatherSqFt = Number.isFinite(leatherSqFtRaw) ? Math.max(0, leatherSqFtRaw) : 0;
-  const leatherCost = leatherSqFt * LEATHER_COST_PER_SQFT;
+  const leatherCost = leatherSqFt * leatherCostPerSqFt;
   const totalProductionCost = materialCost + leatherCost + manufacturingCost;
   // Usar precio editable si está siendo editado, sino usar precio del producto, sino usar costo total como referencia
   const currentSalePrice = editableSalePrice && editableSalePrice !== ""
@@ -652,7 +666,7 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
                             <h5 className="mb-0">Q {leatherCost.toFixed(2)}</h5>
                             {leatherSqFt > 0 ? (
                               <small className="text-muted d-block mt-1">
-                                {leatherSqFt.toFixed(2)} ft² × Q{LEATHER_COST_PER_SQFT.toFixed(2)}/ft²
+                                {leatherSqFt.toFixed(2)} ft² × Q{leatherCostPerSqFt.toFixed(2)}/ft² (promedio de proveedores)
                               </small>
                             ) : (
                               <small className="text-muted d-block mt-1">Sin consumo de cuero en el producto</small>

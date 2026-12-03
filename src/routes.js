@@ -43,6 +43,7 @@ import MaterialsInventory from "views/materials/MaterialsInventory.js";
 import MaterialsKardex from "views/materials/MaterialsKardex.js";
 import MaterialColorsList from "views/materials/MaterialColorsList.js";
 import LeatherInventory from "views/materials/LeatherInventory.js";
+import ProductCosting from "views/costing/ProductCosting.js";
 
 // Productos
 import ProductsList from "views/products/ProductsList.js";
@@ -625,6 +626,17 @@ const routes = [
           create: "PRODUCTOS.BOM_ITEMS.CREAR",
           edit: "PRODUCTOS.BOM_ITEMS.EDITAR",
           delete: "PRODUCTOS.BOM_ITEMS.ELIMINAR",
+        },
+      },
+      {
+        path: "/product-costing",
+        name: "Costeo de productos",
+        mini: "CP",
+        component: <ProductCosting />,
+        layout: "/admin",
+        module: "PRODUCTOS",
+        permissions: {
+          view: "COSTOS.PRODUCTOS.VER",
         },
       },
       {

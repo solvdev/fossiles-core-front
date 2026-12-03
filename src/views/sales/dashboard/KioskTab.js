@@ -1,7 +1,9 @@
 import React, { useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
-import { fmtMoney } from "utils/financeFormat";
+import { fmtMoney, fmtPct } from "utils/financeFormat";
 import { getSalesKiosks } from "services/salesDashboardService";
+import { getCostOfSales } from "services/productCostingService";
+import useAsyncData from "views/kiosks/finance/reports/useAsyncData";
 import KioskYoYCard from "views/sales/KioskYoYCard";
 import SalesAsyncBoundary from "./SalesAsyncBoundary";
 import SourceKpiRow from "./SourceKpiRow";
@@ -118,12 +120,48 @@ function KioskSourceNotes({ kpis }) {
   );
 }
 
+/**
+ * Tarjetas de costo de lo vendido (solo si el usuario tiene permiso: sin permiso el endpoint responde error y no se
+ * muestran). Costo = unidades del POS × costo del producto vigente en la fecha + % estimado donde no hay detalle.
+ */
+function costOfSalesItems(cost) {
+  const t = cost?.totals;
+  if (!t || t.sales === null || t.sales === undefined) return [];
+  const real = Number(t.realCost) || 0;
+  const est = Number(t.estimatedCost) || 0;
+  const breakdown = est > 0 ? `real ${fmtMoney(real)} · estimado ${fmtMoney(est)}` : "todo con costo real";
+  return [
+    {
+      key: "costOfSales",
+      label: "Costo de lo vendido",
+      value: fmtMoney(t.productCost),
+      note: cost.hasVersions ? breakdown : "estimado con el % (sin costos guardados)",
+    },
+    {
+      key: "costPct",
+      label: "% costo promedio",
+      value: t.costPct === null || t.costPct === undefined ? "—" : fmtPct(t.costPct),
+      note:
+        t.coveragePct === null || t.coveragePct === undefined
+          ? "sobre la venta del periodo"
+          : `sobre la venta · ${fmtPct(t.coveragePct, 0)} con costo real`,
+    },
+  ];
+}
+
 /** KPIs, ventas por día, composición y pago, ranking por kiosko, productos y comparación con el año anterior. */
-function KioskTop({ data, startDate, endDate, filtered }) {
+function KioskTop({ data, startDate, endDate, filtered, siteId, refreshToken }) {
   const compareNote = `vs ${describePeriod(data.previousStartDate, data.previousEndDate) || "periodo anterior"}`;
+  const cost = useAsyncData(
+    () => getCostOfSales({ from: data.startDate, to: data.endDate, siteId: siteId || undefined }),
+    [data.startDate, data.endDate, siteId, refreshToken]
+  );
   const items = useMemo(
-    () => buildKpiItems(data.kpis, KPI_CONFIG.KIOSKO, { compareNote, filtered }),
-    [data.kpis, compareNote, filtered]
+    () => [
+      ...buildKpiItems(data.kpis, KPI_CONFIG.KIOSKO, { compareNote, filtered }),
+      ...costOfSalesItems(cost.data),
+    ],
+    [data.kpis, compareNote, filtered, cost.data]
   );
   const composition = useMemo(() => buildCompositionSegments(data.kpis), [data.kpis]);
   const payment = useMemo(
@@ -231,7 +269,14 @@ export default function KioskTab({ startDate, endDate, siteId, onKioskChange, re
       </div>
       {ready ? (
         <div {...wrapperProps}>
-          <KioskTop data={data} startDate={startDate} endDate={endDate} filtered={!!siteId} />
+          <KioskTop
+            data={data}
+            startDate={startDate}
+            endDate={endDate}
+            filtered={!!siteId}
+            siteId={siteId}
+            refreshToken={refreshToken}
+          />
         </div>
       ) : (
         <SalesAsyncBoundary
