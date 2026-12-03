@@ -7,6 +7,7 @@ import CostingSettingsTab from "./CostingSettingsTab";
 import CostingProductsTab from "./CostingProductsTab";
 import CostingMaterialsTab from "./CostingMaterialsTab";
 import CostingVersionsTab from "./CostingVersionsTab";
+import CostingRecipesTab from "./CostingRecipesTab";
 import "views/kiosks/finance/KioskFinance.css";
 import "./costing.css";
 
@@ -14,6 +15,7 @@ const TABS = [
   { key: "products", label: "Costo por producto" },
   { key: "settings", label: "Cuero y mano de obra" },
   { key: "materials", label: "Materiales" },
+  { key: "recipes", label: "Recetas en lote" },
   { key: "versions", label: "Versiones guardadas" },
 ];
 
@@ -67,7 +69,7 @@ export default function ProductCosting() {
               <div>
                 <h4 className="kfin-title">Costeo de productos</h4>
                 <p className="kfin-subtitle">
-                  Ajusta el cuero, la mano de obra y los materiales; revisa el costo de cada producto y guarda una versión
+                  Ajusta el cuero, la mano de obra, los materiales y las recetas; revisa el costo de cada producto y guarda una versión
                   para que el costo de lo vendido de los kioscos use los costos nuevos.
                 </p>
               </div>
@@ -143,6 +145,7 @@ export default function ProductCosting() {
                 <CostingSettingsTab settings={settings} onSaved={load} notify={notify} />
               ) : null}
               {data && tab === "materials" ? <CostingMaterialsTab onSaved={load} notify={notify} /> : null}
+              {data && tab === "recipes" ? <CostingRecipesTab onSaved={load} notify={notify} /> : null}
               {data && tab === "versions" ? (
                 <CostingVersionsTab settings={settings} changed={stats.changed} onSaved={load} notify={notify} />
               ) : null}
