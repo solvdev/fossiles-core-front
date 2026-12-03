@@ -243,7 +243,7 @@ const getSocialIcon = (sn, withLabel = false) => {
   const found = SOCIAL_NETWORKS.find(s => s.value === sn);
   if (!found) return sn;
   if (withLabel) return <span style={{ color: found.color, fontWeight: 600 }}>{found.icon} {found.label}</span>;
-  return <span className="ol-social" title={found.label} role="img" aria-label={found.label}>{found.icon}</span>;
+  return <span className="ol-social" title={found.label} role="img" aria-label={found.label}>{found.icon}{found.tag && <sup className="ol-social-tag">{found.tag}</sup>}</span>;
 };
 
 // Transporte con color: motorista amarillo, Forza naranja, Guatex celeste.
@@ -284,6 +284,11 @@ const CSV_CARRIER_MAP = {
 
 const CSV_SOCIAL_MAP = {
   "whatsapp": "WHATSAPP",
+  "whatsapp 1": "WHATSAPP",
+  "whatsapp1": "WHATSAPP",
+  "whatsapp 2": "WHATSAPP_2",
+  "whatsapp2": "WHATSAPP_2",
+  "whatsapp_2": "WHATSAPP_2",
   "facebook": "FACEBOOK",
   "instagram": "INSTAGRAM",
   "pagina web": "WEB",

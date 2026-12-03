@@ -275,7 +275,9 @@ export const SALESPERSONS = [
 ];
 
 export const SOCIAL_NETWORKS = [
-  { value: 'WHATSAPP', label: 'WhatsApp', icon: '💬', color: '#25D366' },
+  // Dos líneas de WhatsApp: WHATSAPP es la de siempre (WhatsApp 1).
+  { value: 'WHATSAPP', label: 'WhatsApp 1', icon: '💬', tag: '1', color: '#25D366' },
+  { value: 'WHATSAPP_2', label: 'WhatsApp 2', icon: '💬', tag: '2', color: '#128C7E' },
   { value: 'FACEBOOK', label: 'Facebook', icon: '📘', color: '#1877F2' },
   { value: 'INSTAGRAM', label: 'Instagram', icon: '📷', color: '#E4405F' },
   { value: 'WEB', label: 'Página Web', icon: '🌐', color: '#555' },
