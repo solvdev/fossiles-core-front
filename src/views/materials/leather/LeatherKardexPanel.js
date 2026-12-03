@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getLeatherControlKardex } from "services/leatherInventoryService";
 import { fmtMoney, fmtNumber, fmtDateEs } from "utils/financeFormat";
-import { typeLabel, typeTone, exportKardexExcel } from "./leatherModel";
+import { typeLabel, typeTone, exportKardexExcel, isCinchoLeather, leatherPriceFor } from "./leatherModel";
 
 /**
  * Kardex de un cuero: saldo inicial, cada recepción y entrega con su saldo, y el valor al precio promedio.
@@ -169,7 +169,8 @@ export default function LeatherKardexPanel({ from, to, leathers, materialId, onM
             </div>
           )}
           <p className="kfin-foot kfin-muted">
-            Valor a {fmtMoney(data.price?.pricePerSqft)}/pie² (precio promedio del cuero). Los anulados se muestran tachados y no
+            Valor a {fmtMoney(leatherPriceFor(data.price, data.materialName))}/pie² (
+            {isCinchoLeather(data.materialName) ? "precio del cuero de cinchos" : "precio promedio del cuero"}). Los anulados se muestran tachados y no
             mueven el saldo: su reversa ya lo devolvió.
           </p>
         </div>
