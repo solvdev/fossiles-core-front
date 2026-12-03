@@ -73,3 +73,32 @@ export const getCostOfSales = async ({ from, to, siteId } = {}) => {
   const raw = q.toString();
   return get(`/cost-of-sales${raw ? `?${raw}` : ""}`, "No se pudo calcular el costo de lo vendido.");
 };
+
+// ------------------------------------------------------------------ recetas en lote
+
+export const getRecipeLines = ({ materialId, productId }) => {
+  const q = new URLSearchParams();
+  if (materialId) q.append("materialId", String(materialId));
+  if (productId) q.append("productId", String(productId));
+  return get(`/recipes/lines?${q.toString()}`, "No se pudieron cargar las líneas de receta.");
+};
+
+export const getRecipeProducts = () => get("/recipes/products", "No se pudieron cargar los productos.");
+
+export const replaceRecipeMaterial = (body) =>
+  send("POST", "/recipes/replace-material", body, "No se pudo reemplazar el material.");
+
+export const updateRecipeLines = (body) => send("PUT", "/recipes/lines", body, "No se pudieron cambiar las líneas.");
+
+export const removeRecipeLines = (bomItemIds) =>
+  send("POST", "/recipes/remove-lines", { bomItemIds }, "No se pudieron quitar las líneas.");
+
+export const addRecipeMaterial = (body) =>
+  send("POST", "/recipes/add-material", body, "No se pudo agregar el material.");
+
+export const copyRecipe = (body) => send("POST", "/recipes/copy", body, "No se pudo copiar la receta.");
+
+export const getLeatherRecipes = () => get("/recipes/leather", "No se pudo cargar la receta de cuero.");
+
+export const updateLeatherRecipes = (updates) =>
+  send("PUT", "/recipes/leather", { updates }, "No se pudo guardar la receta de cuero.");
