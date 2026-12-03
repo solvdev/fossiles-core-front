@@ -22,7 +22,7 @@ import { fmtMoney, fmtNumber, fmtDateEs } from "utils/financeFormat";
 import LeatherStockPanel from "./leather/LeatherStockPanel";
 import LeatherMovementsPanel from "./leather/LeatherMovementsPanel";
 import LeatherKardexPanel from "./leather/LeatherKardexPanel";
-import { PERIOD_PRESETS, presetRange, matchPreset, exportStockExcel } from "./leather/leatherModel";
+import { PERIOD_PRESETS, presetRange, matchPreset, exportStockExcel, leatherPriceFor } from "./leather/leatherModel";
 import "views/kiosks/finance/KioskFinance.css";
 import "./leather/leatherControl.css";
 import { showSuccess, showError } from "utils/notificationHelper";
@@ -1196,6 +1196,12 @@ function LeatherInventory() {
     () => deliveryItems.reduce((acc, it) => acc + (it.enabled === false ? 0 : Number(it.adjustedQty) || 0), 0),
     [deliveryItems]
   );
+  // Cada línea al precio de su cuero: el de cincho no vale lo mismo que el de bolsas.
+  const deliveryTotalValue = deliveryItems.reduce((acc, it) => {
+    if (it.enabled === false) return acc;
+    const material = materialOptions.find((m) => String(m.id) === String(it.materialId));
+    return acc + (Number(it.adjustedQty) || 0) * leatherPriceFor(price, material?.name);
+  }, 0);
 
   const receptionTotals = useMemo(() => {
     const ft2 = receptionItems.reduce((s, it) => s + Number(it.quantity || 0), 0);
@@ -1461,6 +1467,8 @@ function LeatherInventory() {
                     {price?.isDefault
                       ? " — precio por defecto: captura los precios de tus proveedores en Costeo de productos."
                       : ` — promedio de ${price?.suppliers} proveedor${price?.suppliers === 1 ? "" : "es"} (Costeo de productos).`}
+                    {" "}Cuero de cincho a <b>{fmtMoney(price?.cinchoPricePerSqft)}/pie²</b>
+                    {price?.cinchoIsDefault ? " (sin proveedor de cinchos todavía)." : "."}
                   </span>
                   <span className="kfin-muted">
                     Periodo: {fmtDateEs(overview.from)} – {fmtDateEs(overview.to)}
@@ -2231,7 +2239,7 @@ function LeatherInventory() {
                         {formatNum(deliveryTotalFt2)} ft²
                         {Number(price?.pricePerSqft) > 0 ? (
                           <div style={{ fontWeight: 600, fontSize: 12, color: "#2c9fa2" }}>
-                            ≈ {fmtMoney(deliveryTotalFt2 * Number(price.pricePerSqft))}
+                            ≈ {fmtMoney(deliveryTotalValue)}
                           </div>
                         ) : null}
                       </td>

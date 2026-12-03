@@ -78,9 +78,17 @@ const num = (v) => (v === null || v === undefined || v === "" ? "" : Number(v));
 const fileDate = () => localIso().replace(/-/g, "");
 const periodText = (from, to) => `Del ${fmtDateEs(from)} al ${fmtDateEs(to)}`;
 
+/** Los cueros de cincho («CUERO DE CINCHO …») se valorizan a su propio precio. */
+export const isCinchoLeather = (name) => String(name || "").toUpperCase().includes("CINCHO");
+
+export const leatherPriceFor = (price, name) =>
+  Number((isCinchoLeather(name) ? price?.cinchoPricePerSqft : price?.pricePerSqft) || 0);
+
+const pricesText = (price) =>
+  `Valor a Q ${Number(price?.pricePerSqft || 0).toFixed(2)}/pie² · cuero de cincho Q ${Number(price?.cinchoPricePerSqft || 0).toFixed(2)}/pie²`;
+
 /** Excel de existencias valorizadas. */
 export function exportStockExcel({ rows, from, to, price }) {
-  const p = Number(price?.pricePerSqft || 0);
   const columns = [
     { label: "Cuero", width: 32, get: (r) => r.name, style: () => textStyle },
     { label: "SKU", width: 12, get: (r) => r.sku, style: () => textStyle },
@@ -99,7 +107,7 @@ export function exportStockExcel({ rows, from, to, price }) {
   ];
   const ws = buildTableSheet({
     title: "Control de Cuero — Existencias valorizadas",
-    subtitle: `${periodText(from, to)} · Valor a Q ${p.toFixed(2)}/pie² (precio promedio del cuero)`,
+    subtitle: `${periodText(from, to)} · ${pricesText(price)}`,
     columns,
     rows,
   });
@@ -110,7 +118,6 @@ export function exportStockExcel({ rows, from, to, price }) {
 
 /** Excel de movimientos (lo filtrado). */
 export function exportMovementsExcel({ items, from, to, price, filterText }) {
-  const p = Number(price?.pricePerSqft || 0);
   const signed = (r, t) => (r.movementType === t ? num(r.quantity) : "");
   const columns = [
     { label: "Fecha", width: 12, get: (r) => r.movementDate, style: () => textStyle },
@@ -130,7 +137,7 @@ export function exportMovementsExcel({ items, from, to, price, filterText }) {
   ];
   const ws = buildTableSheet({
     title: "Control de Cuero — Movimientos",
-    subtitle: `${periodText(from, to)}${filterText ? ` · ${filterText}` : ""} · Valor a Q ${p.toFixed(2)}/pie²`,
+    subtitle: `${periodText(from, to)}${filterText ? ` · ${filterText}` : ""} · ${pricesText(price)}`,
     columns,
     rows: items,
   });
@@ -168,7 +175,7 @@ export function exportKardexExcel(kardex) {
   ];
   const ws = buildTableSheet({
     title: `Kardex de cuero — ${kardex.materialName || ""} (${kardex.materialSku || ""})`,
-    subtitle: `${periodText(kardex.from, kardex.to)} · Valor a Q ${Number(kardex.price?.pricePerSqft || 0).toFixed(2)}/pie²`,
+    subtitle: `${periodText(kardex.from, kardex.to)} · Valor a Q ${leatherPriceFor(kardex.price, kardex.materialName).toFixed(2)}/pie²`,
     columns,
     rows,
     totalLabel: "MOVIMIENTO DEL PERIODO",

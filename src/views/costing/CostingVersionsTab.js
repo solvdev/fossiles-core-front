@@ -105,7 +105,7 @@ export default function CostingVersionsTab({ settings, changed, onSaved, notify 
         </div>
         <ul className="cst-formula pl-3">
           <li>
-            Cuero {fmtMoney(settings.leatherAverage)} /pie² · hora de mesas {fmtMoney(settings.labor.hourlyMesas)} · hora de
+            Cuero {fmtMoney(settings.leatherAverage)} /pie² · cuero de cinchos {fmtMoney(settings.cinchoLeatherAverage)} /pie² · hora de mesas {fmtMoney(settings.labor.hourlyMesas)} · hora de
             cinchos {fmtMoney(settings.labor.hourlyCinchos)}.
           </li>
           <li>{changed} productos cambian respecto a la versión vigente.</li>
@@ -144,7 +144,7 @@ export default function CostingVersionsTab({ settings, changed, onSaved, notify 
                   <span className="cst-version-date">Desde {fmtDateEs(v.effectiveFrom)}</span>
                   {v.id === currentId ? <span className="cst-current">Vigente</span> : null}
                   <div className="cst-version-meta">
-                    {v.productsCount} productos · cuero {fmtMoney(v.leatherPrice)} · hora mesas {fmtMoney(v.hourlyMesas)} ·
+                    {v.productsCount} productos · cuero {fmtMoney(v.leatherPrice)} · cinchos {fmtMoney(v.cinchoLeatherPrice ?? v.leatherPrice)} · hora mesas {fmtMoney(v.hourlyMesas)} ·
                     hora cinchos {fmtMoney(v.hourlyCinchos)}
                   </div>
                   <div className="cst-version-meta">
