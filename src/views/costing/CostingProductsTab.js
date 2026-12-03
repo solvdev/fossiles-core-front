@@ -12,6 +12,7 @@ import {
   leatherAvgCostOf,
   previewRow,
 } from "./costingModel";
+import LeatherCostSourceBadge from "./LeatherCostSourceBadge";
 
 const COLORS = { material: "#51cbce", leather: "#c08a5b", labor: "#8a8f94" };
 const SORTS = [
@@ -458,17 +459,6 @@ function colorTitle(r) {
   return `Colores con otra cantidad de cuero:\n${r.colors
     .map((c) => `${c.colorName}: ${fmtNumber(c.leatherSqft)} pie² → ${fmtMoney(c.totalCost)}`)
     .join("\n")}`;
-}
-
-const FALLBACK_HELP = "Sin recepciones de este cuero: el costo usa el promedio de lista de proveedores.";
-
-export function LeatherCostSourceBadge({ costSource }) {
-  if (costSource !== "LIST_AVG_FALLBACK") return null;
-  return (
-    <span className="cst-flag cst-flag--mid" title={FALLBACK_HELP}>
-      Promedio de lista
-    </span>
-  );
 }
 
 function num(v) {

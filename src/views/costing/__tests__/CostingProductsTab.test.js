@@ -1,7 +1,8 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import CostingProductsTab, { LeatherCostSourceBadge } from "../CostingProductsTab";
+import CostingProductsTab from "../CostingProductsTab";
+import LeatherCostSourceBadge from "../LeatherCostSourceBadge";
 
 jest.mock("xlsx-js-style", () => ({ utils: { book_new: jest.fn(), book_append_sheet: jest.fn() }, writeFile: jest.fn() }));
 
