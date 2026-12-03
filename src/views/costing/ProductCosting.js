@@ -90,12 +90,21 @@ export default function ProductCosting() {
               <>
                 <div className="kfin-kpis mt-3">
                   <Kpi
-                    label="Cuero (promedio)"
+                    label="Cuero de bolsas y demás"
                     value={`${fmtMoney(settings.leatherAverage)} /pie²`}
                     note={
                       settings.leatherDefault
                         ? "Precio por defecto: captura tus proveedores"
-                        : `${settings.leatherPrices.filter((p) => p.active).length} proveedores · todo el cuero`
+                        : `${settings.leatherPrices.filter((p) => p.active && !p.cincho).length} proveedores · promedio`
+                    }
+                  />
+                  <Kpi
+                    label="Cuero de cinchos"
+                    value={`${fmtMoney(settings.cinchoLeatherAverage)} /pie²`}
+                    note={
+                      settings.cinchoLeatherDefault
+                        ? "Sin proveedor de cinchos: usa el de bolsas"
+                        : `${settings.leatherPrices.filter((p) => p.active && p.cincho).length} proveedores · promedio`
                     }
                   />
                   <Kpi label="Hora de mesas" value={fmtMoney(settings.labor.hourlyMesas)} note="Mano de obra por hora" />

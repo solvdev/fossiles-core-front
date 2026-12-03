@@ -89,7 +89,10 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
   const [uoms, setUoms] = useState([]);
   const [categories, setCategories] = useState([]);
   const [costoHoraCinchos, setCostoHoraCinchos] = useState(0);
-  const [leatherCostPerSqFt, setLeatherCostPerSqFt] = useState(DEFAULT_LEATHER_COST_PER_SQFT);
+  const [leatherPrices, setLeatherPrices] = useState({
+    general: DEFAULT_LEATHER_COST_PER_SQFT,
+    cincho: DEFAULT_LEATHER_COST_PER_SQFT,
+  });
   const [costoHoraMesas, setCostoHoraMesas] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -187,9 +190,12 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
     try {
       const res = await getLeatherPrice();
       const price = Number(res?.pricePerSqft);
-      if (Number.isFinite(price) && price > 0) setLeatherCostPerSqFt(price);
+      const cinchoPrice = Number(res?.cinchoPricePerSqft);
+      if (Number.isFinite(price) && price > 0) {
+        setLeatherPrices({ general: price, cincho: Number.isFinite(cinchoPrice) && cinchoPrice > 0 ? cinchoPrice : price });
+      }
     } catch (err) {
-      setLeatherCostPerSqFt(DEFAULT_LEATHER_COST_PER_SQFT);
+      setLeatherPrices({ general: DEFAULT_LEATHER_COST_PER_SQFT, cincho: DEFAULT_LEATHER_COST_PER_SQFT });
     }
   };
 
@@ -366,6 +372,10 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
       ? parseFloat(product.leatherConsumption)
       : 0;
   const leatherSqFt = Number.isFinite(leatherSqFtRaw) ? Math.max(0, leatherSqFtRaw) : 0;
+  // Los cinchos (categoría FOSS) llevan otro cuero, con su propio precio.
+  const isCinchoLeather =
+    categories.find((cat) => cat.id === product?.categoryId)?.code?.trim?.().toUpperCase() === "FOSS";
+  const leatherCostPerSqFt = isCinchoLeather ? leatherPrices.cincho : leatherPrices.general;
   const leatherCost = leatherSqFt * leatherCostPerSqFt;
   const totalProductionCost = materialCost + leatherCost + manufacturingCost;
   // Usar precio editable si está siendo editado, sino usar precio del producto, sino usar costo total como referencia
@@ -666,7 +676,7 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
                             <h5 className="mb-0">Q {leatherCost.toFixed(2)}</h5>
                             {leatherSqFt > 0 ? (
                               <small className="text-muted d-block mt-1">
-                                {leatherSqFt.toFixed(2)} ft² × Q{leatherCostPerSqFt.toFixed(2)}/ft² (promedio de proveedores)
+                                {leatherSqFt.toFixed(2)} ft² × Q{leatherCostPerSqFt.toFixed(2)}/ft² ({isCinchoLeather ? "cuero de cinchos" : "promedio de proveedores"})
                               </small>
                             ) : (
                               <small className="text-muted d-block mt-1">Sin consumo de cuero en el producto</small>

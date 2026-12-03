@@ -4,9 +4,9 @@ import { saveLabor, saveLeatherPrices } from "services/productCostingService";
 import { fmtMoney } from "utils/financeFormat";
 import { hourlyCost, leatherAverage } from "./costingModel";
 
-const emptySupplier = () => ({ supplierId: null, supplierName: "", pricePerSqft: "", active: true });
+const emptySupplier = (cincho = false) => ({ supplierId: null, supplierName: "", pricePerSqft: "", active: true, cincho });
 
-/** Precio del cuero (promedio de proveedores) y mano de obra (planilla ÷ minutos). */
+/** Precio del cuero (promedio de proveedores; cinchos aparte) y mano de obra (planilla ÷ minutos). */
 export default function CostingSettingsTab({ settings, onSaved, notify }) {
   return (
     <div className="cst-grid">
@@ -16,17 +16,34 @@ export default function CostingSettingsTab({ settings, onSaved, notify }) {
   );
 }
 
+const LEATHER_GROUPS = [
+  {
+    cincho: false,
+    title: "Cuero de bolsas y demás productos",
+    addLabel: "+ Agregar proveedor",
+  },
+  {
+    cincho: true,
+    title: "Cuero de cinchos",
+    addLabel: "+ Agregar proveedor de cinchos",
+  },
+];
+
 function LeatherCard({ settings, onSaved, notify }) {
   const initial = useMemo(
     () =>
-      settings.leatherPrices.length
-        ? settings.leatherPrices.map((p) => ({
+      LEATHER_GROUPS.flatMap(({ cincho }) => {
+        const saved = settings.leatherPrices
+          .filter((p) => Boolean(p.cincho) === cincho)
+          .map((p) => ({
             supplierId: p.supplierId,
             supplierName: p.supplierName || "",
             pricePerSqft: p.pricePerSqft ?? "",
             active: p.active,
-          }))
-        : [emptySupplier(), emptySupplier()],
+            cincho,
+          }));
+        return saved.length ? saved : [emptySupplier(cincho)];
+      }),
     [settings.leatherPrices]
   );
   const [rows, setRows] = useState(initial);
@@ -41,7 +58,8 @@ function LeatherCard({ settings, onSaved, notify }) {
       .catch(() => setSuppliers([]));
   }, []);
 
-  const avg = leatherAverage(rows);
+  const avg = leatherAverage(rows.filter((r) => !r.cincho));
+  const cinchoAvg = leatherAverage(rows.filter((r) => r.cincho));
   const update = (i, patch) => setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
 
   const onSupplierName = (i, name) => {
@@ -57,12 +75,14 @@ function LeatherCard({ settings, onSaved, notify }) {
         supplierName: r.supplierName.trim(),
         pricePerSqft: r.pricePerSqft === "" ? null : Number(r.pricePerSqft),
         active: r.active,
+        cincho: r.cincho,
       }));
     setSaving(true);
     try {
       await saveLeatherPrices({ prices, applyToMaterials });
       notify(
-        `Precio del cuero guardado: ${fmtMoney(avg)} /pie².` +
+        `Precio del cuero guardado: ${fmtMoney(avg)} /pie²` +
+          (cinchoAvg === null ? " (los cinchos usan ese mismo mientras no tengan proveedor)." : ` · cinchos ${fmtMoney(cinchoAvg)} /pie².`) +
           (applyToMaterials ? " También quedó como costo de los materiales de cuero." : "") +
           " Revisa los productos y guarda una versión para que aplique a las ventas."
       );
@@ -74,12 +94,51 @@ function LeatherCard({ settings, onSaved, notify }) {
     }
   };
 
+  const supplierRow = (r, i, n, group) => (
+    <div className="cst-supplier-row" key={i}>
+      <input
+        className="cst-input"
+        list="cst-suppliers"
+        placeholder="Nombre del proveedor"
+        value={r.supplierName}
+        aria-label={`Proveedor ${n} de ${group.title}`}
+        onChange={(e) => onSupplierName(i, e.target.value)}
+      />
+      <input
+        className="cst-input cst-input--num"
+        type="number"
+        min="0"
+        step="0.01"
+        inputMode="decimal"
+        placeholder="0.00"
+        value={r.pricePerSqft}
+        aria-label={`Precio por pie² proveedor ${n} de ${group.title}`}
+        onChange={(e) => update(i, { pricePerSqft: e.target.value })}
+      />
+      <label className="cst-toggle">
+        <input type="checkbox" checked={r.active} onChange={(e) => update(i, { active: e.target.checked })} />
+        Sí
+      </label>
+      <button
+        type="button"
+        className="cst-remove"
+        aria-label={`Quitar proveedor ${n} de ${group.title}`}
+        title="Quitar"
+        onClick={() => setRows((rs) => rs.filter((_, idx) => idx !== i))}
+      >
+        ×
+      </button>
+    </div>
+  );
+
   return (
     <section className="kfin-card" aria-label="Precio del cuero">
       <header className="kfin-card-head">
         <div>
           <h5 className="kfin-card-title">Precio del cuero</h5>
-          <div className="kfin-card-sub">Precio por pie² de cada proveedor. El costo es el promedio y aplica a todo el cuero.</div>
+          <div className="kfin-card-sub">
+            Precio por pie² de cada proveedor. Los cinchos llevan otro cuero y otro proveedor, así que se promedian aparte.
+          </div>
         </div>
       </header>
       <datalist id="cst-suppliers">
@@ -87,64 +146,46 @@ function LeatherCard({ settings, onSaved, notify }) {
           <option key={s.id} value={s.name} />
         ))}
       </datalist>
-      <div className="cst-supplier-row kfin-label" aria-hidden="true">
-        <span>Proveedor</span>
-        <span className="text-right">Q / pie²</span>
-        <span>Activo</span>
-        <span />
-      </div>
-      {rows.map((r, i) => (
-        <div className="cst-supplier-row" key={i}>
-          <input
-            className="cst-input"
-            list="cst-suppliers"
-            placeholder="Nombre del proveedor"
-            value={r.supplierName}
-            aria-label={`Proveedor ${i + 1}`}
-            onChange={(e) => onSupplierName(i, e.target.value)}
-          />
-          <input
-            className="cst-input cst-input--num"
-            type="number"
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            placeholder="0.00"
-            value={r.pricePerSqft}
-            aria-label={`Precio por pie² proveedor ${i + 1}`}
-            onChange={(e) => update(i, { pricePerSqft: e.target.value })}
-          />
-          <label className="cst-toggle">
-            <input type="checkbox" checked={r.active} onChange={(e) => update(i, { active: e.target.checked })} />
-            Sí
-          </label>
-          <button
-            type="button"
-            className="cst-remove"
-            aria-label={`Quitar proveedor ${i + 1}`}
-            title="Quitar"
-            onClick={() => setRows((rs) => rs.filter((_, idx) => idx !== i))}
-          >
-            ×
-          </button>
-        </div>
-      ))}
-      <button type="button" className="kfin-btn" onClick={() => setRows((rs) => [...rs, emptySupplier()])}>
-        + Agregar proveedor
-      </button>
 
-      <div className="cst-result mt-3">
-        <span>Promedio que se usará</span>
-        <strong>{avg === null ? "—" : `${fmtMoney(avg)} /pie²`}</strong>
-      </div>
-      <p className="cst-formula">Promedio simple de los proveedores activos. Antes estaba fijo en Q 7.75.</p>
+      {LEATHER_GROUPS.map((group) => {
+        const groupAvg = group.cincho ? cinchoAvg : avg;
+        let n = 0;
+        return (
+          <div className={group.cincho ? "mt-4" : ""} key={group.title}>
+            <h6 className="mb-2">{group.title}</h6>
+            <div className="cst-supplier-row kfin-label" aria-hidden="true">
+              <span>Proveedor</span>
+              <span className="text-right">Q / pie²</span>
+              <span>Activo</span>
+              <span />
+            </div>
+            {rows.map((r, i) => {
+              if (r.cincho !== group.cincho) return null;
+              n += 1;
+              return supplierRow(r, i, n, group);
+            })}
+            <button type="button" className="kfin-btn" onClick={() => setRows((rs) => [...rs, emptySupplier(group.cincho)])}>
+              {group.addLabel}
+            </button>
+            <div className="cst-result mt-3">
+              <span>{group.cincho ? "Promedio para cinchos" : "Promedio para bolsas y demás"}</span>
+              <strong>{groupAvg === null ? "—" : `${fmtMoney(groupAvg)} /pie²`}</strong>
+            </div>
+            {group.cincho && groupAvg === null ? (
+              <p className="cst-formula">Sin proveedor de cinchos, los cinchos se costean con el promedio de bolsas.</p>
+            ) : null}
+          </div>
+        );
+      })}
+
+      <p className="cst-formula">Cada promedio es el promedio simple de sus proveedores activos.</p>
       <label className="cst-toggle mt-2">
         <input type="checkbox" checked={applyToMaterials} onChange={(e) => setApplyToMaterials(e.target.checked)} />
-        Usarlo también como costo unitario de los materiales de cuero (inventario y kardex)
+        Usarlo también como costo unitario de los materiales de cuero (los «cuero de cincho» toman el de cinchos)
       </label>
       <div className="cst-actions">
         <button type="button" className="kfin-btn kfin-btn--good kfin-btn--lg" disabled={saving || avg === null} onClick={save}>
-          {saving ? "Guardando…" : "Guardar precio del cuero"}
+          {saving ? "Guardando…" : "Guardar precios del cuero"}
         </button>
       </div>
     </section>

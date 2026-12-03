@@ -159,7 +159,7 @@ export default function CostingProductsTab({ products, settings, onSaved, notify
       wb,
       buildTableSheet({
         title: "Costo por producto",
-        subtitle: `Cuero ${fmtMoney(settings.leatherAverage)} /pie² · hora mesas ${fmtMoney(settings.labor.hourlyMesas)} · hora cinchos ${fmtMoney(settings.labor.hourlyCinchos)} · ${rows.length} productos`,
+        subtitle: `Cuero ${fmtMoney(settings.leatherAverage)} /pie² · cinchos ${fmtMoney(settings.cinchoLeatherAverage)} /pie² · hora mesas ${fmtMoney(settings.labor.hourlyMesas)} · hora cinchos ${fmtMoney(settings.labor.hourlyCinchos)} · ${rows.length} productos`,
         columns,
         rows,
       }),
