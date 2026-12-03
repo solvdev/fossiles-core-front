@@ -2,16 +2,14 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import useLeatherByMaterials from "hooks/useLeatherByMaterials";
 import { useSearchParams } from "react-router-dom";
 import {
-  Button, Card, CardHeader, CardBody, CardTitle, Table, Alert,
+  Button, Card, CardBody, Table, Alert,
   Modal, ModalHeader, ModalBody, ModalFooter, FormGroup, Label, Input,
-  Row, Col, Badge, Nav, NavItem, NavLink, TabContent, TabPane, Spinner,
+  Row, Col, Nav, NavItem, NavLink, Spinner,
   InputGroup, InputGroupAddon, InputGroupText,
 } from "reactstrap";
 import FilterableSelect from "components/distribution/FilterableSelect";
-import { useTable, useFilters, useGlobalFilter, useSortBy, usePagination } from "react-table";
-import { matchSorter } from "match-sorter";
 import {
-  getLeatherInventory, getLeatherMovements, getLeatherKardex,
+  getLeatherControlOverview, getLeatherDeliveryOrders,
   createLeatherReception, createLeatherDelivery,
   updateLeatherMovement, cancelLeatherMovement,
   initializeLeatherInventory,
@@ -19,8 +17,14 @@ import {
 import { getMaterials, updateMaterial } from "services/materialService";
 import { getProducts } from "services/productService";
 import { getSuppliers } from "services/supplierService";
-import { getProductionOrders } from "services/productionOrderService";
-import { getTasks } from "services/taskService";
+import { getProductionOrderById } from "services/productionOrderService";
+import { fmtMoney, fmtNumber, fmtDateEs } from "utils/financeFormat";
+import LeatherStockPanel from "./leather/LeatherStockPanel";
+import LeatherMovementsPanel from "./leather/LeatherMovementsPanel";
+import LeatherKardexPanel from "./leather/LeatherKardexPanel";
+import { PERIOD_PRESETS, presetRange, matchPreset, exportStockExcel } from "./leather/leatherModel";
+import "views/kiosks/finance/KioskFinance.css";
+import "./leather/leatherControl.css";
 import { showSuccess, showError } from "utils/notificationHelper";
 import { formatDateGt, formatNowGt } from "utils/dateTimeHelper";
 import { formatProductionOrderSelectLabel, formatProductionOrderCodeDate } from "utils/productionOrderDisplayHelper";
@@ -29,7 +33,15 @@ const formatNum = (n, dec = 2) =>
   n != null ? Number(n).toLocaleString("es-GT", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : "—";
 const formatQ = (n) =>
   n != null ? "Q " + Number(n).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
-const today = () => new Date().toISOString().split("T")[0];
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const TABS = [
+  { key: "stock", label: "Existencias" },
+  { key: "movements", label: "Movimientos" },
+  { key: "kardex", label: "Kardex" },
+];
 const DEFAULT_RECEIVER_NAME = "DAVID FERNANDO GARCIA MORALES";
 const RECEPTION_DEFAULTS_KEY = "fossiles.leatherReception.defaults";
 
@@ -91,51 +103,29 @@ function emptyReceptionForm() {
   };
 }
 
-function DefaultColumnFilter({ column: { filterValue, setFilter } }) {
-  return (
-    <FormGroup className="mb-0 mt-1">
-      <Input type="text" bsSize="sm" value={filterValue || ""}
-        onChange={e => setFilter(e.target.value || undefined)} placeholder="Buscar..." />
-    </FormGroup>
-  );
-}
-
-const fuzzyTextFilterFn = (rows, id, filterValue) =>
-  matchSorter(rows, filterValue, { keys: [row => row.values[id]] });
-fuzzyTextFilterFn.autoRemove = val => !val || !val.length;
-
 function LeatherInventory() {
   // Con la requisición encendida, el cuero de las tareas lo entrega Materiales; aquí queda el kardex.
   const { byMaterials: cueroPorMateriales } = useLeatherByMaterials();
   const [searchParams, setSearchParams] = useSearchParams();
   // ─── Estado global ─────────────────────────────────────────────
-  const [activeTab, setActiveTab] = useState("inventory");
-  const [inventory, setInventory] = useState([]);
-  const [movements, setMovements] = useState([]);
+  const [activeTab, setActiveTab] = useState("stock");
+  const [period, setPeriod] = useState(() => presetRange("month"));
+  const [overview, setOverview] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [movMaterial, setMovMaterial] = useState("");
+  const [kardexMaterial, setKardexMaterial] = useState("");
+  // Datos de apoyo: se piden solo al abrir un modal (antes se bajaban todas las OP, tareas y productos al entrar).
   const [materials, setMaterials] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
   const [productionOrders, setProductionOrders] = useState([]);
-  const [tasks, setTasks] = useState([]);
+  const [refsLoading, setRefsLoading] = useState(false);
+  const [pendingPreselect, setPendingPreselect] = useState("");
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const refsPromise = useRef(null);
+  const productsPromise = useRef(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-
-  // ─── Filtros ───────────────────────────────────────────────────
-  const [filterMaterial, setFilterMaterial] = useState("");
-  const [filterFrom, setFilterFrom] = useState("");
-  const [filterTo, setFilterTo] = useState("");
-  const [filterType, setFilterType] = useState("");
-
-  // ─── Kardex ────────────────────────────────────────────────────
-  const [kardexMaterial, setKardexMaterial] = useState("");
-  const [kardexSearch, setKardexSearch] = useState("");
-  const [kardexFrom, setKardexFrom] = useState(() => {
-    const d = new Date(); d.setMonth(d.getMonth() - 1);
-    return d.toISOString().split("T")[0];
-  });
-  const [kardexTo, setKardexTo] = useState(today());
-  const [kardexData, setKardexData] = useState([]);
-  const [kardexLoading, setKardexLoading] = useState(false);
 
   // ─── Modal Recepción ──────────────────────────────────────────
   const [showReceptionModal, setShowReceptionModal] = useState(false);
@@ -205,16 +195,21 @@ function LeatherInventory() {
     );
   }, [materialOptions, leatherOptionLabel]);
 
+  const overviewRows = useMemo(() => overview?.rows || [], [overview]);
+  const price = overview?.price;
+
+  const inventory = useMemo(
+    () => overviewRows.map((r) => ({ materialId: Number(r.materialId), quantityAvailable: Number(r.stockFt2 || 0) })),
+    [overviewRows]
+  );
+
   const lastUnitCostByMaterial = useMemo(() => {
     const map = {};
-    (movements || [])
-      .filter((m) => m.movementType === "ENTRADA" && m.unitCost != null)
-      .sort((a, b) => String(a.movementDate || "").localeCompare(String(b.movementDate || "")))
-      .forEach((m) => {
-        map[Number(m.materialId)] = Number(m.unitCost);
-      });
+    overviewRows.forEach((r) => {
+      if (r.lastUnitCost != null) map[Number(r.materialId)] = Number(r.lastUnitCost);
+    });
     return map;
-  }, [movements]);
+  }, [overviewRows]);
 
   const supplierSelectOptions = useMemo(
     () => (suppliers || []).map((s) => ({
@@ -226,19 +221,13 @@ function LeatherInventory() {
   );
 
   const topUsedLeatherOptions = useMemo(() => {
-    const usage = {};
-    (movements || []).forEach((m) => {
-      if (!m?.materialId || m.movementType !== "SALIDA") return;
-      const materialId = Number(m.materialId);
-      if (!materialId) return;
-      usage[materialId] = (usage[materialId] || 0) + Math.abs(Number(m.quantity || 0));
-    });
-    return Object.entries(usage)
-      .sort((a, b) => Number(b[1]) - Number(a[1]))
+    return [...overviewRows]
+      .filter((r) => Number(r.deliveredFt2) > 0)
+      .sort((a, b) => Number(b.deliveredFt2) - Number(a.deliveredFt2))
       .slice(0, 5)
-      .map(([id]) => materialOptions.find((m) => Number(m.id) === Number(id)))
+      .map((r) => materialOptions.find((m) => Number(m.id) === Number(r.materialId)))
       .filter(Boolean);
-  }, [movements, materialOptions]);
+  }, [overviewRows, materialOptions]);
 
   const primaryLeatherOptions = useMemo(() => {
     return (materialOptions || []).filter((m) => Boolean(m.isPrimaryLeather));
@@ -261,59 +250,89 @@ function LeatherInventory() {
     return dedup;
   }, [primaryLeatherOptions, topUsedLeatherOptions]);
 
-  // ─── Carga inicial ─────────────────────────────────────────────
+  // ─── Carga: resumen valorizado del periodo ───────────────────────
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [inv, mov, mats, sups, pos, prods] = await Promise.all([
-        getLeatherInventory(),
-        getLeatherMovements(),
-        getMaterials(),
-        getSuppliers(),
-        getProductionOrders(),
-        getProducts(),
-      ]);
-      const tks = await getTasks();
-      setInventory(inv || []);
-      setMovements(mov || []);
-      setMaterials(mats || []);
-      setSuppliers(sups || []);
-      setProductionOrders(pos || []);
-      setProducts(prods || []);
-      setTasks(tks || []);
+      setOverview(await getLeatherControlOverview(period));
     } catch (err) {
       setError(err.message || "Error al cargar datos");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [period]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  // ─── Filtrado de movimientos ───────────────────────────────────
-  const filteredMovements = useMemo(() => {
-    let result = movements;
-    if (filterMaterial) result = result.filter(m => String(m.materialId) === filterMaterial);
-    if (filterType) result = result.filter(m => m.movementType === filterType);
-    if (filterFrom) result = result.filter(m => m.movementDate >= filterFrom);
-    if (filterTo) result = result.filter(m => m.movementDate <= filterTo);
-    return result;
-  }, [movements, filterMaterial, filterType, filterFrom, filterTo]);
+  /** Recarga resumen, movimientos y kardex después de guardar algo. */
+  const refreshAll = useCallback(() => {
+    setReloadKey((k) => k + 1);
+    loadAll();
+  }, [loadAll]);
 
-  // ─── Kardex ────────────────────────────────────────────────────
-  const loadKardex = async () => {
-    if (!kardexMaterial) { showError("Seleccione un tipo de cuero"); return; }
-    setKardexLoading(true);
+  /** Materiales y proveedores (para recepción, entrega, edición y cueros principales). */
+  const ensureRefs = useCallback(async (force = false) => {
+    if (force) refsPromise.current = null;
+    if (!refsPromise.current) {
+      setRefsLoading(true);
+      refsPromise.current = Promise.all([getMaterials(), getSuppliers()])
+        .then(([mats, sups]) => {
+          setMaterials(mats || []);
+          setSuppliers(sups || []);
+          return mats || [];
+        })
+        .catch((err) => {
+          refsPromise.current = null;
+          showError(err.message || "No se pudieron cargar los materiales");
+          return [];
+        })
+        .finally(() => setRefsLoading(false));
+    }
+    return refsPromise.current;
+  }, []);
+
+  /** OPs que esperan cuero: ya filtradas y armadas en el servidor. */
+  const loadDeliveryOrders = useCallback(async () => {
+    setOrdersLoading(true);
     try {
-      const data = await getLeatherKardex(kardexMaterial, kardexFrom, kardexTo);
-      setKardexData(data || []);
+      const orders = await getLeatherDeliveryOrders();
+      setProductionOrders(orders || []);
+      return orders || [];
     } catch (err) {
       showError(err.message);
+      return [];
     } finally {
-      setKardexLoading(false);
+      setOrdersLoading(false);
     }
-  };
+  }, []);
+
+  /** Productos: solo para la entrega sin OP. */
+  const ensureProducts = useCallback(() => {
+    if (!productsPromise.current) {
+      productsPromise.current = getProducts()
+        .then((prods) => {
+          setProducts(prods || []);
+          return prods || [];
+        })
+        .catch((err) => {
+          productsPromise.current = null;
+          showError(err.message || "No se pudieron cargar los productos");
+          return [];
+        });
+    }
+    return productsPromise.current;
+  }, []);
+
+  const openDeliveryModal = useCallback(() => {
+    setDeliveryMode("WITH_PO");
+    setDeliveryBatchMaterialSearch("");
+    setDeliveryRowMaterialSearch({});
+    setDeliveryRowProductSearch({});
+    setShowDeliveryModal(true);
+    ensureRefs();
+    return loadDeliveryOrders();
+  }, [ensureRefs, loadDeliveryOrders]);
 
   // ─── Guardar Recepción ─────────────────────────────────────────
   const resetReceptionModal = () => {
@@ -382,13 +401,18 @@ function LeatherInventory() {
       setReceptionDraft({ materialId: "", quantity: "", unitCost: "" });
     }
     setShowReceptionModal(true);
-  }, [lastUnitCostByMaterial]);
+    ensureRefs();
+  }, [lastUnitCostByMaterial, ensureRefs]);
 
   const togglePrimaryLeather = async (materialId) => {
     const id = Number(materialId);
     if (!id) return;
-    const material = materialOptions.find((m) => Number(m.id) === id);
-    if (!material) return;
+    const loaded = await ensureRefs();
+    const material = (loaded || []).find((m) => Number(m.id) === id);
+    if (!material) {
+      showError("No se encontró el material de este cuero.");
+      return;
+    }
 
     const nextPrimary = !Boolean(material.isPrimaryLeather);
     const purchaseUomId = material.purchaseUomId || material.uomId;
@@ -423,6 +447,7 @@ function LeatherInventory() {
     try {
       await updateMaterial(id, payload);
       showSuccess(nextPrimary ? "Cuero marcado como principal" : "Cuero removido de principales");
+      ensureRefs(true);
       await loadAll();
     } catch (err) {
       showError(err.message || "No se pudo actualizar el cuero principal");
@@ -483,7 +508,7 @@ function LeatherInventory() {
       showSuccess(`Recepción registrada correctamente (${savedMovements.length} tipo${savedMovements.length > 1 ? "s" : ""} de cuero).`);
       setShowReceptionModal(false);
       resetReceptionModal();
-      loadAll();
+      refreshAll();
     } catch (err) {
       showError(err.message);
     } finally {
@@ -571,7 +596,7 @@ function LeatherInventory() {
       setDeliveryRowProductSearch({});
       setDeliveryOrderFamily("ALL");
       setDeliveryItems([]);
-      loadAll();
+      refreshAll();
     } catch (err) {
       showError(err.message);
     } finally {
@@ -609,33 +634,26 @@ function LeatherInventory() {
   useEffect(() => {
     if (autoDeliveryPrefillDone) return;
     if (searchParams.get("openDelivery") !== "1") return;
-    if (loading) return;
-
-    setDeliveryMode("WITH_PO");
-    setDeliveryBatchMaterialId("");
-    setDeliveryBatchMaterialSearch("");
-    setDeliveryRowMaterialSearch({});
-    setDeliveryRowProductSearch({});
-    setShowDeliveryModal(true);
-
-    const preselectedOrderId = searchParams.get("productionOrderId");
-    if (preselectedOrderId && productionOrders.some((o) => String(o.id) === String(preselectedOrderId))) {
-      handleSelectDeliveryOrder(String(preselectedOrderId));
-    }
-
     setAutoDeliveryPrefillDone(true);
+    const preselectedOrderId = searchParams.get("productionOrderId");
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("openDelivery");
     nextParams.delete("productionOrderId");
     setSearchParams(nextParams, { replace: true });
-  }, [
-    autoDeliveryPrefillDone,
-    searchParams,
-    setSearchParams,
-    loading,
-    productionOrders,
-    handleSelectDeliveryOrder,
-  ]);
+    openDeliveryModal().then((orders) => {
+      if (preselectedOrderId && orders.some((o) => String(o.id) === String(preselectedOrderId))) {
+        setPendingPreselect(String(preselectedOrderId));
+      }
+    });
+  }, [autoDeliveryPrefillDone, searchParams, setSearchParams, openDeliveryModal]);
+
+  // La OP pedida por URL se elige cuando la lista ya está en el estado.
+  useEffect(() => {
+    if (!pendingPreselect) return;
+    if (!productionOrders.some((o) => String(o.id) === pendingPreselect)) return;
+    handleSelectDeliveryOrder(pendingPreselect);
+    setPendingPreselect("");
+  }, [pendingPreselect, productionOrders, handleSelectDeliveryOrder]);
 
   const addManualDeliveryItem = () => {
     setDeliveryItems((prev) => {
@@ -1117,7 +1135,7 @@ function LeatherInventory() {
       });
       showSuccess("Movimiento actualizado correctamente");
       setShowEditModal(false);
-      loadAll();
+      refreshAll();
     } catch (err) {
       showError(err.message);
     } finally {
@@ -1140,7 +1158,7 @@ function LeatherInventory() {
       showSuccess("Movimiento anulado correctamente. Se generó un movimiento de reversa.");
       setShowCancelModal(false);
       setCancelTarget(null);
-      loadAll();
+      refreshAll();
     } catch (err) {
       showError(err.message);
     } finally {
@@ -1174,6 +1192,11 @@ function LeatherInventory() {
     [receptionLeatherPool, inventory]
   );
 
+  const deliveryTotalFt2 = useMemo(
+    () => deliveryItems.reduce((acc, it) => acc + (it.enabled === false ? 0 : Number(it.adjustedQty) || 0), 0),
+    [deliveryItems]
+  );
+
   const receptionTotals = useMemo(() => {
     const ft2 = receptionItems.reduce((s, it) => s + Number(it.quantity || 0), 0);
     const withCost = receptionItems.filter((it) => it.unitCost != null);
@@ -1186,56 +1209,8 @@ function LeatherInventory() {
     [materialOptions, receptionDraft.materialId]
   );
 
-  // ─── Órdenes activas ──────────────────────────────────────────
-  const activeOrders = useMemo(() =>
-    productionOrders.filter(o => o.status === "PENDING" || o.status === "IN_PROGRESS"),
-  [productionOrders]);
-
-  const taskSummaryByOrder = useMemo(() => {
-    const map = {};
-    (tasks || []).forEach((t) => {
-      const poId = t.productionOrderId;
-      if (!poId || t.status === "CANCELLED") return;
-      if (!map[poId]) {
-        map[poId] = {
-          total: 0,
-          pendingLeather: 0,
-          pendingDieCut: 0,
-          pendingTable: 0,
-          pendingMaterials: 0,
-          inProduction: 0,
-          completed: 0,
-        };
-      }
-      map[poId].total += 1;
-      if (t.workflowStatus === "PENDING_LEATHER") map[poId].pendingLeather += 1;
-      if (t.workflowStatus === "PENDING_DIE_CUT") map[poId].pendingDieCut += 1;
-      if (t.workflowStatus === "PENDING_TABLE_ENTRY") map[poId].pendingTable += 1;
-      if (t.workflowStatus === "PENDING_MATERIAL_DELIVERY") map[poId].pendingMaterials += 1;
-      if (t.workflowStatus === "IN_PRODUCTION" || t.status === "IN_PROGRESS") map[poId].inProduction += 1;
-      if (t.workflowStatus === "COMPLETED" || t.status === "COMPLETED") map[poId].completed += 1;
-    });
-    return map;
-  }, [tasks]);
-
-  const deliveredOrdersFromMovements = useMemo(() => {
-    const ids = new Set();
-    (movements || []).forEach((m) => {
-      if (m.productionOrderId && m.movementType === "SALIDA") {
-        ids.add(Number(m.productionOrderId));
-      }
-    });
-    return ids;
-  }, [movements]);
-
-  // Cola de cuero: solo órdenes con tareas que aún requieren entrega de cuero
-  const leatherQueueOrders = useMemo(() => {
-    return activeOrders.filter((o) => {
-      if (deliveredOrdersFromMovements.has(Number(o.id))) return false;
-      const s = taskSummaryByOrder[o.id];
-      return s && s.pendingLeather > 0;
-    });
-  }, [activeOrders, taskSummaryByOrder, deliveredOrdersFromMovements]);
+  // ─── Órdenes que esperan cuero (el servidor ya quitó las entregadas) ──
+  const leatherQueueOrders = productionOrders;
 
   const deliveryFamilyCounts = useMemo(() => {
     const counts = {};
@@ -1266,7 +1241,7 @@ function LeatherInventory() {
   const deliveryOrderSelectOptions = useMemo(() => {
     return filteredDeliveryOrders.map((o) => {
       const family = resolveDeliveryOrderFamily(o);
-      const pending = taskSummaryByOrder[o.id]?.pendingLeather || 0;
+      const pending = o.pendingLeatherTasks || 0;
       const label = `${formatProductionOrderSelectLabel(o)} · ${family} · Pend. cuero: ${pending}`;
       return {
         value: String(o.id),
@@ -1283,7 +1258,7 @@ function LeatherInventory() {
           .join(" "),
       };
     });
-  }, [filteredDeliveryOrders, taskSummaryByOrder]);
+  }, [filteredDeliveryOrders]);
 
   const handleDeliveryFamilyChange = (family) => {
     setDeliveryOrderFamily(family);
@@ -1327,609 +1302,242 @@ function LeatherInventory() {
     }
   };
 
-  // ─── react-table: columnas del inventario ──────────────────────
-  const invColumns = useMemo(() => [
-    {
-      Header: "Material (Cuero)", accessor: "materialName",
-      Filter: DefaultColumnFilter, filter: "fuzzyText",
-      Cell: ({ value }) => <span style={{ fontWeight: 600 }}>{value || "—"}</span>,
-    },
-    {
-      Header: "SKU", accessor: "materialSku",
-      Filter: DefaultColumnFilter, filter: "fuzzyText",
-      Cell: ({ value }) => <code>{value}</code>,
-    },
-    {
-      Header: "Disponible (ft²)", accessor: "quantityAvailable",
-      Cell: ({ value }) => <strong style={{ fontSize: 15 }}>{formatNum(value)}</strong>,
-      sortType: (a, b) => Number(a.original.quantityAvailable || 0) - Number(b.original.quantityAvailable || 0),
-      disableFilters: true,
-    },
-    {
-      Header: "Recibido", accessor: "totalReceived",
-      Cell: ({ value }) => <span style={{ color: "#43a047" }}>{formatNum(value)}</span>,
-      sortType: (a, b) => Number(a.original.totalReceived || 0) - Number(b.original.totalReceived || 0),
-      disableFilters: true,
-    },
-    {
-      Header: "Entregado", accessor: "totalDelivered",
-      Cell: ({ value }) => <span style={{ color: "#e53935" }}>{formatNum(value)}</span>,
-      sortType: (a, b) => Number(a.original.totalDelivered || 0) - Number(b.original.totalDelivered || 0),
-      disableFilters: true,
-    },
-    {
-      Header: "Estado", id: "status", disableSortBy: true, disableFilters: true,
-      Cell: ({ row }) => {
-        const avail = Number(row.original.quantityAvailable || 0);
-        return avail <= 0
-          ? <Badge color="danger">Sin Stock</Badge>
-          : avail < 50
-            ? <Badge color="warning">Bajo</Badge>
-            : <Badge color="success">OK</Badge>;
-      },
-    },
-    {
-      Header: "", id: "receive", disableSortBy: true, disableFilters: true,
-      Cell: ({ row }) => (
-        <Button
-          color="success"
-          size="sm"
-          outline
-          onClick={() => openReceptionModal(row.original.materialId)}
-        >
-          Recibir
-        </Button>
-      ),
-    },
-  ], [openReceptionModal]);
-
-  const invFilterTypes = useMemo(() => ({
-    fuzzyText: fuzzyTextFilterFn,
-    text: (rows, id, filterValue) => rows.filter(row => {
-      const v = row.values[id];
-      return v !== undefined ? String(v).toLowerCase().includes(String(filterValue).toLowerCase()) : true;
-    }),
-  }), []);
-
-  const invDefaultColumn = useMemo(() => ({ Filter: DefaultColumnFilter }), []);
-
-  const {
-    getTableProps, getTableBodyProps, headerGroups, page, prepareRow,
-    state: invState, setGlobalFilter: setInvGlobalFilter,
-    canPreviousPage, canNextPage, pageOptions, pageCount,
-    gotoPage, nextPage, previousPage, setPageSize: setInvPageSize,
-  } = useTable(
-    {
-      columns: invColumns, data: inventory, defaultColumn: invDefaultColumn,
-      filterTypes: invFilterTypes,
-      initialState: { pageSize: 10, pageIndex: 0, sortBy: [{ id: "materialName", desc: false }] },
-    },
-    useFilters, useGlobalFilter, useSortBy, usePagination,
-  );
-
-  const { globalFilter: invGlobalFilter, pageIndex: invPageIndex, pageSize: invPageSize } = invState;
-
   // ═════════════════════════════════════════════════════════════════
   // RENDER
   // ═════════════════════════════════════════════════════════════════
 
+  const totals = overview?.totals;
+  const activePreset = matchPreset(period.from, period.to);
+  const periodInvalid = period.from && period.to && period.from > period.to;
+  const leatherList = overviewRows;
+
+  const goKardex = (materialId) => {
+    setKardexMaterial(String(materialId));
+    setActiveTab("kardex");
+  };
+  const goMovements = (materialId) => {
+    setMovMaterial(String(materialId));
+    setActiveTab("movements");
+  };
+  const handlePrintMovement = async (m) => {
+    if (m.movementType === "ENTRADA") {
+      printReceptionReceipt(m);
+      return;
+    }
+    let order = null;
+    if (m.productionOrderId) {
+      try {
+        order = await getProductionOrderById(m.productionOrderId);
+      } catch {
+        order = { id: m.productionOrderId, code: m.productionOrderCode };
+      }
+    }
+    printDeliveryReceipt(m, order);
+  };
+  const handleEditMovement = (m) => {
+    ensureRefs();
+    openEditModal(m);
+  };
+
   return (
     <div className="content">
-      {error && <Alert color="danger">{error}</Alert>}
+      <div className="kfin lc">
+        <Card className="kfin-shell">
+          <CardBody>
+            <header className="kfin-header">
+              <div>
+                <h4 className="kfin-title">Control de Cuero</h4>
+                <p className="kfin-subtitle">
+                  Existencias por cuero en pie² y su valor, lo que se recibe y se entrega a producción, y el kardex de cada cuero.
+                </p>
+              </div>
+              <div className="lc-actions">
+                <button type="button" className="kfin-btn kfin-btn--lg lc-btn-good" onClick={() => openReceptionModal()}>
+                  <i className="nc-icon nc-simple-add" /> Recepción
+                </button>
+                <button type="button" className="kfin-btn kfin-btn--lg lc-btn-primary" onClick={() => openDeliveryModal()}>
+                  <i className="nc-icon nc-delivery-fast" /> Entrega a producción
+                </button>
+              </div>
+            </header>
 
-      <Row className="mb-3">
-        <Col>
-          <h4 style={{ fontWeight: 700 }}>
-            <i className="nc-icon nc-ruler-pencil" style={{ marginRight: 8 }} />
-            Control de Cuero
-          </h4>
-        </Col>
-        <Col className="text-right">
-          <Button color="success" size="sm" className="mr-2"
-            onClick={() => openReceptionModal()}>
-            <i className="nc-icon nc-simple-add" /> Recepción
-          </Button>
-          <Button color="info" size="sm"
-            onClick={() => {
-              setDeliveryMode("WITH_PO");
-              setDeliveryBatchMaterialSearch("");
-              setDeliveryRowMaterialSearch({});
-              setDeliveryRowProductSearch({});
-              setShowDeliveryModal(true);
-            }}>
-            <i className="nc-icon nc-delivery-fast" /> Entrega a Producción
-          </Button>
-        </Col>
-      </Row>
+            {cueroPorMateriales ? (
+              <div className="kfin-context">
+                El cuero de las tareas lo entrega Materiales por requisición (Entrega de Materiales → Cuero por entregar). Aquí se
+                registran recepciones, entregas de órdenes sin tareas y entregas sin orden.
+              </div>
+            ) : null}
 
-      {/* ─── Tabs ──────────────────────────────────────────────── */}
-      <Nav tabs style={{ marginBottom: 0 }}>
-        {[
-          { id: "inventory", label: "Inventario", icon: "nc-icon nc-box" },
-          { id: "movements", label: "Historial", icon: "nc-icon nc-bullet-list-67" },
-          { id: "kardex", label: "Kardex", icon: "nc-icon nc-chart-bar-32" },
-        ].map(t => (
-          <NavItem key={t.id}>
-            <NavLink
-              className={activeTab === t.id ? "active" : ""}
-              onClick={() => setActiveTab(t.id)}
-              style={{ cursor: "pointer", fontWeight: activeTab === t.id ? 700 : 400 }}
-            >
-              <i className={t.icon} style={{ marginRight: 4 }} /> {t.label}
-            </NavLink>
-          </NavItem>
-        ))}
-      </Nav>
+            {error ? <Alert color="danger" className="mt-3 mb-0">{error}</Alert> : null}
 
-      <TabContent activeTab={activeTab}>
+            <div className="lc-period">
+              <div className="lc-field">
+                <label htmlFor="lc-from">Desde</label>
+                <input
+                  id="lc-from"
+                  className="lc-input"
+                  type="date"
+                  value={period.from}
+                  max={period.to || undefined}
+                  onChange={(e) => e.target.value && setPeriod((p) => ({ ...p, from: e.target.value }))}
+                />
+              </div>
+              <div className="lc-field">
+                <label htmlFor="lc-to">Hasta</label>
+                <input
+                  id="lc-to"
+                  className="lc-input"
+                  type="date"
+                  value={period.to}
+                  min={period.from || undefined}
+                  onChange={(e) => e.target.value && setPeriod((p) => ({ ...p, to: e.target.value }))}
+                />
+              </div>
+              <div className="lc-presets" role="group" aria-label="Periodos rápidos">
+                {PERIOD_PRESETS.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    className={`lc-chip ${activePreset === p.key ? "is-active" : ""}`}
+                    onClick={() => setPeriod(presetRange(p.key))}
+                    aria-pressed={activePreset === p.key}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {periodInvalid ? <span className="kfin-hint kfin-hint--error">La fecha inicial es mayor que la final.</span> : null}
+              <span className="lc-spacer" style={{ flex: "1 1 auto" }} />
+              <button type="button" className="kfin-btn" onClick={refreshAll} disabled={loading}>
+                {loading ? <Spinner size="sm" /> : <i className="nc-icon nc-refresh-69" />} Actualizar
+              </button>
+            </div>
 
-        {/* ═══ TAB INVENTARIO ═══ */}
-        <TabPane tabId="inventory">
-          <Card className="mt-0" style={{ borderTopLeftRadius: 0 }}>
-            <CardHeader>
-              <Row className="align-items-center">
-                <Col>
-                  <CardTitle tag="h5" className="mb-0">Inventario Actual de Cuero (Pies²)</CardTitle>
-                </Col>
-                <Col className="text-right">
-                  <Button color="primary" size="sm" onClick={() => setShowInitModal(true)}
-                    disabled={initializing || loading}>
-                    {initializing ? (
-                      <><Spinner size="sm" className="mr-1" /> Actualizando...</>
-                    ) : (
-                      <><i className="nc-icon nc-refresh-69 mr-1" /> Actualizar Inventario</>
-                    )}
-                  </Button>
-                </Col>
-              </Row>
-            </CardHeader>
-            <CardBody>
-              <Alert color="info" className="py-2">
-                <strong>Cola de Cueros:</strong> se muestran para entrega solo órdenes con tareas en fase
-                {" "}<code>PENDING_LEATHER</code> para evitar sobrecarga de información.
-              </Alert>
-              <Card className="mb-3">
-                <CardBody className="py-2">
-                  <div className="d-flex justify-content-between align-items-center mb-2">
-                    <strong style={{ fontSize: 13 }}>Cueros principales (persistidos en sistema)</strong>
-                    <small className="text-muted">Top 5 por uso + selección manual</small>
-                  </div>
-                  {quickLeatherOptions.length === 0 ? (
-                    <small className="text-muted">Aún no hay cueros sugeridos.</small>
-                  ) : (
-                    <div>
-                      {quickLeatherOptions.map((m) => {
-                        const isPrimary = primaryLeatherIds.includes(Number(m.id));
-                        return (
-                          <Button
-                            key={m.id}
-                            size="sm"
-                            color={isPrimary ? "warning" : "light"}
-                            className="mr-1 mb-1"
-                            onClick={() => togglePrimaryLeather(m.id)}
-                            title={isPrimary ? "Quitar de principales" : "Marcar como principal"}
-                          >
-                            {isPrimary ? "★" : "☆"} {m.name}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
-              <Row className="mb-3">
-                <Col md="3">
-                  <Card className="mb-0">
-                    <CardBody className="py-2 text-center">
-                      <small className="text-muted d-block">Órdenes activas</small>
-                      <strong>{activeOrders.length}</strong>
-                    </CardBody>
-                  </Card>
-                </Col>
-                <Col md="3">
-                  <Card className="mb-0">
-                    <CardBody className="py-2 text-center">
-                      <small className="text-muted d-block">Pendientes cuero</small>
-                      <strong>{leatherQueueOrders.length}</strong>
-                    </CardBody>
-                  </Card>
-                </Col>
-              </Row>
-              {loading ? (
-                <div className="text-center p-4"><Spinner color="primary" /></div>
-              ) : inventory.length === 0 ? (
-                <Alert color="warning">
-                  No hay inventario de cuero registrado. Haz clic en "Actualizar Inventario" para crear registros
-                  para todos los materiales tipo cuero, o registre una recepción para comenzar.
-                </Alert>
-              ) : (
-                <>
-                  {/* Summary cards */}
-                  <Row className="mb-4">
-                    <Col md="4">
-                      <Card className="card-stats" style={{ background: "linear-gradient(135deg,#43a047,#66bb6a)", color: "#fff" }}>
-                        <CardBody className="text-center">
-                          <p style={{ fontSize: 13, margin: 0 }}>Total Disponible</p>
-                          <h3 style={{ margin: "4px 0", fontWeight: 800 }}>
-                            {formatNum(inventory.reduce((s, i) => s + Number(i.quantityAvailable || 0), 0))} ft²
-                          </h3>
-                        </CardBody>
-                      </Card>
-                    </Col>
-                    <Col md="4">
-                      <Card className="card-stats" style={{ background: "linear-gradient(135deg,#1e88e5,#42a5f5)", color: "#fff" }}>
-                        <CardBody className="text-center">
-                          <p style={{ fontSize: 13, margin: 0 }}>Total Recibido</p>
-                          <h3 style={{ margin: "4px 0", fontWeight: 800 }}>
-                            {formatNum(inventory.reduce((s, i) => s + Number(i.totalReceived || 0), 0))} ft²
-                          </h3>
-                        </CardBody>
-                      </Card>
-                    </Col>
-                    <Col md="4">
-                      <Card className="card-stats" style={{ background: "linear-gradient(135deg,#e53935,#ef5350)", color: "#fff" }}>
-                        <CardBody className="text-center">
-                          <p style={{ fontSize: 13, margin: 0 }}>Total Entregado</p>
-                          <h3 style={{ margin: "4px 0", fontWeight: 800 }}>
-                            {formatNum(inventory.reduce((s, i) => s + Number(i.totalDelivered || 0), 0))} ft²
-                          </h3>
-                        </CardBody>
-                      </Card>
-                    </Col>
-                  </Row>
+            {!overview && loading ? (
+              <div className="kfin-kpis">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="kfin-skel kfin-skel--block" style={{ height: 96 }} />
+                ))}
+              </div>
+            ) : null}
 
-                  {/* Búsqueda global */}
-                  <Row className="mb-3">
-                    <Col md="4">
-                      <FormGroup className="mb-0">
-                        <Label className="small">Buscar en todos los campos:</Label>
-                        <Input type="text" bsSize="sm" value={invGlobalFilter || ""}
-                          onChange={e => setInvGlobalFilter(e.target.value || undefined)}
-                          placeholder="Buscar por nombre, SKU..." />
-                      </FormGroup>
-                    </Col>
-                    <Col md="4" className="d-flex align-items-end">
-                      <small className="text-muted">
-                        Mostrando {page.length} de {inventory.length} cueros
-                      </small>
-                    </Col>
-                  </Row>
-
-                  {/* Tabla con react-table */}
-                  <div className="table-responsive">
-                    <table {...getTableProps()} className="table table-hover table-striped">
-                      <thead className="text-primary">
-                        {headerGroups.map(hg => (
-                          <tr {...hg.getHeaderGroupProps()}>
-                            {hg.headers.map(col => (
-                              <th {...col.getHeaderProps(col.getSortByToggleProps())}
-                                className={col.isSorted ? (col.isSortedDesc ? "sort-desc" : "sort-asc") : col.canSort ? "sortable" : ""}>
-                                {col.render("Header")}
-                                <span>{col.isSorted ? (col.isSortedDesc ? " ▼" : " ▲") : col.canSort ? " ⇅" : ""}</span>
-                                <div>{col.canFilter ? col.render("Filter") : null}</div>
-                              </th>
-                            ))}
-                          </tr>
-                        ))}
-                      </thead>
-                      <tbody {...getTableBodyProps()}>
-                        {page.map(row => {
-                          prepareRow(row);
-                          return (
-                            <tr {...row.getRowProps()}>
-                              {row.cells.map(cell => (
-                                <td {...cell.getCellProps()}>{cell.render("Cell")}</td>
-                              ))}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Paginación */}
-                  <Row className="mt-3">
-                    <Col md="6">
-                      <div className="d-flex align-items-center">
-                        <span className="mr-2">Mostrar:</span>
-                        <Input type="select" value={invPageSize}
-                          onChange={e => setInvPageSize(Number(e.target.value))} style={{ width: "auto" }}>
-                          {[5, 10, 20, 50, 100].map(s => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </Input>
-                        <span className="ml-2">registros por página</span>
-                      </div>
-                    </Col>
-                    <Col md="6" className="text-right">
-                      <div className="d-flex align-items-center justify-content-end">
-                        <span className="mr-3">
-                          Página <strong>{invPageIndex + 1} de {pageOptions.length}</strong>
-                        </span>
-                        <Button color="primary" size="sm" onClick={() => gotoPage(0)} disabled={!canPreviousPage} className="mr-1">{"<<"}</Button>
-                        <Button color="primary" size="sm" onClick={() => previousPage()} disabled={!canPreviousPage} className="mr-1">{"<"}</Button>
-                        <Button color="primary" size="sm" onClick={() => nextPage()} disabled={!canNextPage} className="mr-1">{">"}</Button>
-                        <Button color="primary" size="sm" onClick={() => gotoPage(pageCount - 1)} disabled={!canNextPage}>{">>"}</Button>
-                      </div>
-                    </Col>
-                  </Row>
-                </>
-              )}
-            </CardBody>
-          </Card>
-        </TabPane>
-
-        {/* ═══ TAB HISTORIAL DE MOVIMIENTOS ═══ */}
-        <TabPane tabId="movements">
-          <Card className="mt-0" style={{ borderTopLeftRadius: 0 }}>
-            <CardHeader>
-              <CardTitle tag="h5">Historial de Movimientos de Cuero</CardTitle>
-            </CardHeader>
-            <CardBody>
-              {/* Filtros */}
-              <Row className="mb-3">
-                <Col md="3">
-                  <Label className="small">Tipo de Cuero</Label>
-                  <Input type="select" bsSize="sm" value={filterMaterial}
-                    onChange={e => setFilterMaterial(e.target.value)}>
-                    <option value="">Todos</option>
-                    {materialOptions.map(m => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </Input>
-                </Col>
-                <Col md="2">
-                  <Label className="small">Tipo</Label>
-                  <Input type="select" bsSize="sm" value={filterType}
-                    onChange={e => setFilterType(e.target.value)}>
-                    <option value="">Todos</option>
-                    <option value="ENTRADA">Entradas</option>
-                    <option value="SALIDA">Salidas</option>
-                    <option value="ANULADO">Anulados</option>
-                  </Input>
-                </Col>
-                <Col md="2">
-                  <Label className="small">Desde</Label>
-                  <Input type="date" bsSize="sm" value={filterFrom}
-                    onChange={e => setFilterFrom(e.target.value)} />
-                </Col>
-                <Col md="2">
-                  <Label className="small">Hasta</Label>
-                  <Input type="date" bsSize="sm" value={filterTo}
-                    onChange={e => setFilterTo(e.target.value)} />
-                </Col>
-                <Col md="3" className="d-flex align-items-end">
-                  <Button color="secondary" size="sm" className="mr-2"
-                    onClick={() => { setFilterMaterial(""); setFilterType(""); setFilterFrom(""); setFilterTo(""); }}>
-                    Limpiar
-                  </Button>
-                </Col>
-              </Row>
-
-              {loading ? (
-                <div className="text-center p-4"><Spinner color="primary" /></div>
-              ) : filteredMovements.length === 0 ? (
-                <Alert color="info">No hay movimientos registrados.</Alert>
-              ) : (
-                <Table responsive hover size="sm">
-                  <thead className="text-primary">
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Tipo</th>
-                      <th>Cuero</th>
-                      <th className="text-right">Cantidad (ft²)</th>
-                      <th className="text-right">Costo</th>
-                      <th>Referencia</th>
-                      <th>Entregó</th>
-                      <th>Recibió</th>
-                      <th className="text-right">Saldo</th>
-                      <th>Notas</th>
-                      <th className="text-center">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMovements.map(m => {
-                      const isAnulado = m.movementType === "ANULADO";
-                      const badgeColor = m.movementType === "ENTRADA" ? "success"
-                        : m.movementType === "SALIDA" ? "danger" : "secondary";
-                      const badgeLabel = m.movementType === "ENTRADA" ? "↓ Entrada"
-                        : m.movementType === "SALIDA" ? "↑ Salida" : "✕ Anulado";
-                      return (
-                        <tr key={m.id} style={isAnulado ? { opacity: 0.55, textDecoration: "line-through" } : {}}>
-                          <td style={{ whiteSpace: "nowrap" }}>{m.movementDate}</td>
-                          <td>
-                            <Badge color={badgeColor}>{badgeLabel}</Badge>
-                          </td>
-                          <td style={{ fontWeight: 600 }}>{m.materialName}</td>
-                          <td className="text-right" style={{ fontWeight: 700 }}>
-                            {formatNum(m.quantity)}
-                          </td>
-                          <td className="text-right">
-                            {m.movementType === "ENTRADA" && m.unitCost ? (
-                              <span>{formatQ(m.unitCost)}/ft² <br />
-                                <small className="text-muted">Total: {formatQ(m.totalCost)}</small>
-                              </span>
-                            ) : "—"}
-                          </td>
-                          <td>
-                            {m.movementType === "ENTRADA" ? (
-                              <span>
-                                {m.supplierName && <><i className="nc-icon nc-shop" /> {m.supplierName}<br /></>}
-                                {m.purchaseDocument && <small className="text-muted">Doc: {m.purchaseDocument}</small>}
-                              </span>
-                            ) : m.movementType === "SALIDA" ? (
-                              <span>
-                                {m.productionOrderCode && <><i className="nc-icon nc-settings-gear-65" /> OP: {m.productionOrderCode}</>}
-                              </span>
-                            ) : (
-                              <small className="text-muted">Reversa</small>
-                            )}
-                          </td>
-                          <td>{m.deliveredBy || "—"}</td>
-                          <td>{m.receivedBy || "—"}</td>
-                          <td className="text-right" style={{ fontWeight: 600 }}>
-                            {formatNum(m.balanceAfter)}
-                          </td>
-                          <td><small>{m.observations || ""}</small></td>
-                          <td className="text-center" style={{ whiteSpace: "nowrap" }}>
-                            {(m.movementType === "SALIDA" || m.movementType === "ENTRADA") && !isAnulado && (
-                              <Button color="default" size="sm" className="btn-icon btn-round mr-1"
-                                title="Imprimir comprobante" onClick={() => {
-                                  if (m.movementType === "SALIDA") {
-                                    const order = productionOrders.find(o => o.id === m.productionOrderId);
-                                    printDeliveryReceipt(m, order);
-                                  } else {
-                                    printReceptionReceipt(m);
-                                  }
-                                }}
-                                style={{ padding: "4px 8px" }}>
-                                <i className="nc-icon nc-paper" />
-                              </Button>
-                            )}
-                            {!isAnulado && (
-                              <>
-                                <Button color="warning" size="sm" className="btn-icon btn-round mr-1"
-                                  title="Editar" onClick={() => openEditModal(m)}
-                                  style={{ padding: "4px 8px" }}>
-                                  <i className="nc-icon nc-ruler-pencil" />
-                                </Button>
-                                <Button color="danger" size="sm" className="btn-icon btn-round"
-                                  title="Anular" onClick={() => openCancelModal(m)}
-                                  style={{ padding: "4px 8px" }}>
-                                  <i className="nc-icon nc-simple-remove" />
-                                </Button>
-                              </>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
-              )}
-            </CardBody>
-          </Card>
-        </TabPane>
-
-        {/* ═══ TAB KARDEX ═══ */}
-        <TabPane tabId="kardex">
-          <Card className="mt-0" style={{ borderTopLeftRadius: 0 }}>
-            <CardHeader>
-              <CardTitle tag="h5">Kardex de Cuero</CardTitle>
-            </CardHeader>
-            <CardBody>
-              <Row className="mb-3">
-                <Col md="4">
-                  <Label className="small">Tipo de Cuero *</Label>
-                  <Input type="text" bsSize="sm" list="kardex-material-list"
-                    placeholder="Escriba para buscar cuero..."
-                    value={kardexSearch}
-                    onChange={e => {
-                      const val = e.target.value;
-                      setKardexSearch(val);
-                      const match = materialOptions.find(m =>
-                        `${m.name} (${m.sku})` === val
-                      );
-                      setKardexMaterial(match ? String(match.id) : "");
-                    }}
+            {totals ? (
+              <>
+                <div className={`kfin-kpis ${loading ? "kfin-refetching" : ""}`}>
+                  <Kpi
+                    label="En existencia"
+                    value={`${fmtNumber(totals.stockFt2)} pie²`}
+                    money={fmtMoney(totals.stockValue)}
+                    note={`${totals.withStock} de ${totals.leathers} cueros con existencia`}
                   />
-                  <datalist id="kardex-material-list">
-                    {materialOptions
-                      .filter(m => {
-                        if (!kardexSearch) return true;
-                        const s = kardexSearch.toLowerCase();
-                        return (m.name || "").toLowerCase().includes(s)
-                          || (m.sku || "").toLowerCase().includes(s);
-                      })
-                      .map(m => (
-                        <option key={m.id} value={`${m.name} (${m.sku})`} />
-                      ))}
-                  </datalist>
-                  {kardexSearch && !kardexMaterial && (
-                    <small className="text-warning">Seleccione un cuero de la lista</small>
-                  )}
-                </Col>
-                <Col md="3">
-                  <Label className="small">Desde</Label>
-                  <Input type="date" bsSize="sm" value={kardexFrom}
-                    onChange={e => setKardexFrom(e.target.value)} />
-                </Col>
-                <Col md="3">
-                  <Label className="small">Hasta</Label>
-                  <Input type="date" bsSize="sm" value={kardexTo}
-                    onChange={e => setKardexTo(e.target.value)} />
-                </Col>
-                <Col md="2" className="d-flex align-items-end">
-                  <Button color="primary" size="sm" onClick={loadKardex} disabled={kardexLoading}>
-                    {kardexLoading ? <Spinner size="sm" /> : "Consultar"}
-                  </Button>
-                </Col>
-              </Row>
+                  <Kpi
+                    label="Entregado en el periodo"
+                    value={`${fmtNumber(totals.deliveredFt2)} pie²`}
+                    money={fmtMoney(totals.deliveredValue)}
+                    note={`${totals.deliveries} entregas a producción`}
+                    onClick={() => setActiveTab("movements")}
+                  />
+                  <Kpi
+                    label="Recibido en el periodo"
+                    value={`${fmtNumber(totals.receivedFt2)} pie²`}
+                    money={fmtMoney(totals.receivedValue)}
+                    note={`${totals.receptions} recepciones${Number(totals.receivedPurchaseCost) > 0 ? ` · compra ${fmtMoney(totals.receivedPurchaseCost)}` : ""}`}
+                  />
+                  <Kpi
+                    label="Por entregar a producción"
+                    value={`${fmtNumber(totals.pendingFt2)} pie²`}
+                    money={fmtMoney(totals.pendingValue)}
+                    note={
+                      totals.shortages > 0
+                        ? `${totals.pendingTasks} tareas · en ${totals.shortages} cueros no alcanza la existencia`
+                        : `${totals.pendingTasks} tareas esperan cuero${totals.pendingNoRecipe ? ` · ${totals.pendingNoRecipe} productos sin receta` : ""}`
+                    }
+                    warn={totals.shortages > 0}
+                  />
+                </div>
+                <div className={`lc-price ${price?.isDefault ? "lc-price--default" : ""}`} role="note">
+                  <span>
+                    Valores a <b>{fmtMoney(price?.pricePerSqft)}/pie²</b>
+                    {price?.isDefault
+                      ? " — precio por defecto: captura los precios de tus proveedores en Costeo de productos."
+                      : ` — promedio de ${price?.suppliers} proveedor${price?.suppliers === 1 ? "" : "es"} (Costeo de productos).`}
+                  </span>
+                  <span className="kfin-muted">
+                    Periodo: {fmtDateEs(overview.from)} – {fmtDateEs(overview.to)}
+                  </span>
+                </div>
+              </>
+            ) : null}
 
-              {kardexData.length > 0 && (
-                <Table responsive hover size="sm" className="mt-3">
-                  <thead className="text-primary">
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Tipo</th>
-                      <th>Referencia</th>
-                      <th className="text-right">Entrada (ft²)</th>
-                      <th className="text-right">Salida (ft²)</th>
-                      <th className="text-right">Saldo (ft²)</th>
-                      <th>Responsable</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {kardexData.map(m => {
-                      const isAnulado = m.movementType === "ANULADO";
-                      const badgeColor = m.movementType === "ENTRADA" ? "success"
-                        : m.movementType === "SALIDA" ? "danger" : "secondary";
-                      return (
-                        <tr key={m.id} style={isAnulado ? { opacity: 0.55, textDecoration: "line-through" } : {}}>
-                          <td style={{ whiteSpace: "nowrap" }}>{m.movementDate}</td>
-                          <td>
-                            <Badge color={badgeColor} style={{ fontSize: 11 }}>
-                              {m.movementType}
-                            </Badge>
-                          </td>
-                          <td>
-                            {m.movementType === "ENTRADA"
-                              ? (m.supplierName || m.purchaseDocument || "Compra")
-                              : m.movementType === "SALIDA"
-                                ? (m.productionOrderCode ? `OP: ${m.productionOrderCode}` : "Producción")
-                                : "Anulación"}
-                          </td>
-                          <td className="text-right" style={{ color: "#43a047", fontWeight: 600 }}>
-                            {m.movementType === "ENTRADA" ? formatNum(m.quantity) : ""}
-                          </td>
-                          <td className="text-right" style={{ color: "#e53935", fontWeight: 600 }}>
-                            {m.movementType === "SALIDA" ? formatNum(m.quantity) : ""}
-                          </td>
-                          <td className="text-right" style={{ fontWeight: 700, fontSize: 14 }}>
-                            {formatNum(m.balanceAfter)}
-                          </td>
-                          <td>
-                            <small>
-                              {m.deliveredBy && <span>Entregó: {m.deliveredBy}</span>}
-                              {m.deliveredBy && m.receivedBy && " · "}
-                              {m.receivedBy && <span>Recibió: {m.receivedBy}</span>}
-                            </small>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
-              )}
+            <Nav tabs className="kfin-tabs" role="tablist">
+              {TABS.map((t) => (
+                <NavItem key={t.key}>
+                  <NavLink
+                    className={activeTab === t.key ? "active" : ""}
+                    onClick={() => setActiveTab(t.key)}
+                    role="tab"
+                    aria-selected={activeTab === t.key}
+                    style={{ cursor: "pointer" }}
+                  >
+                    {t.label}
+                  </NavLink>
+                </NavItem>
+              ))}
+            </Nav>
 
-              {kardexData.length === 0 && !kardexLoading && kardexMaterial && (
-                <Alert color="info" className="mt-3">No hay movimientos en el rango seleccionado.</Alert>
-              )}
-            </CardBody>
-          </Card>
-        </TabPane>
-
-      </TabContent>
+            <div className="pt-3">
+              {activeTab === "stock" ? (
+                <>
+                  <div className="lc-toolbar" style={{ justifyContent: "flex-end" }}>
+                    <button type="button" className="kfin-btn" onClick={() => setShowInitModal(true)} disabled={initializing || loading}>
+                      {initializing ? <Spinner size="sm" /> : <i className="nc-icon nc-simple-add" />} Agregar cueros faltantes
+                    </button>
+                    <button
+                      type="button"
+                      className="kfin-btn"
+                      disabled={!overviewRows.length}
+                      onClick={() => exportStockExcel({ rows: overviewRows, from: overview?.from, to: overview?.to, price })}
+                    >
+                      <i className="nc-icon nc-cloud-download-93" /> Excel
+                    </button>
+                  </div>
+                  <LeatherStockPanel
+                    rows={overviewRows}
+                    loading={loading}
+                    onReceive={(id) => openReceptionModal(id)}
+                    onKardex={goKardex}
+                    onMovements={goMovements}
+                    onTogglePrimary={togglePrimaryLeather}
+                  />
+                </>
+              ) : null}
+              {activeTab === "movements" && !periodInvalid ? (
+                <LeatherMovementsPanel
+                  from={period.from}
+                  to={period.to}
+                  leathers={leatherList}
+                  materialId={movMaterial}
+                  onMaterialChange={setMovMaterial}
+                  reloadKey={reloadKey}
+                  onPrint={handlePrintMovement}
+                  onEdit={handleEditMovement}
+                  onCancel={openCancelModal}
+                />
+              ) : null}
+              {activeTab === "kardex" && !periodInvalid ? (
+                <LeatherKardexPanel
+                  from={period.from}
+                  to={period.to}
+                  leathers={leatherList}
+                  materialId={kardexMaterial}
+                  onMaterialChange={setKardexMaterial}
+                  reloadKey={reloadKey}
+                />
+              ) : null}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
 
       {/* ═══ MODAL CONFIRMAR ACTUALIZACIÓN DE INVENTARIO ═══ */}
       <Modal isOpen={showInitModal} toggle={() => setShowInitModal(false)}>
@@ -1959,6 +1567,9 @@ function LeatherInventory() {
           Recepción de Cuero
         </ModalHeader>
         <ModalBody>
+          {refsLoading && materials.length === 0 ? (
+            <Alert color="light" className="py-2"><Spinner size="sm" /> Cargando cueros y proveedores…</Alert>
+          ) : null}
           <div className="rounded border p-3 mb-3" style={{ background: "#f8f9fb" }}>
             <Row>
               <Col md="3">
@@ -2319,6 +1930,7 @@ function LeatherInventory() {
                   onChange={e => {
                     const nextMode = e.target.value;
                     setDeliveryMode(nextMode);
+                    if (nextMode === "WITHOUT_PO") ensureProducts();
                     setDeliveryItems([]);
                     setDeliveryBatchMaterialId("");
                     setDeliveryBatchMaterialSearch("");
@@ -2395,7 +2007,9 @@ function LeatherInventory() {
                   emptyLabel="Seleccione..."
                   maxVisibleOptions={200}
                 />
-                {filteredDeliveryOrders.length === 0 && (
+                {ordersLoading ? (
+                  <small className="text-muted d-block mt-1"><Spinner size="sm" /> Buscando órdenes que esperan cuero…</small>
+                ) : filteredDeliveryOrders.length === 0 && (
                   <small className="text-muted">
                     {leatherQueueOrders.length === 0
                       ? "No hay órdenes pendientes de cuero en este momento."
@@ -2614,7 +2228,12 @@ function LeatherInventory() {
                         Total cuero a entregar:
                       </td>
                       <td className="text-right" style={{ fontWeight: 800, fontSize: 14 }}>
-                        {formatNum(deliveryItems.reduce((s, it) => s + ((it.enabled === false) ? 0 : (Number(it.adjustedQty) || 0)), 0))} ft²
+                        {formatNum(deliveryTotalFt2)} ft²
+                        {Number(price?.pricePerSqft) > 0 ? (
+                          <div style={{ fontWeight: 600, fontSize: 12, color: "#2c9fa2" }}>
+                            ≈ {fmtMoney(deliveryTotalFt2 * Number(price.pricePerSqft))}
+                          </div>
+                        ) : null}
                       </td>
                     </tr>
                   </tfoot>
@@ -2655,6 +2274,25 @@ function LeatherInventory() {
           </Button>
         </ModalFooter>
       </Modal>
+    </div>
+  );
+}
+
+function Kpi({ label, value, money, note, onClick, warn }) {
+  return (
+    <div
+      className={`kfin-kpi ${warn ? "lc-kpi--warn" : ""}`}
+      role={onClick ? "button" : "group"}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => (e.key === "Enter" ? onClick() : null) : undefined}
+      aria-label={`${label}: ${value}, ${money}`}
+      style={onClick ? { cursor: "pointer" } : undefined}
+    >
+      <div className="kfin-kpi-label">{label}</div>
+      <div className="kfin-kpi-value lc-kpi-value">{value}</div>
+      <div className="lc-kpi-money">{money}</div>
+      {note ? <div className="lc-kpi-note">{note}</div> : null}
     </div>
   );
 }
