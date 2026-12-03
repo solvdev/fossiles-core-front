@@ -5,32 +5,34 @@ import { exportKardexExcel } from "utils/kardexExport";
 import {
   DIRECTIONS,
   DIRECTION_ORDER,
-  countByDirection,
-  filterKardexRows,
   fmtDay,
   fmtMoney,
   fmtNum,
-  sortKardexRows,
-  summarizeKardex,
-  typesPresent,
+  movementLabel,
+  normalizeKardexRows,
+  summaryFromServer,
 } from "utils/kardexModel";
 import { showError } from "utils/notificationHelper";
 import "views/reports/reportsDesign.css";
 import "./kardexDesign.css";
 
 const PAGE_SIZE = 100;
+/** Lo más que pide el Excel de una vez (lo mismo que acepta el servidor). */
+const EXPORT_MAX = 50000;
+
+const EMPTY_FILTERS = { direction: "ALL", type: "ALL", from: "", to: "", search: "", sortDir: "desc", page: 0, breaksOnly: false };
 
 /**
- * Cuerpo común del kardex de materiales y de producto: totales, filtros, tabla y Excel.
- * `rows === null` significa «todavía no se pidió nada» y muestra `start`.
+ * Cuerpo común del kardex de materiales y de producto: totales valorizados, filtros, tabla y Excel.
+ * Todo se pide al servidor ya filtrado, paginado y con su costo: `fetchPage(params, signal)` devuelve la página
+ * del kardex valorizado. `queryKey` identifica la consulta (ítem, ubicación…): al cambiar, los filtros vuelven a
+ * cero; vacío significa «todavía no se pidió nada» y muestra `start`.
  */
 function KardexPanel({
   title,
   subtitle,
-  rows,
-  loading = false,
-  error = "",
-  onRetry,
+  fetchPage,
+  queryKey = "",
   start = null,
   toolbar = null,
   banner = null,
@@ -45,77 +47,136 @@ function KardexPanel({
   compact = false,
   fileName = "kardex",
 }) {
-  const [direction, setDirection] = useState("ALL");
-  const [type, setType] = useState("ALL");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [search, setSearch] = useState("");
-  const [sortDir, setSortDir] = useState("desc");
-  const [visible, setVisible] = useState(PAGE_SIZE);
+  // Los filtros van atados a la consulta: si cambia el ítem, se usan los de cero sin pedir dos veces.
+  const [state, setState] = useState({ key: queryKey, ...EMPTY_FILTERS });
+  const filters = state.key === queryKey ? state : { key: queryKey, ...EMPTY_FILTERS };
+  const [searchDraft, setSearchDraft] = useState({ key: queryKey, text: "" });
+  const draft = searchDraft.key === queryKey ? searchDraft.text : "";
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
-  const all = useMemo(() => rows || [], [rows]);
+  const update = (patch) => setState({ ...filters, page: 0, ...patch });
 
-  // Al cambiar de ítem o de consulta se parte de cero: un filtro viejo no debe esconder los datos nuevos.
+  // La búsqueda espera a que se deje de escribir.
   useEffect(() => {
-    setDirection("ALL");
-    setType("ALL");
-    setFrom("");
-    setTo("");
-    setSearch("");
-  }, [rows]);
+    const text = draft.trim();
+    if (text === filters.search) return undefined;
+    const t = setTimeout(() => setState((prev) => ({ ...(prev.key === queryKey ? prev : { key: queryKey, ...EMPTY_FILTERS }), search: text, page: 0 })), 350);
+    return () => clearTimeout(t);
+  }, [draft, filters.search, queryKey]);
+
+  const { direction, type, from, to, search, sortDir, page, breaksOnly } = filters;
 
   useEffect(() => {
-    setVisible(PAGE_SIZE);
-  }, [direction, type, from, to, search, sortDir, rows]);
+    if (!queryKey || !fetchPage) {
+      setResult(null);
+      setError("");
+      return undefined;
+    }
+    const ctrl = new AbortController();
+    setLoading(true);
+    setError("");
+    fetchPage(
+      {
+        direction: direction === "ALL" ? "" : direction,
+        movementType: type === "ALL" ? "" : type,
+        from,
+        to,
+        q: search,
+        sort: sortDir,
+        page,
+        size: PAGE_SIZE,
+        breaksOnly,
+      },
+      ctrl.signal
+    )
+      .then((data) => {
+        if (!ctrl.signal.aborted) setResult({ key: queryKey, data });
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted || err?.name === "AbortError") return;
+        setError(err?.message || "No se pudo cargar el kardex.");
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [queryKey, fetchPage, direction, type, from, to, search, sortDir, page, breaksOnly, reload]);
 
-  const filtered = useMemo(
-    () => sortKardexRows(filterKardexRows(all, { direction, type, from, to, search }), sortDir),
-    [all, direction, type, from, to, search, sortDir]
-  );
-  const summary = useMemo(() => summarizeKardex(filtered), [filtered]);
-  const counts = useMemo(() => countByDirection(all), [all]);
+  const data = result && result.key === queryKey ? result.data : null;
+  const rows = useMemo(() => normalizeKardexRows(data?.content || []), [data]);
+  const summary = useMemo(() => summaryFromServer(data, itemKind), [data, itemKind]);
+  const counts = data?.directionCounts || { IN: 0, OUT: 0, ADJUST: 0 };
+  const baseTotal = (counts.IN || 0) + (counts.OUT || 0) + (counts.ADJUST || 0);
   const types = useMemo(
-    () => typesPresent(direction === "ALL" ? all : all.filter((r) => r.direction === direction)),
-    [all, direction]
+    () =>
+      (data?.types || [])
+        .filter((t) => direction === "ALL" || t.direction === direction)
+        .map((t) => ({ key: t.type, label: movementLabel(t.type), direction: t.direction, count: t.count }))
+        .sort((a, b) => a.label.localeCompare(b.label, "es")),
+    [data, direction]
   );
-  const hasFilters = direction !== "ALL" || type !== "ALL" || from || to || search.trim();
+  const costsVisible = showValue && summary.costsVisible;
+  const hasFilters = direction !== "ALL" || type !== "ALL" || from || to || search || breaksOnly;
+  const totalPages = data?.totalPages || 0;
 
   const clearFilters = () => {
-    setDirection("ALL");
-    setType("ALL");
-    setFrom("");
-    setTo("");
-    setSearch("");
+    setState({ key: queryKey, ...EMPTY_FILTERS, sortDir });
+    setSearchDraft({ key: queryKey, text: "" });
   };
 
   const filtersLabel = () => {
     const parts = [title];
     if (direction !== "ALL") parts.push(`Solo ${DIRECTIONS[direction].plural.toLowerCase()}`);
-    if (type !== "ALL") parts.push(`Tipo: ${types.find((t) => t.key === type)?.label || type}`);
+    if (type !== "ALL") parts.push(`Tipo: ${movementLabel(type)}`);
     if (from || to) parts.push(`Fechas: ${from ? fmtDay(from) : "…"} a ${to ? fmtDay(to) : "…"}`);
-    if (search.trim()) parts.push(`Búsqueda: «${search.trim()}»`);
+    if (search) parts.push(`Búsqueda: «${search}»`);
+    if (breaksOnly) parts.push("Solo los que no cuadran");
     return parts.join("  ·  ");
   };
 
-  const exportExcel = () => {
-    if (!filtered.length) {
+  const exportExcel = async () => {
+    if (!summary.count) {
       showError("No hay movimientos para exportar.");
       return;
     }
+    if (summary.count > EXPORT_MAX) {
+      showError(`Son ${fmtNum(summary.count)} movimientos; filtra por fechas para exportar hasta ${fmtNum(EXPORT_MAX)}.`);
+      return;
+    }
+    setExporting(true);
     try {
+      const all = await fetchPage({
+        direction: direction === "ALL" ? "" : direction,
+        movementType: type === "ALL" ? "" : type,
+        from,
+        to,
+        q: search,
+        sort: "asc",
+        page: 0,
+        size: EXPORT_MAX,
+        breaksOnly,
+      });
       exportKardexExcel({
         fileName,
         title,
-        rows: sortKardexRows(filtered, "asc"),
+        rows: normalizeKardexRows(all?.content || []),
+        summary: summaryFromServer(all, itemKind),
+        costNote: all?.costNote || "",
         filtersLabel: filtersLabel(),
         showItem,
         itemLabel,
         showColor: itemKind === "product",
         showLocation,
-        showValue,
+        showValue: costsVisible,
       });
     } catch (err) {
       showError(err.message || "No se pudo generar el Excel.");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -124,24 +185,59 @@ function KardexPanel({
     const qty = key === "IN" ? summary.totalIn : summary.totalOut;
     const value = key === "IN" ? summary.valueIn : summary.valueOut;
     const active = direction === key;
+    const n = counts[key] || 0;
     return (
       <button
         key={key}
         type="button"
-        className={`rpt-tile${active ? " is-active" : ""}${counts[key] ? "" : " is-empty"}`}
+        className={`rpt-tile${active ? " is-active" : ""}${n ? "" : " is-empty"}`}
         style={{ borderLeftColor: dir.color }}
         aria-pressed={active}
-        onClick={() => setDirection(active ? "ALL" : key)}
+        onClick={() => update({ direction: active ? "ALL" : key, type: "ALL" })}
       >
         <span className="rpt-tile-label" style={{ color: dir.color }}>
           {dir.plural}
         </span>
-        <span className="rpt-tile-value">{key === "IN" ? "+" : "−"}{fmtNum(qty)}</span>
+        <span className="rpt-tile-value">
+          {summary.qtyMeaningful ? `${key === "IN" ? "+" : "−"}${fmtNum(qty)}` : fmtNum(n)}
+        </span>
+        {costsVisible && <span className="kdx-tile-money">{fmtMoney(value)}</span>}
         <span className="rpt-tile-hint">
-          {fmtNum(counts[key])} {counts[key] === 1 ? "movimiento" : "movimientos"}
-          {showValue && value ? ` · ${fmtMoney(value)}` : ""}
+          {fmtNum(n)} {n === 1 ? "movimiento" : "movimientos"}
+          {summary.qtyMeaningful ? "" : " (unidades distintas)"}
         </span>
       </button>
+    );
+  };
+
+  const saldoTile = () => {
+    const several = summary.series > 1;
+    const label = costsVisible ? "Saldo valorizado" : "Saldo final";
+    let main;
+    let money = null;
+    if (summary.qtyMeaningful) {
+      main = summary.closing === null ? "—" : fmtNum(summary.closing);
+      if (costsVisible) money = summary.closingValue === null ? "—" : fmtMoney(summary.closingValue);
+    } else {
+      main = costsVisible && summary.closingValue !== null ? fmtMoney(summary.closingValue) : "—";
+    }
+    const hints = [];
+    if (summary.qtyMeaningful && summary.opening !== null) {
+      hints.push(
+        `Inicial ${fmtNum(summary.opening)}${costsVisible && summary.openingValue !== null ? ` · ${fmtMoney(summary.openingValue)}` : ""}`
+      );
+    }
+    if (several) hints.push(`${fmtNum(summary.series)} ${itemKind === "material" ? "materiales" : "combinaciones"}`);
+    if (costsVisible && summary.closingWithoutCost) hints.push(`${fmtNum(summary.closingWithoutCost)} sin costo`);
+    return (
+      <div className="rpt-tile is-static" style={{ borderLeftColor: "#1f2937" }}>
+        <span className="rpt-tile-label" style={{ color: "#1f2937" }}>
+          {label}
+        </span>
+        <span className="rpt-tile-value">{main}</span>
+        {money && <span className="kdx-tile-money">{money}</span>}
+        <span className="rpt-tile-hint">{hints.join(" · ") || "Lo que quedó al final"}</span>
+      </div>
     );
   };
 
@@ -153,62 +249,75 @@ function KardexPanel({
       {error && (
         <Alert color="danger" className="d-flex justify-content-between align-items-center">
           <span>{error}</span>
-          {onRetry && (
-            <Button size="sm" color="danger" outline onClick={onRetry}>
-              Reintentar
-            </Button>
-          )}
+          <Button size="sm" color="danger" outline onClick={() => setReload((n) => n + 1)}>
+            Reintentar
+          </Button>
         </Alert>
       )}
 
-      {!error && rows === null && start}
+      {!error && !queryKey && start}
 
-      {!error && rows !== null && (
+      {!error && queryKey && (
         <>
-          {loading && !all.length ? (
+          {!data ? (
             <div className="rpt-empty">
               <Spinner /> <div className="mt-2">Cargando movimientos…</div>
             </div>
-          ) : !all.length ? (
+          ) : !baseTotal ? (
             <div className="rpt-empty">No hay movimientos registrados para esta consulta.</div>
           ) : (
             <>
               <div className="rpt-tiles rpt-tiles--4">
                 {dirTile("IN")}
                 {dirTile("OUT")}
-                <div className="rpt-tile is-static" style={{ borderLeftColor: "#1f2937" }}>
-                  <span className="rpt-tile-label" style={{ color: "#1f2937" }}>
-                    {summary.single ? "Saldo final" : "Neto del período"}
-                  </span>
-                  <span className="rpt-tile-value">
-                    {summary.single
-                      ? summary.closing === null
-                        ? "—"
-                        : fmtNum(summary.closing)
-                      : `${summary.net > 0 ? "+" : summary.net < 0 ? "−" : ""}${fmtNum(Math.abs(summary.net))}`}
-                  </span>
-                  <span className="rpt-tile-hint">
-                    {summary.single
-                      ? `Saldo inicial ${summary.opening === null ? "—" : fmtNum(summary.opening)}`
-                      : "Entradas menos salidas"}
-                  </span>
-                </div>
+                {saldoTile()}
                 <div className="rpt-tile is-static" style={{ borderLeftColor: "#6b7280" }}>
                   <span className="rpt-tile-label" style={{ color: "#4b5563" }}>
                     Movimientos
                   </span>
                   <span className="rpt-tile-value">{fmtNum(summary.count)}</span>
+                  {costsVisible && summary.withoutCost > 0 && (
+                    <span className="kdx-tile-money" style={{ color: "#92400e", fontSize: "0.85rem" }}>
+                      {fmtNum(summary.withoutCost)} sin costo
+                    </span>
+                  )}
                   <span className="rpt-tile-hint">
                     {summary.count ? `Del ${fmtDay(summary.from)} al ${fmtDay(summary.to)}` : "Sin resultados"}
                   </span>
                 </div>
               </div>
+              {showValue && data?.costNote && <p className="kdx-cost-note">{data.costNote}</p>}
+
+              {summary.balanceBreaks > 0 && !breaksOnly && (
+                <Alert color="warning" className="d-flex justify-content-between align-items-center flex-wrap" style={{ gap: 8 }}>
+                  <span>
+                    <strong>
+                      {fmtNum(summary.balanceBreaks)} {summary.balanceBreaks === 1 ? "movimiento no cuadra" : "movimientos no cuadran"}
+                    </strong>
+                    : su saldo anterior no es el que dejó el movimiento previo (o antes + cantidad no da el saldo después).
+                    Están marcados con ⚠ en la columna Saldo.
+                  </span>
+                  <Button size="sm" color="warning" outline onClick={() => update({ breaksOnly: true })}>
+                    Ver solo esos
+                  </Button>
+                </Alert>
+              )}
+              {breaksOnly && (
+                <div className="kdx-banner">
+                  <span>
+                    Mostrando solo los movimientos cuyo saldo <strong>no cuadra</strong>.
+                  </span>
+                  <Button color="link" className="rpt-clear" onClick={() => update({ breaksOnly: false })}>
+                    Ver todos
+                  </Button>
+                </div>
+              )}
 
               <div className="kdx-filters">
                 <div className="kdx-field">
                   <label htmlFor="kdx-kind">Tipo de movimiento</label>
-                  <select id="kdx-kind" value={type} onChange={(e) => setType(e.target.value)}>
-                    <option value="ALL">Todos ({fmtNum(all.length)})</option>
+                  <select id="kdx-kind" value={type} onChange={(e) => update({ type: e.target.value })}>
+                    <option value="ALL">Todos ({fmtNum(baseTotal)})</option>
                     {DIRECTION_ORDER.map((d) => {
                       const group = types.filter((t) => t.direction === d);
                       if (!group.length) return null;
@@ -226,11 +335,11 @@ function KardexPanel({
                 </div>
                 <div className="kdx-field">
                   <label htmlFor="kdx-from">Desde</label>
-                  <input id="kdx-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <input id="kdx-from" type="date" value={from} onChange={(e) => update({ from: e.target.value })} />
                 </div>
                 <div className="kdx-field">
                   <label htmlFor="kdx-to">Hasta</label>
-                  <input id="kdx-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+                  <input id="kdx-to" type="date" value={to} onChange={(e) => update({ to: e.target.value })} />
                 </div>
                 <div className="kdx-field kdx-grow">
                   <label htmlFor="kdx-search">Buscar</label>
@@ -238,8 +347,8 @@ function KardexPanel({
                     id="kdx-search"
                     type="search"
                     placeholder="Referencia, descripción, código…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    value={draft}
+                    onChange={(e) => setSearchDraft({ key: queryKey, text: e.target.value })}
                   />
                 </div>
                 {hasFilters ? (
@@ -247,47 +356,76 @@ function KardexPanel({
                     Quitar filtros
                   </Button>
                 ) : null}
-                <Button color="success" size="sm" className="mb-1 ml-auto" onClick={exportExcel} disabled={!filtered.length}>
-                  <i className="nc-icon nc-cloud-download-93 mr-1" />
+                <Button
+                  color="success"
+                  size="sm"
+                  className="mb-1 ml-auto"
+                  onClick={exportExcel}
+                  disabled={!summary.count || exporting}
+                >
+                  {exporting ? <Spinner size="sm" className="mr-1" /> : <i className="nc-icon nc-cloud-download-93 mr-1" />}
                   Excel
                 </Button>
               </div>
 
-              {!filtered.length ? (
+              {!rows.length ? (
                 <div className="rpt-empty">
-                  Ningún movimiento con estos filtros.
-                  <div>
-                    <Button color="link" onClick={clearFilters}>
-                      Quitar filtros
-                    </Button>
-                  </div>
+                  {loading ? (
+                    <Spinner />
+                  ) : (
+                    <>
+                      Ningún movimiento con estos filtros.
+                      <div>
+                        <Button color="link" onClick={clearFilters}>
+                          Quitar filtros
+                        </Button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <>
                   <KardexTable
-                    rows={filtered.slice(0, visible)}
+                    rows={rows}
                     sortDir={sortDir}
-                    onToggleSort={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
+                    onToggleSort={() => update({ sortDir: sortDir === "desc" ? "asc" : "desc" })}
                     showItem={showItem}
                     itemKind={itemKind}
                     showName={showName}
                     showLocation={showLocation}
-                    showValue={showValue}
+                    showValue={costsVisible}
                     onOpenTransfer={onOpenTransfer}
                     dim={loading}
                   />
-                  <p className="rpt-hint mt-2" aria-live="polite">
-                    Mostrando {fmtNum(Math.min(visible, filtered.length))} de {fmtNum(filtered.length)} movimientos
-                    {hasFilters ? ` (${fmtNum(all.length)} en total)` : ""}. Abre la flecha de una fila para ver los
-                    lotes que quedan.
-                  </p>
-                  {filtered.length > visible && (
-                    <div className="text-center">
-                      <Button color="secondary" outline size="sm" onClick={() => setVisible((v) => v + PAGE_SIZE)}>
-                        Mostrar {PAGE_SIZE} más
-                      </Button>
-                    </div>
-                  )}
+                  <div className="kdx-pager">
+                    <span className="rpt-hint mb-0" aria-live="polite">
+                      Página {fmtNum(page + 1)} de {fmtNum(Math.max(totalPages, 1))} · {fmtNum(summary.count)} movimientos
+                      {hasFilters ? ` (${fmtNum(baseTotal)} en total)` : ""}
+                    </span>
+                    {totalPages > 1 && (
+                      <div>
+                        <Button
+                          size="sm"
+                          color="secondary"
+                          outline
+                          className="mr-2"
+                          disabled={loading || page === 0}
+                          onClick={() => setState({ ...filters, page: Math.max(page - 1, 0) })}
+                        >
+                          Anterior
+                        </Button>
+                        <Button
+                          size="sm"
+                          color="secondary"
+                          outline
+                          disabled={loading || page + 1 >= totalPages}
+                          onClick={() => setState({ ...filters, page: page + 1 })}
+                        >
+                          Siguiente
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </>

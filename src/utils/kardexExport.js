@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx-js-style";
 import { formatDateTimeGt, formatNowGt } from "./dateTimeHelper";
-import { DIRECTIONS, DIRECTION_ORDER, fmtDay, summarizeKardex } from "./kardexModel";
+import { DIRECTIONS, DIRECTION_ORDER, costSourceLabel, fmtDay, summarizeKardex } from "./kardexModel";
 import {
   MONEY,
   buildSummarySheetFrom,
@@ -20,11 +20,14 @@ const QTY = "#,##0.###";
 /**
  * Excel del kardex: hoja «Resumen» (totales y cómo leerlo) y hoja «Movimientos» (una fila por movimiento,
  * con entra, sale y saldo en columnas separadas y el estado en color).
- * options: { title, rows, filtersLabel, showItem, itemLabel, showLocation, showColor, showValue }
+ * options: { title, rows, summary, costNote, filtersLabel, showItem, itemLabel, showLocation, showColor, showValue }
+ * `summary` (opcional) son los totales del servidor; si no viene, se calculan con las filas.
  */
 export function buildKardexWorkbook({
   title = "Kardex",
   rows,
+  summary: serverSummary = null,
+  costNote = "",
   filtersLabel = "",
   showItem = true,
   itemLabel = "Ítem",
@@ -33,7 +36,9 @@ export function buildKardexWorkbook({
   showValue = true,
 }) {
   const subtitle = [filtersLabel, `Generado ${formatNowGt()}`].filter(Boolean).join("  ·  ");
-  const sum = summarizeKardex(rows);
+  const sum = serverSummary || summarizeKardex(rows);
+  const money = (v) => (v === null || v === undefined ? "—" : `Q${Number(v).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const qty = (v) => Number(v || 0).toLocaleString("es-GT", { maximumFractionDigits: 3 });
 
   const byDir = DIRECTION_ORDER.map((k) => {
     const list = rows.filter((r) => r.direction === k);
@@ -41,7 +46,7 @@ export function buildKardexWorkbook({
       key: k,
       count: list.length,
       qty: list.reduce((a, r) => a + r.qtyIn + r.qtyOut, 0),
-      value: list.reduce((a, r) => a + r.value, 0),
+      value: list.reduce((a, r) => a + (r.hasCost || r.costSource === "FIFO" ? r.value || 0 : 0), 0),
     };
   });
 
@@ -61,13 +66,22 @@ export function buildKardexWorkbook({
       ? [cell("TOTAL", totalStyle), cell(sum.count, totalNum("#,##0")), cell(sum.totalIn + sum.totalOut, totalNum(QTY)), cell(sum.valueIn + sum.valueOut, totalNum(MONEY))]
       : [cell("TOTAL", totalStyle), cell(sum.count, totalNum("#,##0")), cell(sum.totalIn + sum.totalOut, totalNum(QTY))],
     notes: [
-      `Entra: cantidad que aumentó la existencia. Sale: cantidad que la disminuyó. Neto del período: ${sum.net >= 0 ? "+" : ""}${sum.net.toLocaleString("es-GT", { maximumFractionDigits: 3 })}.`,
+      `Entra: cantidad que aumentó la existencia. Sale: cantidad que la disminuyó. Neto del período: ${sum.net >= 0 ? "+" : ""}${qty(sum.net)}.`,
       sum.single && sum.closing !== null
-        ? `Saldo inicial ${(sum.opening ?? 0).toLocaleString("es-GT", { maximumFractionDigits: 3 })} y saldo final ${sum.closing.toLocaleString("es-GT", { maximumFractionDigits: 3 })}.`
-        : "Esta lista mezcla varios ítems o ubicaciones: el saldo se lee fila por fila.",
+        ? `Saldo inicial ${qty(sum.opening)} y saldo final ${qty(sum.closing)}.`
+        : `Esta lista mezcla ${sum.series || "varios"} ítems o ubicaciones: el saldo se lee fila por fila.`,
+      ...(showValue
+        ? [
+            `Valor de las entradas ${money(sum.valueIn)} y de las salidas ${money(sum.valueOut)}.`,
+            `Saldo valorizado: inicial ${money(sum.openingValue)}, final ${money(sum.closingValue)}${sum.closingWithoutCost ? ` (${sum.closingWithoutCost} sin costo, no suman)` : ""}.`,
+            costNote || "Costo unitario: el que estaba vigente en la fecha de cada movimiento.",
+            sum.withoutCost ? `${sum.withoutCost} movimientos no tienen costo: su valor queda en blanco.` : "",
+          ]
+        : []),
+      sum.balanceBreaks ? `${sum.balanceBreaks} movimientos no cuadran con el saldo anterior (columna «Cuadra»).` : "",
       "Saldo: lo que quedó en existencia después de cada movimiento.",
       "Hoja «Movimientos»: una fila por movimiento, con filtros en el encabezado.",
-    ],
+    ].filter(Boolean),
     widths: showValue ? [22, 16, 18, 20] : [22, 16, 18],
   });
 
@@ -100,8 +114,20 @@ export function buildKardexWorkbook({
   );
   if (showValue) {
     columns.push(
-      { label: "Costo unitario (Q)", width: 16, get: (r) => r.unitCost || "", style: () => numStyle(MONEY) },
-      { label: "Valor (Q)", width: 16, get: (r) => r.value || "", style: () => numStyle(MONEY) }
+      { label: "Costo unitario (Q)", width: 16, get: (r) => (r.hasCost || r.costSource === "FIFO" ? r.unitCost : ""), style: () => numStyle(MONEY) },
+      {
+        label: "Valor (Q)",
+        width: 16,
+        get: (r) => (r.hasCost || r.costSource === "FIFO" ? (r.change < 0 ? -r.value : r.value) : ""),
+        style: () => numStyle(MONEY),
+      },
+      {
+        label: "Saldo valorizado (Q)",
+        width: 18,
+        get: (r) => (r.hasCost && r.balanceValue !== null ? r.balanceValue : ""),
+        style: () => numStyle(MONEY),
+      },
+      { label: "Origen del costo", width: 26, get: (r) => costSourceLabel(r), style: () => textStyle }
     );
   }
   columns.push({
@@ -110,6 +136,9 @@ export function buildKardexWorkbook({
     get: (r) => [r.description, r.fifo ? `FIFO: ${r.fifo}` : ""].filter(Boolean).join(" · "),
     style: () => wrapStyle,
   });
+  if (rows.some((r) => r.balanceBreak)) {
+    columns.push({ label: "Cuadra", width: 10, get: (r) => (r.balanceBreak ? "NO" : "Sí"), style: () => centerStyle });
+  }
 
   const detail = buildTableSheet({
     title: `${title}: movimientos`,
