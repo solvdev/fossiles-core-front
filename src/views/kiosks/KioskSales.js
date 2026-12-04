@@ -927,6 +927,8 @@ function KioskSales() {
         address: null,
         phone: invoicePhone,
         email: invoiceEmail || null,
+        whatsappOptIn: Boolean(checkoutData.whatsappOptIn),
+        whatsappName: checkoutData.whatsappName || null,
         paymentMethod: checkoutData.paymentMethod || "EFECTIVO",
         amountReceived: checkoutData.amountReceived,
         cashAmount: checkoutData.cashAmount,
