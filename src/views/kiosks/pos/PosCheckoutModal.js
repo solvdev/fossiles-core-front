@@ -589,19 +589,41 @@ function PosCheckoutModal({
             disabled={saving}
           />
           {String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
-            <div className="mt-2 p-2 rounded small" style={{ background: "#eef7f1", border: "1px solid #cfe9d8" }}>
-              <i className="fa fa-whatsapp mr-1" style={{ color: "#1f8f4e" }} />
-              Al certificar, el cliente recibe por WhatsApp su factura y su garantía de 3 meses.
+            <div
+              className="mt-2 rounded"
+              style={{ background: "#e3f3ec", border: "1px solid #b5dec9", padding: "12px 14px", color: "#0a4f39" }}
+            >
+              <div className="d-flex" style={{ gap: 10 }}>
+                <i className="fa fa-whatsapp" style={{ color: "#0b6e4f", fontSize: 20, marginTop: 1 }} aria-hidden="true" />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>
+                    Al certificar, el cliente recibe por WhatsApp su factura y su garantía de 3 meses.
+                  </div>
+                  <div className="small" style={{ color: "#245e49" }}>
+                    Unos días después le llega una oferta de algo que combina con lo que compró.
+                  </div>
+                </div>
+              </div>
               {normalizeNit(customerTaxId) === "CF" && (
-                <Input
-                  bsSize="sm"
-                  className="mt-1"
-                  value={whatsappName}
-                  onChange={(e) => setWhatsappName(e.target.value)}
-                  placeholder="Nombre del cliente para saludarlo (opcional)"
-                  disabled={saving}
-                />
+                <>
+                  <Label for="pos-wa-name" className="small mb-1 mt-2" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    Nombre para el saludo (opcional)
+                  </Label>
+                  <Input
+                    id="pos-wa-name"
+                    className="kiosk-pos-input-lg"
+                    value={whatsappName}
+                    onChange={(e) => setWhatsappName(e.target.value)}
+                    placeholder="Ej. María"
+                    disabled={saving}
+                  />
+                </>
               )}
+            </div>
+          )}
+          {String(invoicePhone || "").replace(/\D/g, "").length < 8 && (
+            <div className="mt-2 small text-muted">
+              Con el celular, el cliente recibe su factura y su garantía por WhatsApp. Sin celular, la venta sigue igual.
             </div>
           )}
           {invoiceContactError && <div className="text-danger small mt-1">{invoiceContactError}</div>}

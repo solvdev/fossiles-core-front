@@ -114,6 +114,30 @@ export const WA_STATUS_COLOR = {
   RECIBIDO: "dark",
 };
 
+/** Tono de la pastilla de estado (clases wa-pill del módulo). */
+export const WA_STATUS_TONE = {
+  EN_COLA: "warn",
+  ENVIADO: "",
+  ENTREGADO: "info",
+  LEIDO: "ok",
+  FALLIDO: "bad",
+  OMITIDO: "",
+  CANCELADO: "",
+  RECIBIDO: "auto",
+};
+
+/** Hora si es de hoy; si no, día y mes. Para listas compactas. */
+export const formatWaShort = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) {
+    return d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
+  }
+  return d.toLocaleDateString("es-GT", { day: "2-digit", month: "2-digit" });
+};
+
 export const WA_PURPOSE_LABEL = {
   FACTURA: "Factura + garantía",
   REMARKETING: "Remarketing",

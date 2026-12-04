@@ -1,19 +1,32 @@
 import React, { useEffect, useState } from "react";
-import { Badge, Button, Col, FormGroup, Input, Label, Modal, ModalBody, ModalFooter, ModalHeader, Row } from "reactstrap";
+import { Col, FormGroup, Input, Label, Modal, ModalBody, ModalFooter, ModalHeader, Row } from "reactstrap";
 import {
   deleteWaRule,
   formatWaPhone,
   getWaRules,
+  getWaSettings,
   getWaWarranties,
   lookupWaCategories,
   lookupWaProducts,
   saveWaRule,
+  saveWaSettings,
 } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 
 const money = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const WARRANTY_COLOR = { ACTIVA: "success", PENDIENTE_FACTURA: "warning", ANULADA: "danger" };
+const WARRANTY_STATUS = { ACTIVA: ["Activa", "ok"], PENDIENTE_FACTURA: ["Esperando factura", "warn"], ANULADA: ["Anulada", "bad"] };
+
+const CFG_KEYS = [
+  "INVOICE_ENABLED",
+  "INVOICE_TEMPLATE",
+  "INVOICE_TEMPLATE_LANG",
+  "WARRANTY_MONTHS",
+  "CROSS_SELL_ENABLED",
+  "CROSS_SELL_DELAY_DAYS",
+  "CROSS_SELL_SEND_HOUR",
+  "CROSS_SELL_TEMPLATE",
+];
 
 /** Buscador simple de productos (por nombre o código). */
 function ProductPicker({ value, label, onChange }) {
@@ -38,7 +51,7 @@ function ProductPicker({ value, label, onChange }) {
       {value ? (
         <div className="d-flex align-items-center" style={{ gap: 8 }}>
           <strong>{label}</strong>
-          <Button size="sm" color="link" className="p-0" onClick={() => onChange(null)}>cambiar</Button>
+          <button type="button" className="wa-link" onClick={() => onChange(null)}>cambiar</button>
         </div>
       ) : (
         <>
@@ -64,8 +77,8 @@ function ProductPicker({ value, label, onChange }) {
 }
 
 /**
- * Kioscos: cuando se vende con teléfono y el cliente acepta WhatsApp, al certificar la factura le llega la plantilla de
- * factura + garantía, y N días después la oferta de un producto que combine (según estas reglas).
+ * Kioscos: toda venta con celular recibe al certificar la factura la plantilla de factura + garantía, y N días después
+ * la oferta de un producto que combine (según estas reglas). Aquí también se ajustan meses, días, hora y plantillas.
  */
 function WaKioskTab() {
   const [rules, setRules] = useState([]);
@@ -73,13 +86,58 @@ function WaKioskTab() {
   const [warranties, setWarranties] = useState([]);
   const [search, setSearch] = useState("");
   const [form, setForm] = useState(null);
+  const [cfg, setCfg] = useState({});
+  const [savingCfg, setSavingCfg] = useState(false);
+
+  const pickCfg = (res) => {
+    const values = res?.values || {};
+    const next = {};
+    CFG_KEYS.forEach((k) => {
+      next[k] = values[k] ?? "";
+    });
+    setCfg(next);
+  };
 
   const load = async () => {
     try {
-      const [r, c, w] = await Promise.all([getWaRules(), lookupWaCategories(), getWaWarranties("")]);
+      const [r, c, w, s] = await Promise.all([getWaRules(), lookupWaCategories(), getWaWarranties(""), getWaSettings()]);
       setRules(r || []);
       setCategories(c || []);
       setWarranties(w || []);
+      pickCfg(s);
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+
+  const saveCfg = async () => {
+    setSavingCfg(true);
+    try {
+      pickCfg(await saveWaSettings(cfg));
+      showSuccess("Ajustes de kioscos guardados.");
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setSavingCfg(false);
+    }
+  };
+
+  const ruleBody = (r, overrides) => ({
+    name: r.name,
+    sourceCategoryId: r.source_category_id || null,
+    sourceProductId: r.source_product_id || null,
+    targetProductId: r.target_product_id,
+    delayDays: r.delay_days,
+    offerText: r.offer_text,
+    templateName: r.template_name,
+    priority: r.priority,
+    active: r.active,
+    ...overrides,
+  });
+
+  const toggleRule = async (r) => {
+    try {
+      setRules((await saveWaRule(r.id, ruleBody(r, { active: !r.active }))) || []);
     } catch (err) {
       showError(err.message);
     }
@@ -151,124 +209,190 @@ function WaKioskTab() {
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
+  const kv = (k) => ({ value: cfg[k] ?? "", onChange: (e) => setCfg({ ...cfg, [k]: e.target.value }) });
+  const on = (k) => String(cfg[k]) === "true";
+  const flip = (k) => setCfg({ ...cfg, [k]: on(k) ? "false" : "true" });
+
   return (
     <div>
-      <div className="wa-grid-2">
-        <div className="wa-card">
-          <h5>1. Factura + garantía (al certificar la venta)</h5>
-          <div className="wa-help">
-            Automático: toda venta de kiosco con celular del cliente recibe, al certificarse la factura, la plantilla
-            configurada en Configuración con estas variables:
-          </div>
-          <div className="wa-template-hint">
-            {"{{1}}"} primer nombre · {"{{2}}"} serie-número de factura · {"{{3}}"} total · {"{{4}}"} garantía vigente hasta ·
-            {" {{5}}"} enlace a la factura y garantía{"\n\n"}Ejemplo: «Hola {"{{1}}"}, gracias por tu compra en Fossiles. Tu factura {"{{2}}"} por {"{{3}}"} está lista. Tu producto tiene garantía hasta el {"{{4}}"}. Factura y garantía aquí: {"{{5}}"}»
+      <div className="wa-steps">
+        <div className="wa-step">
+          <span className="n">1</span>
+          <div>
+            <div className="t">Venta con celular</div>
+            <div className="d">El cajero escribe el celular en el cobro. No hay casilla que marcar; las ventas de prueba no envían nada.</div>
           </div>
         </div>
-        <div className="wa-card">
-          <h5>2. Remarketing «combina con» (días después)</h5>
-          <div className="wa-help">
-            Si lo comprado coincide con una regla (por producto o por categoría), se programa una oferta del producto
-            destino. Una sola oferta por venta, la regla de menor prioridad gana, y nunca ofrece algo que ya compró.
-          </div>
-          <div className="wa-template-hint">
-            {"{{1}}"} primer nombre · {"{{2}}"} lo que compró · {"{{3}}"} producto sugerido · {"{{4}}"} oferta (texto de la regla o precio)
+        <div className="wa-step">
+          <span className="n ok">2</span>
+          <div>
+            <div className="t">FEL certificada → factura y garantía</div>
+            <div className="d">Sale la plantilla {cfg.INVOICE_TEMPLATE || "de factura"} y la garantía queda activa {cfg.WARRANTY_MONTHS || 3} meses.</div>
           </div>
         </div>
-      </div>
-
-      <div className="wa-card">
-        <div className="d-flex justify-content-between align-items-center mb-2">
-          <h5 className="mb-0">Reglas de venta cruzada</h5>
-          <Button size="sm" color="primary" className="m-0" onClick={openNew}>+ Nueva regla</Button>
-        </div>
-        <div className="table-responsive">
-          <table className="wa-table">
-            <thead>
-              <tr>
-                <th>Prioridad</th>
-                <th>Si compró</th>
-                <th>Ofrecer</th>
-                <th>Oferta</th>
-                <th className="text-right">Días después</th>
-                <th>Plantilla</th>
-                <th>Activa</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rules.length === 0 && (
-                <tr><td colSpan={8} className="text-muted">Sin reglas: no se programarán ofertas. Ej.: compró Billeteras → ofrecer un cincho.</td></tr>
-              )}
-              {rules.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.priority}</td>
-                  <td>
-                    {r.name && <div><strong>{r.name}</strong></div>}
-                    {r.source_product_name || (r.source_category_name ? `Categoría ${r.source_category_name}` : "Cualquier producto")}
-                  </td>
-                  <td>{r.target_product_code} · {r.target_product_name}<div className="small text-muted">{money(r.target_price)}</div></td>
-                  <td>{r.offer_text || <span className="text-muted">precio</span>}</td>
-                  <td className="num">{r.delay_days ?? "por defecto"}</td>
-                  <td>{r.template_name || <span className="text-muted">por defecto</span>}</td>
-                  <td>{r.active ? "Sí" : "No"}</td>
-                  <td className="text-nowrap">
-                    <Button size="sm" color="link" className="p-0 mr-2" onClick={() => openEdit(r)}>Editar</Button>
-                    <Button size="sm" color="link" className="p-0 text-danger" onClick={() => remove(r)}>Borrar</Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="wa-step">
+          <span className="n info">3</span>
+          <div>
+            <div className="t">Días después → oferta «combina con»</div>
+            <div className="d">Según las reglas de abajo. Si se anula la venta, se cancela lo que esté pendiente.</div>
+          </div>
         </div>
       </div>
 
-      <div className="wa-card">
-        <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap" style={{ gap: 8 }}>
-          <h5 className="mb-0">Garantías emitidas</h5>
+      <div className="wa-split mb-3">
+        <section className="side">
+          <div className="wa-card wa-stack">
+            <h2 className="wa-card-title">Ajustes</h2>
+            <div className="wa-switch-row">
+              <span>Enviar factura y garantía al certificar</span>
+              <button type="button" className={`wa-switch ${on("INVOICE_ENABLED") ? "is-on" : ""}`} aria-pressed={on("INVOICE_ENABLED")}
+                aria-label="Enviar factura y garantía" onClick={() => flip("INVOICE_ENABLED")} />
+            </div>
+            <div className="wa-switch-row">
+              <span>Programar oferta «combina con»</span>
+              <button type="button" className={`wa-switch ${on("CROSS_SELL_ENABLED") ? "is-on" : ""}`} aria-pressed={on("CROSS_SELL_ENABLED")}
+                aria-label="Programar oferta" onClick={() => flip("CROSS_SELL_ENABLED")} />
+            </div>
+            <div className="wa-grid">
+              <div className="wa-field">
+                <label htmlFor="wa-k-m">Meses de garantía</label>
+                <Input id="wa-k-m" type="number" min={0} {...kv("WARRANTY_MONTHS")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-k-d">Oferta a los (días)</label>
+                <Input id="wa-k-d" type="number" min={0} {...kv("CROSS_SELL_DELAY_DAYS")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-k-h">Hora de envío</label>
+                <Input id="wa-k-h" type="number" min={8} max={20} {...kv("CROSS_SELL_SEND_HOUR")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-k-ti">Plantilla de factura</label>
+                <Input id="wa-k-ti" {...kv("INVOICE_TEMPLATE")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-k-tc">Plantilla de oferta</label>
+                <Input id="wa-k-tc" {...kv("CROSS_SELL_TEMPLATE")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-k-l">Idioma</label>
+                <Input id="wa-k-l" {...kv("INVOICE_TEMPLATE_LANG")} />
+              </div>
+            </div>
+            <div className="wa-template-hint">
+              Factura: 1 nombre · 2 serie-número · 3 total · 4 garantía hasta · 5 enlace a factura y garantía.{"\n"}
+              Oferta: 1 nombre · 2 lo que compró · 3 producto sugerido · 4 oferta (texto de la regla o precio).
+            </div>
+            <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
+              {savingCfg ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+        </section>
+
+        <section className="main">
+          <div className="wa-card flush">
+            <div className="wa-card-head">
+              <h2 className="wa-card-title">Reglas «combina con»</h2>
+              <button type="button" className="wa-btn outline sm" onClick={openNew}>Agregar regla</button>
+            </div>
+            <div className="wa-table-wrap">
+              <table className="wa-table">
+                <thead>
+                  <tr>
+                    <th>Si compró</th>
+                    <th>Ofrecer</th>
+                    <th>Texto de la oferta</th>
+                    <th className="num">Días</th>
+                    <th className="num">Prioridad</th>
+                    <th>Activa</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rules.length === 0 && (
+                    <tr><td colSpan={7} className="empty">Sin reglas: no se programan ofertas. Ej.: compró Billeteras → ofrecer un cincho.</td></tr>
+                  )}
+                  {rules.map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        {r.name && <div className="sub">{r.name}</div>}
+                        {r.source_product_name || (r.source_category_name ? `${r.source_category_name} (categoría)` : "Cualquier producto")}
+                      </td>
+                      <td>
+                        <strong>{r.target_product_name}</strong>
+                        <div className="sub">{r.target_product_code} · {money(r.target_price)}</div>
+                      </td>
+                      <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || "Se manda el precio"}</td>
+                      <td className="num">{r.delay_days ?? cfg.CROSS_SELL_DELAY_DAYS ?? "—"}</td>
+                      <td className="num">{r.priority}</td>
+                      <td>
+                        <button type="button" className={`wa-switch ${r.active ? "is-on" : ""}`} aria-pressed={Boolean(r.active)}
+                          aria-label={`Regla ${r.target_product_name} activa`} onClick={() => toggleRule(r)} />
+                      </td>
+                      <td className="text-nowrap">
+                        <button type="button" className="wa-link mr-3" onClick={() => openEdit(r)}>Editar</button>
+                        <button type="button" className="wa-link danger" onClick={() => remove(r)}>Borrar</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="wa-card flush">
+        <div className="wa-card-head">
+          <div>
+            <h2 className="wa-card-title">Garantías</h2>
+            <div className="wa-hint">Se crean solas con la venta y se activan al certificar la factura.</div>
+          </div>
           <div className="d-flex" style={{ gap: 6 }}>
-            <Input bsSize="sm" placeholder="Cliente, teléfono o factura" value={search} onChange={(e) => setSearch(e.target.value)}
+            <label htmlFor="wa-w-q" className="wa-sr">Buscar garantía</label>
+            <Input id="wa-w-q" placeholder="Cliente, teléfono o factura" value={search} onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && searchWarranties()} />
-            <Button size="sm" color="secondary" outline className="m-0" onClick={searchWarranties}>Buscar</Button>
+            <button type="button" className="wa-btn" onClick={searchWarranties}>Buscar</button>
           </div>
         </div>
-        <div className="table-responsive">
+        <div className="wa-table-wrap">
           <table className="wa-table">
             <thead>
               <tr>
-                <th>Venta</th>
                 <th>Factura</th>
                 <th>Cliente</th>
                 <th>Kiosco</th>
                 <th>Vigencia</th>
-                <th className="text-right">Total</th>
+                <th className="num">Total</th>
                 <th>Estado</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {warranties.length === 0 && <tr><td colSpan={8} className="text-muted">Sin garantías todavía.</td></tr>}
-              {warranties.map((w) => (
-                <tr key={w.id}>
-                  <td>{w.sale_number}</td>
-                  <td>{w.invoice_label || "—"}</td>
-                  <td>{w.customer_name || "—"}<div className="small text-muted">{formatWaPhone(w.phone)}</div></td>
-                  <td>{w.kiosk_name}</td>
-                  <td>{w.starts_on ? `${w.starts_on} → ${w.ends_on}` : "—"}</td>
-                  <td className="num">{w.total_amount != null ? money(w.total_amount) : ""}</td>
-                  <td><Badge color={WARRANTY_COLOR[w.status] || "secondary"}>{w.status}</Badge></td>
-                  <td>
-                    <a href={`${(process.env.REACT_APP_API_URL || "http://localhost:8080/api").replace(/\/api$/, "")}/api/public/whatsapp/garantia/${w.token}`}
-                      target="_blank" rel="noopener noreferrer" className="small">Ver página</a>
-                  </td>
-                </tr>
-              ))}
+              {warranties.length === 0 && <tr><td colSpan={7} className="empty">Sin garantías todavía.</td></tr>}
+              {warranties.map((w) => {
+                const st = WARRANTY_STATUS[w.status] || [w.status, ""];
+                return (
+                  <tr key={w.id}>
+                    <td>{w.invoice_label || "—"}<div className="sub">venta {w.sale_number}</div></td>
+                    <td>{w.customer_name || "—"}<div className="sub">{formatWaPhone(w.phone)}</div></td>
+                    <td>{w.kiosk_name}</td>
+                    <td>{w.starts_on ? `${w.starts_on} → ${w.ends_on}` : "—"}</td>
+                    <td className="num">{w.total_amount != null ? money(w.total_amount) : ""}</td>
+                    <td><span className={`wa-pill ${st[1]}`}>{st[0]}</span></td>
+                    <td>
+                      <a href={`${(process.env.REACT_APP_API_URL || "http://localhost:8080/api").replace(/\/api$/, "")}/api/public/whatsapp/garantia/${w.token}`}
+                        target="_blank" rel="noopener noreferrer" className="wa-link">Ver página</a>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
 
-      <Modal isOpen={Boolean(form)} toggle={() => setForm(null)} size="lg">
+      <Modal isOpen={Boolean(form)} toggle={() => setForm(null)} size="lg" className="wa-center">
         <ModalHeader toggle={() => setForm(null)}>{form?.id ? "Editar regla" : "Nueva regla"}</ModalHeader>
         {form && (
           <ModalBody>
@@ -349,8 +473,8 @@ function WaKioskTab() {
           </ModalBody>
         )}
         <ModalFooter>
-          <Button color="secondary" outline onClick={() => setForm(null)}>Cerrar</Button>
-          <Button color="primary" onClick={save}>Guardar</Button>
+          <button type="button" className="wa-btn" onClick={() => setForm(null)}>Cerrar</button>
+          <button type="button" className="wa-btn primary" onClick={save}>Guardar regla</button>
         </ModalFooter>
       </Modal>
     </div>
