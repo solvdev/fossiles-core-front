@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Badge, Button, CustomInput, Input, Spinner } from "reactstrap";
+import { Input, Spinner } from "reactstrap";
 import {
   formatWaDate,
   formatWaPhone,
+  formatWaShort,
   getWaConversations,
   getWaThread,
   replyWaThread,
@@ -13,11 +14,21 @@ import {
 } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 
+const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea"];
+
+/** Quién habló en cada burbuja: cliente, asistente de IA, asesor o una plantilla automática. */
+const bubbleKind = (m) => {
+  if (m.direction === "IN") return { cls: "", who: "Cliente" };
+  if (m.purpose === "CHATBOT") return { cls: "bot", who: "Asistente IA" };
+  if (m.purpose === "MANUAL") return { cls: "agent", who: "Asesor" };
+  return { cls: "auto", who: `Plantilla automática · ${WA_PURPOSE_LABEL[m.purpose] || m.purpose}` };
+};
+
 /** Bandeja de conversaciones: lo que contestó el bot, lo que escribió el cliente y respuesta manual del asesor. */
-function WaConversationsTab() {
+function WaConversationsTab({ onChange }) {
   const [list, setList] = useState([]);
   const [search, setSearch] = useState("");
-  const [onlyAdvisor, setOnlyAdvisor] = useState(false);
+  const [filter, setFilter] = useState("Todas");
   const [selected, setSelected] = useState(null);
   const [thread, setThread] = useState(null);
   const [text, setText] = useState("");
@@ -28,7 +39,7 @@ function WaConversationsTab() {
   const loadList = async () => {
     setLoading(true);
     try {
-      setList((await getWaConversations({ search, needsAdvisor: onlyAdvisor || undefined })) || []);
+      setList((await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined })) || []);
     } catch (err) {
       showError(err.message);
     } finally {
@@ -46,7 +57,7 @@ function WaConversationsTab() {
 
   useEffect(() => {
     loadList();
-  }, [onlyAdvisor]);
+  }, [filter]);
 
   useEffect(() => {
     if (!selected) return undefined;
@@ -57,7 +68,7 @@ function WaConversationsTab() {
 
   useEffect(() => {
     if (bottomRef.current) bottomRef.current.scrollIntoView({ block: "end" });
-  }, [thread]);
+  }, [thread?.messages?.length]);
 
   const send = async () => {
     if (!text.trim() || !selected) return;
@@ -65,6 +76,7 @@ function WaConversationsTab() {
     try {
       setThread(await replyWaThread(selected, text.trim()));
       setText("");
+      loadList();
     } catch (err) {
       showError(err.message);
     } finally {
@@ -78,138 +90,176 @@ function WaConversationsTab() {
       setThread(await setWaBotPaused(selected, paused));
       showSuccess(paused ? "Bot pausado: este cliente lo atiende un asesor." : "Bot reactivado para este cliente.");
       loadList();
+      if (onChange) onChange();
     } catch (err) {
       showError(err.message);
     }
   };
 
+  const visible = list.filter((c) => {
+    if (filter === "Kioscos") return c.last_channel === "KIOSCO";
+    if (filter === "Venta en línea") return c.last_channel !== "KIOSCO";
+    return true;
+  });
+
   const contact = thread?.contact;
+  const contactTags = splitWaTags(contact?.tags);
+  const paused = Boolean(contact?.bot_paused);
+  const banner = !contact
+    ? null
+    : !thread.windowOpen
+      ? { tone: "", text: "Pasaron más de 24 h desde el último mensaje del cliente: Meta solo deja escribirle con una plantilla (campaña)." }
+      : paused
+        ? { tone: "warn", text: "Bot pausado: solo responde el asesor. Ventana de 24 h abierta." }
+        : { tone: "ok", text: "El asistente responde solo. Ventana de 24 h abierta: también puedes escribir como asesor." };
 
   return (
     <div className="wa-chat">
-      <div className="wa-chat-list">
-        <div className="p-2 border-bottom">
+      <section className="wa-chat-list" aria-label="Bandeja">
+        <div className="wa-chat-tools">
+          <label htmlFor="wa-conv-search" className="wa-sr">Buscar conversación</label>
           <div className="d-flex" style={{ gap: 6 }}>
             <Input
-              bsSize="sm"
-              placeholder="Buscar nombre o teléfono"
+              id="wa-conv-search"
+              placeholder="Buscar por nombre o teléfono"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && loadList()}
             />
-            <Button size="sm" color="secondary" outline className="m-0" onClick={loadList}>
+            <button type="button" className="wa-btn" onClick={loadList} aria-label="Buscar">
               {loading ? <Spinner size="sm" /> : "Buscar"}
-            </Button>
+            </button>
           </div>
-          <CustomInput
-            id="wa-only-advisor"
-            type="switch"
-            className="mt-2 small"
-            label="Solo los que piden asesor"
-            checked={onlyAdvisor}
-            onChange={(e) => setOnlyAdvisor(e.target.checked)}
-          />
+          <div className="wa-chips">
+            {FILTERS.map((f) => (
+              <button key={f} type="button" className={`wa-chip round ${filter === f ? "is-on" : ""}`} aria-pressed={filter === f}
+                onClick={() => setFilter(f)}>
+                {f}
+              </button>
+            ))}
+          </div>
         </div>
-        {list.length === 0 && <div className="p-3 text-muted small">Sin conversaciones todavía.</div>}
-        {list.map((c) => {
-          const tags = splitWaTags(c.tags);
-          return (
-            <div
-              key={c.id}
-              className={`wa-chat-item ${selected === c.id ? "active" : ""}`}
-              onClick={() => setSelected(c.id)}
-            >
-              <div className="d-flex justify-content-between">
-                <span className="n">{c.name || formatWaPhone(c.phone)}</span>
-                <span className="small text-muted">{formatWaDate(c.last_at)}</span>
-              </div>
-              <div className="p">
-                {c.last_direction === "OUT" ? "↪ " : ""}
-                {c.last_body}
-              </div>
-              <div className="mt-1">
-                {tags.includes("REQUIERE_ASESOR") && <span className="wa-tag alert">Requiere asesor</span>}
-                {c.bot_paused && !tags.includes("REQUIERE_ASESOR") && <span className="wa-tag">Bot pausado</span>}
-                <span className="wa-tag">{c.last_channel === "KIOSCO" ? "Kiosco" : "Venta en línea"}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+        <div className="wa-chat-items">
+          {visible.length === 0 && <div className="wa-empty">Sin conversaciones.</div>}
+          {visible.map((c) => {
+            const tags = splitWaTags(c.tags);
+            const advisor = tags.includes("REQUIERE_ASESOR");
+            const state = advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : "Bot";
+            return (
+              <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""}`}
+                aria-current={selected === c.id ? "true" : undefined} onClick={() => setSelected(c.id)}>
+                <span className="top">
+                  <span className="n">{c.name || formatWaPhone(c.phone)}</span>
+                  <span className="time">{formatWaShort(c.last_at)}</span>
+                </span>
+                <span className="p">{c.last_direction === "OUT" ? "Tú: " : ""}{c.last_body}</span>
+                <span className="pills">
+                  <span className="wa-pill">{c.last_channel === "KIOSCO" ? "Kioscos" : "Venta en línea"}</span>
+                  <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-      <div className="wa-thread">
+      <section className="wa-thread" aria-label="Conversación">
         {!contact ? (
-          <div className="m-auto text-muted">Elija una conversación.</div>
+          <div className="wa-empty">Elige una conversación de la bandeja.</div>
         ) : (
           <>
             <div className="wa-thread-head">
               <div>
-                <strong>{contact.name || "Sin nombre"}</strong>{" "}
-                <span className="text-muted small">{formatWaPhone(contact.phone)}</span>
-                <div>
-                  {splitWaTags(contact.tags).map((t) => (
-                    <span key={t} className={`wa-tag ${t === "REQUIERE_ASESOR" ? "alert" : ""}`}>{t}</span>
-                  ))}
+                <div className="who">{contact.name || "Sin nombre"}</div>
+                <div className="sub">
+                  {formatWaPhone(contact.phone)} · {contact.last_channel === "KIOSCO" ? "Número kioscos" : "PBX venta en línea"}
                 </div>
               </div>
-              <div className="text-right">
-                <Button size="sm" color={contact.bot_paused ? "success" : "warning"} className="m-0" onClick={toggleBot}>
-                  {contact.bot_paused ? "Reactivar bot" : "Pausar bot (atiendo yo)"}
-                </Button>
-                {(thread.warranties || []).length > 0 && (
-                  <div className="small text-muted mt-1">
-                    Garantías:{" "}
-                    {thread.warranties.map((w) => `${w.invoice_label || w.sale_number} hasta ${w.ends_on || "—"}`).join(", ")}
-                  </div>
-                )}
-              </div>
+              <button type="button" className={`wa-btn ${paused ? "primary" : ""}`} onClick={toggleBot}>
+                {paused ? "Reactivar bot" : "Pausar bot (atiendo yo)"}
+              </button>
             </div>
+            {banner && <div className={`wa-banner ${banner.tone}`}>{banner.text}</div>}
             <div className="wa-thread-msgs">
               {(thread.messages || []).map((m) => {
+                const k = bubbleKind(m);
                 const skipped = ["OMITIDO", "FALLIDO", "CANCELADO", "EN_COLA"].includes(m.status);
                 return (
-                  <div key={m.id} className={`wa-bubble ${m.direction === "IN" ? "in" : "out"} ${skipped ? "skipped" : ""}`}>
-                    {m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}
-                    <div className="meta">
-                      {m.direction === "OUT" && <span>{WA_PURPOSE_LABEL[m.purpose] || m.purpose}</span>}
-                      {m.direction === "OUT" && <span>· {WA_STATUS_LABEL[m.status] || m.status}</span>}
-                      <span>· {formatWaDate(m.sent_at || m.scheduled_at || m.created_at)}</span>
-                    </div>
-                    {m.error && <div className="wa-error">{m.error}</div>}
+                  <div key={m.id} className={`wa-bubble ${k.cls} ${skipped ? "skipped" : ""}`}>
+                    <span className="who">{k.who}</span>
+                    <span className="txt">{m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}</span>
+                    <span className="meta">
+                      {formatWaDate(m.sent_at || m.scheduled_at || m.created_at)}
+                      {m.direction === "OUT" ? ` · ${WA_STATUS_LABEL[m.status] || m.status}` : ""}
+                    </span>
+                    {m.error && <span className="wa-error">{m.error}</span>}
                   </div>
                 );
               })}
               <div ref={bottomRef} />
             </div>
-            <div className="wa-thread-input">
-              {thread.windowOpen ? (
-                <>
-                  <Input
-                    type="textarea"
-                    rows={2}
-                    value={text}
-                    placeholder="Escribir como asesor…"
-                    onChange={(e) => setText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        send();
-                      }
-                    }}
-                  />
-                  <Button color="success" className="m-0" onClick={send} disabled={sending || !text.trim()}>
-                    {sending ? <Spinner size="sm" /> : "Enviar"}
-                  </Button>
-                </>
-              ) : (
-                <Badge color="secondary" className="p-2">
-                  Pasaron más de 24 h desde el último mensaje del cliente: Meta solo permite escribirle con una plantilla (campaña).
-                </Badge>
-              )}
-            </div>
+            {thread.windowOpen && (
+              <div className="wa-thread-input">
+                <label htmlFor="wa-reply" className="wa-sr">Responder</label>
+                <Input
+                  id="wa-reply"
+                  type="textarea"
+                  rows={2}
+                  value={text}
+                  placeholder="Escribe como asesor… (Enter envía, Shift+Enter nueva línea)"
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+                <button type="button" className="wa-btn primary" onClick={send} disabled={sending || !text.trim()}>
+                  {sending ? <Spinner size="sm" /> : "Enviar"}
+                </button>
+              </div>
+            )}
           </>
         )}
-      </div>
+      </section>
+
+      {contact && (
+        <aside className="wa-contact-panel" aria-label="Contacto">
+          <div className="name">{contact.name || formatWaPhone(contact.phone)}</div>
+          <div>
+            <div className="k">Etiquetas</div>
+            <div className="wa-tags">
+              {contactTags.length === 0 && <span className="wa-hint">Sin etiquetas</span>}
+              {contactTags.map((t) => <span key={t} className={`wa-tag ${t === "REQUIERE_ASESOR" ? "alert" : ""}`}>{t}</span>)}
+            </div>
+          </div>
+          <div>
+            <div className="k">Permiso para mensajes</div>
+            <div>{contact.opt_out_at ? "No · pidió BAJA" : contact.opt_in ? "Sí" : "No"}</div>
+            {contact.opt_in_source && !contact.opt_out_at && <div className="wa-hint">{contact.opt_in_source}</div>}
+          </div>
+          <div>
+            <div className="k">Compras en kiosco</div>
+            {(thread.purchases || []).length === 0 && <div className="wa-hint">Ninguna con este celular</div>}
+            {(thread.purchases || []).map((p, i) => (
+              <div key={`${p.sale_id}-${i}`}>
+                {p.product_name}{p.color_name ? ` ${p.color_name}` : ""} <span className="wa-hint">· {String(p.sale_date || "").slice(0, 10)}</span>
+              </div>
+            ))}
+          </div>
+          <div>
+            <div className="k">Garantía</div>
+            {(thread.warranties || []).length === 0 && <div className="wa-hint">—</div>}
+            {(thread.warranties || []).map((w) => (
+              <div key={w.id}>
+                {w.status === "ACTIVA" ? `Activa hasta ${w.ends_on}` : w.status === "PENDIENTE_FACTURA" ? "Esperando factura" : "Anulada"}
+                <span className="wa-hint"> · {w.invoice_label || `venta ${w.sale_number}`}</span>
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

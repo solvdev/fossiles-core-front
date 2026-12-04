@@ -1,136 +1,171 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Button, Spinner } from "reactstrap";
-import { getWaOverview, WA_PURPOSE_LABEL, WA_STATUS_LABEL } from "services/whatsappService";
-import { showError } from "utils/notificationHelper";
+import { Spinner } from "reactstrap";
+import {
+  cancelWaMessage,
+  formatWaPhone,
+  formatWaShort,
+  getWaMessages,
+  processWaQueue,
+  retryWaMessage,
+  WA_PURPOSE_LABEL,
+  WA_STATUS_LABEL,
+  WA_STATUS_TONE,
+} from "services/whatsappService";
+import { showError, showSuccess } from "utils/notificationHelper";
 
-const MODE_TEXT = {
-  OFF: "Apagado: nada sale, los mensajes esperan en cola.",
-  TEST: "Prueba: solo se envía a los números de prueba.",
-  LIVE: "En vivo: se envía a los clientes.",
-};
+const num = (v) => Number(v || 0).toLocaleString("es-GT");
 
-function WaOverviewTab({ onGo }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+/** Resumen: estado de la conexión, tarjetas principales y lo último de la bitácora. */
+function WaOverviewTab({ data, onReload, onGo }) {
+  const [recent, setRecent] = useState([]);
+  const [busy, setBusy] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const loadRecent = async () => {
     try {
-      setData(await getWaOverview());
+      setRecent(((await getWaMessages({ days: 7 })) || []).slice(0, 10));
     } catch (err) {
       showError(err.message);
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    if (data?.tablesReady) loadRecent();
+  }, [data?.tablesReady]);
 
-  if (loading && !data) return <Spinner size="sm" />;
-  if (!data) return null;
+  const act = async (fn, msg) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (msg) showSuccess(msg);
+      await Promise.all([onReload(), loadRecent()]);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!data) return <Spinner size="sm" />;
 
   if (!data.tablesReady) {
     return (
-      <Alert color="warning">
+      <div className="wa-banner warn">
         Falta correr <code>scripts/migration-whatsapp-remarketing-chatbot.sql</code> en la base de datos. Mientras tanto el
         módulo está apagado y el POS funciona igual que siempre.
-      </Alert>
+      </div>
     );
   }
 
-  const rows = data.byPurposeStatus || [];
-  const purposes = [...new Set(rows.map((r) => r.purpose))];
-  const statuses = [...new Set(rows.map((r) => r.status))];
-  const count = (p, s) => rows.find((r) => r.purpose === p && r.status === s)?.n || 0;
   const c = data.contacts || {};
   const w = data.warranties || {};
+  const advisor = c.requiere_asesor || 0;
 
   return (
     <div>
-      <div className="wa-card d-flex flex-wrap align-items-center justify-content-between" style={{ gap: 12 }}>
-        <div>
-          <span className={`wa-mode ${data.sendMode}`}>● {data.sendMode}</span>{" "}
-          <span className="text-muted small ml-2">{MODE_TEXT[data.sendMode]}</span>
-          <div className="small mt-2">
-            Meta: {data.metaConfigured ? <strong className="text-success">conectado</strong> : <strong className="text-danger">sin token</strong>}
-            {" · "}Número kioscos: <strong>{data.kioskNumber || "—"}</strong>
-            {" · "}Número/PBX venta en línea: <strong>{data.onlineNumber || "—"}</strong>
-            {" · "}Chatbot: {data.aiEnabled ? <strong className="text-success">activo ({data.aiProvider} {data.aiModel})</strong> : <strong>apagado</strong>}
+      <div className="wa-status-row">
+        <div className="wa-status">
+          <span className={`wa-dot ${data.metaConfigured && data.kioskNumber ? "ok" : "warn"}`} />
+          <div>
+            <div className="k">Número kioscos</div>
+            <div className="v">{data.kioskNumber || "Sin configurar"}{data.metaConfigured ? "" : " · falta token de Meta"}</div>
           </div>
         </div>
-        <div>
-          <Button size="sm" color="secondary" outline onClick={load} disabled={loading} className="mr-2">
-            Actualizar
-          </Button>
-          <Button size="sm" color="primary" onClick={() => onGo("settings")}>
-            Configuración
-          </Button>
+        <div className="wa-status">
+          <span className={`wa-dot ${data.metaConfigured && data.onlineNumber ? "ok" : "warn"}`} />
+          <div>
+            <div className="k">PBX venta en línea</div>
+            <div className="v">{data.onlineNumber || "Sin configurar"}</div>
+          </div>
+        </div>
+        <div className="wa-status">
+          <span className={`wa-dot ${data.aiEnabled ? "ok" : ""}`} />
+          <div>
+            <div className="k">Asistente IA</div>
+            <div className="v">
+              {data.aiEnabled ? `${data.aiProvider === "ANTHROPIC" ? "Claude" : data.aiProvider === "OPENAI" ? "OpenAI" : "Compatible"} · ${data.aiModel || "modelo por defecto"}` : "Apagado"}
+            </div>
+          </div>
         </div>
       </div>
 
       <div className="wa-kpis">
         <div className="wa-kpi">
-          <div className="k">Contactos</div>
-          <div className="v">{c.total || 0}</div>
-          <div className="s">{c.opt_in || 0} con permiso de promociones</div>
+          <div className="k">Facturas enviadas · 30 días</div>
+          <div className="v">{num(data.invoicesSent)}</div>
         </div>
+        <button type="button" className="wa-kpi" onClick={() => onGo("kiosk")}>
+          <div className="k">Garantías activas</div>
+          <div className="v">{num(w.activas)}</div>
+          <div className="s">{num(w.pendientes)} esperando factura</div>
+        </button>
         <div className="wa-kpi">
-          <div className="k">Kioscos</div>
-          <div className="v">{c.kiosco || 0}</div>
-          <div className="s">etiqueta KIOSCO</div>
+          <div className="k">Ofertas «combina con» · 30 días</div>
+          <div className="v">{num(data.crossSellSent)}</div>
+          <div className="s">{num(data.crossSellReplied)} respondieron</div>
         </div>
-        <div className="wa-kpi">
-          <div className="k">Venta en línea</div>
-          <div className="v">{c.venta_linea || 0}</div>
-          <div className="s">etiqueta VENTA_LINEA</div>
-        </div>
-        <div className="wa-kpi">
-          <div className="k">Garantías vigentes</div>
-          <div className="v">{w.activas || 0}</div>
-          <div className="s">{w.pendientes || 0} esperando factura</div>
-        </div>
-        <div className="wa-kpi" style={{ cursor: "pointer" }} onClick={() => onGo("conversations")}>
-          <div className="k">Requieren asesor</div>
-          <div className="v" style={{ color: (c.requiere_asesor || 0) > 0 ? "#a12d2d" : undefined }}>{c.requiere_asesor || 0}</div>
-          <div className="s">el bot se pausó para ellos</div>
-        </div>
-        <div className="wa-kpi" style={{ cursor: "pointer" }} onClick={() => onGo("log")}>
+        <button type="button" className="wa-kpi" onClick={() => onGo("conversations")}>
+          <div className="k">Conversaciones abiertas</div>
+          <div className="v">{num(data.openConversations)}</div>
+          <div className={`s ${advisor > 0 ? "warn" : ""}`}>{advisor > 0 ? `${advisor} esperan asesor` : "ninguna espera asesor"}</div>
+        </button>
+        <button type="button" className="wa-kpi" onClick={() => onGo("log")}>
           <div className="k">En cola</div>
-          <div className="v">{data.queued || 0}</div>
-          <div className="s">mensajes por enviar</div>
-        </div>
+          <div className="v">{num(data.queued)}</div>
+        </button>
+        <button type="button" className="wa-kpi" onClick={() => onGo("log")}>
+          <div className="k">Fallidos · 7 días</div>
+          <div className={`v ${data.failedWeek > 0 ? "bad" : ""}`}>{num(data.failedWeek)}</div>
+        </button>
       </div>
 
-      <div className="wa-card">
-        <h5>Mensajes de los últimos 30 días</h5>
-        {purposes.length === 0 ? (
-          <div className="text-muted small">Aún no hay mensajes.</div>
-        ) : (
-          <div className="table-responsive">
-            <table className="wa-table">
-              <thead>
-                <tr>
-                  <th>Tipo</th>
-                  {statuses.map((s) => (
-                    <th key={s} className="text-right">{WA_STATUS_LABEL[s] || s}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {purposes.map((p) => (
-                  <tr key={p}>
-                    <td>{WA_PURPOSE_LABEL[p] || p}</td>
-                    {statuses.map((s) => (
-                      <td key={s} className="num">{count(p, s) || ""}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="wa-card flush">
+        <div className="wa-card-head">
+          <h2 className="wa-card-title">Bitácora de mensajes</h2>
+          <div className="wa-row">
+            <button type="button" className="wa-btn sm" disabled={busy} onClick={() => act(processWaQueue, "Cola procesada.")}>
+              Procesar cola ahora
+            </button>
+            <button type="button" className="wa-btn sm" onClick={() => onGo("log")}>Ver todo</button>
           </div>
-        )}
+        </div>
+        <div className="wa-table-wrap">
+          <table className="wa-table">
+            <thead>
+              <tr>
+                <th>Hora</th>
+                <th>Número</th>
+                <th>Contacto</th>
+                <th>Propósito</th>
+                <th>Estado</th>
+                <th>Detalle</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {recent.length === 0 && (
+                <tr><td colSpan={7} className="empty">Sin mensajes en los últimos 7 días.</td></tr>
+              )}
+              {recent.map((m) => (
+                <tr key={m.id}>
+                  <td className="sub">{formatWaShort(m.sent_at || m.scheduled_at || m.created_at)}</td>
+                  <td>{m.channel === "KIOSCO" ? "Kioscos" : "PBX"}</td>
+                  <td>{m.contact_name || formatWaPhone(m.phone)}</td>
+                  <td>{WA_PURPOSE_LABEL[m.purpose] || m.purpose}</td>
+                  <td><span className={`wa-pill ${WA_STATUS_TONE[m.status] || ""}`}>{WA_STATUS_LABEL[m.status] || m.status}</span></td>
+                  <td className="wa-body-cell sub">{m.error || m.body || (m.template_name ? `Plantilla ${m.template_name}` : "")}</td>
+                  <td>
+                    {["FALLIDO", "OMITIDO"].includes(m.status) && m.direction === "OUT" && (
+                      <button type="button" className="wa-link" onClick={() => act(() => retryWaMessage(m.id), "Reencolado.")}>Reintentar</button>
+                    )}
+                    {m.status === "EN_COLA" && (
+                      <button type="button" className="wa-link danger" onClick={() => act(() => cancelWaMessage(m.id), "Cancelado.")}>Cancelar</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
