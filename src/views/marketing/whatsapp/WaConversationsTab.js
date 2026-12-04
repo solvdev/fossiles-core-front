@@ -187,6 +187,11 @@ function WaConversationsTab({ onChange }) {
                 return (
                   <div key={m.id} className={`wa-bubble ${k.cls} ${skipped ? "skipped" : ""}`}>
                     <span className="who">{k.who}</span>
+                    {m.msg_type === "IMAGE" && m.template_params && (
+                      <a className="wa-photo" href={m.template_params} target="_blank" rel="noopener noreferrer">
+                        <img src={m.template_params} alt={m.body || "Foto enviada"} loading="lazy" />
+                      </a>
+                    )}
                     <span className="txt">{m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}</span>
                     <span className="meta">
                       {formatWaDate(m.sent_at || m.scheduled_at || m.created_at)}

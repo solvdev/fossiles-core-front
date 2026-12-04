@@ -203,6 +203,17 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-preview .msg { background: #fff; border-radius: 4px 12px 12px 12px; padding: 10px 12px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; box-shadow: 0 1px 1px rgba(0, 0, 0, .08); }
 .wa-bot-test { background: #f8f7f4; border-radius: 10px; padding: 12px; min-height: 200px; max-height: 380px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .wa-bot-test .wa-bubble.user { align-self: flex-start; }
+/* Fotos que manda el bot y consultas que hizo al sistema */
+.wa-center .wa-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 6px; }
+.wa-center .wa-photos a { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; font-size: 11px; line-height: 1.25; }
+.wa-center .wa-photos img, .wa-center .wa-photo img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #fff; border: 1px solid var(--wa-line, #e5e2da); }
+.wa-center .wa-photo { display: block; width: 180px; max-width: 100%; margin-bottom: 4px; }
+.wa-center .wa-tools { margin-top: 6px; font-size: 12px; }
+.wa-center .wa-tools summary { cursor: pointer; color: var(--wa-muted, #6b6760); }
+.wa-center .wa-tool { margin-top: 6px; }
+.wa-center .wa-tool code { font-size: 11px; word-break: break-word; }
+.wa-center .wa-tool pre { white-space: pre-wrap; font-size: 11px; max-height: 160px; overflow: auto; background: #fff; border: 1px solid var(--wa-line, #e5e2da); border-radius: 6px; padding: 6px; margin: 4px 0 0; }
+
 
 /* Etiquetas del sistema (panel lateral de contactos) */
 .wa-tag-row { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--wa-line-soft); padding-top: 8px; }

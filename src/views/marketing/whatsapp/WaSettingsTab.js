@@ -131,9 +131,22 @@ function WaSettingsTab({ onSaved }) {
     setBotInput("");
     setBotBusy(true);
     try {
-      const r = await waTestBot({ conversation, phone: botPhone || null });
+      // Al modelo le llega lo mismo que en WhatsApp: las fotos que ya mandó quedan anotadas en su mensaje.
+      const payload = conversation
+        .filter((m) => !m.error)
+        .map((m) => ({
+          role: m.role,
+          content: m.photos?.length ? `${m.content}
+[Fotos enviadas: ${m.photos.map((p) => p.code).join(", ")}]` : m.content,
+        }));
+      const r = await waTestBot({ conversation: payload, phone: botPhone || null });
       setBotPrompt(r.systemPrompt || "");
-      setBotConversation([...conversation, r.ok ? { role: "assistant", content: r.reply } : { role: "assistant", content: r.error, error: true }]);
+      setBotConversation([
+        ...conversation,
+        r.ok
+          ? { role: "assistant", content: r.reply, photos: r.photos || [], tools: r.toolCalls || [], handoff: r.handoff }
+          : { role: "assistant", content: r.error, error: true, tools: r.toolCalls || [] },
+      ]);
     } catch (err) {
       showError(err.message);
     } finally {
@@ -321,7 +334,7 @@ function WaSettingsTab({ onSaved }) {
           <section className="wa-card wa-stack">
             <div>
               <h2 className="wa-card-title">Probar el bot</h2>
-              <div className="wa-help">Usa la configuración guardada y datos reales del sistema. No envía nada por WhatsApp.</div>
+              <div className="wa-help">Usa la configuración guardada. El bot consulta el sistema por su cuenta (catálogo, existencias, fotos, envíos, pedidos); aquí ves qué consultó. No envía nada por WhatsApp.</div>
             </div>
             <div className="wa-bot-test">
               {botConversation.length === 0 && <div className="wa-hint">Escribe como si fueras un cliente…</div>}
@@ -329,6 +342,28 @@ function WaSettingsTab({ onSaved }) {
                 <div key={i} className={`wa-bubble ${m.role === "user" ? "user" : "bot"} ${m.error ? "skipped" : ""}`}>
                   <span className="who">{m.role === "user" ? "Cliente" : m.error ? "Error" : "Asistente IA"}</span>
                   <span className="txt">{m.content}</span>
+                  {m.photos?.length > 0 && (
+                    <div className="wa-photos">
+                      {m.photos.map((p) => (
+                        <a key={p.code} href={p.url} target="_blank" rel="noopener noreferrer" title={p.caption}>
+                          <img src={p.url} alt={p.caption} loading="lazy" />
+                          <span>{p.caption}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {m.handoff && <span className="wa-pill warn">Pasaría a un asesor</span>}
+                  {m.tools?.length > 0 && (
+                    <details className="wa-tools">
+                      <summary>Consultó el sistema {m.tools.length} {m.tools.length === 1 ? "vez" : "veces"}</summary>
+                      {m.tools.map((t, j) => (
+                        <div key={j} className="wa-tool">
+                          <code>{t.tool}({Object.entries(t.args || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ")})</code>
+                          <pre>{t.result}</pre>
+                        </div>
+                      ))}
+                    </details>
+                  )}
                 </div>
               ))}
               {botBusy && <Spinner size="sm" />}
@@ -346,7 +381,7 @@ function WaSettingsTab({ onSaved }) {
             </div>
             {botPrompt && (
               <details>
-                <summary className="wa-hint" style={{ cursor: "pointer" }}>Ver lo que recibió el modelo (instrucciones, productos e historial)</summary>
+                <summary className="wa-hint" style={{ cursor: "pointer" }}>Ver las instrucciones que recibió el modelo</summary>
                 <Input type="textarea" rows={12} readOnly value={botPrompt} className="mt-2 small" />
               </details>
             )}
