@@ -200,7 +200,7 @@ export default function CostingMaterialsTab({ onSaved, notify }) {
                     <span className="cst-code">{m.name}</span>
                     <span className="cst-sub">
                       {m.sku}
-                      {m.leather ? " · cuero (lo fija el promedio de proveedores)" : ""}
+                      {m.leather ? " · cuero (costo promedio ponderado de recepciones)" : ""}
                     </span>
                   </th>
                   <td>{m.supplierName || <span className="kfin-muted">Sin proveedor</span>}</td>

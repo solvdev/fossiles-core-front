@@ -34,8 +34,13 @@ const send = async (method, path, body, fallback) =>
 
 export const getCostingSettings = () => get("/settings", "No se pudieron cargar los ajustes de costos.");
 
-/** { pricePerSqft, isDefault, suppliers } */
-export const getLeatherPrice = () => get("/leather-price", "No se pudo cargar el precio del cuero.");
+/** { pricePerSqft, isDefault, suppliers, materialId?, avgCost?, costSource? } */
+export const getLeatherPrice = ({ materialId } = {}) => {
+  const q = new URLSearchParams();
+  if (materialId !== undefined && materialId !== null && materialId !== "") q.append("materialId", String(materialId));
+  const raw = q.toString();
+  return get(`/leather-price${raw ? `?${raw}` : ""}`, "No se pudo cargar el precio del cuero.");
+};
 
 /** body: { prices: [{ supplierId?, supplierName, pricePerSqft, active }], applyToMaterials } */
 export const saveLeatherPrices = (body) =>

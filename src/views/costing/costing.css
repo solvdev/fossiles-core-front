@@ -59,6 +59,7 @@
 
 /* Tabla */
 .kfin.cst .cst-table-wrap { overflow: auto; max-height: calc(100vh - 330px); min-height: 240px; border: 1px solid var(--kfin-line); border-radius: 8px; }
+.kfin.cst .cst-table-wrap--inline { max-height: 360px; min-height: 0; }
 .kfin.cst .cst-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8rem; }
 .kfin.cst .cst-table th {
   position: sticky; top: 0; z-index: 2; background: #f8f7f4; color: var(--kfin-ink-2); font-size: 0.68rem;

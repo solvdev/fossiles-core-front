@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { fmtMoney, fmtNumber, fmtDateEs } from "utils/financeFormat";
-import { stockTone } from "./leatherModel";
+import { displayStockValue, stockTone } from "./leatherModel";
 
 const SORTS = {
   name: (a, b) => String(a.name || "").localeCompare(String(b.name || "")),
   stock: (a, b) => Number(b.stockFt2 || 0) - Number(a.stockFt2 || 0),
-  value: (a, b) => Number(b.stockValue || 0) - Number(a.stockValue || 0),
+  value: (a, b) => Number(displayStockValue(b) || 0) - Number(displayStockValue(a) || 0),
   delivered: (a, b) => Number(b.deliveredFt2 || 0) - Number(a.deliveredFt2 || 0),
   pending: (a, b) => Number(b.pendingFt2 || 0) - Number(a.pendingFt2 || 0),
   coverage: (a, b) => (a.coverageDays ?? 1e9) - (b.coverageDays ?? 1e9),
@@ -69,7 +69,7 @@ export default function LeatherStockPanel({ rows, loading, onReceive, onKardex, 
       filtered.reduce(
         (acc, r) => ({
           stock: acc.stock + Number(r.stockFt2 || 0),
-          value: acc.value + Number(r.stockValue || 0),
+          value: acc.value + Number(displayStockValue(r) || 0),
           rec: acc.rec + Number(r.receivedFt2 || 0),
           del: acc.del + Number(r.deliveredFt2 || 0),
           delValue: acc.delValue + Number(r.deliveredValue || 0),
@@ -222,7 +222,7 @@ export default function LeatherStockPanel({ rows, loading, onReceive, onKardex, 
                         <span style={{ width: `${Math.max(0, Math.min(100, (Number(r.stockFt2) / maxStock) * 100))}%` }} />
                       </span>
                     </td>
-                    <td className="is-num">{fmtMoney(r.stockValue)}</td>
+                    <td className="is-num">{fmtMoney(displayStockValue(r))}</td>
                     <td className="is-num">
                       {Number(r.receivedFt2) > 0 ? <span className="lc-in">+{fmtNumber(r.receivedFt2)}</span> : <span className="kfin-muted">—</span>}
                     </td>
