@@ -157,8 +157,8 @@ function WaKioskTab() {
         <div className="wa-card">
           <h5>1. Factura + garantía (al certificar la venta)</h5>
           <div className="wa-help">
-            En el cobro del POS el vendedor marca «Enviar factura y garantía por WhatsApp» con el celular del cliente. Al
-            certificarse la factura sale la plantilla configurada en Configuración con estas variables:
+            Automático: toda venta de kiosco con celular del cliente recibe, al certificarse la factura, la plantilla
+            configurada en Configuración con estas variables:
           </div>
           <div className="wa-template-hint">
             {"{{1}}"} primer nombre · {"{{2}}"} serie-número de factura · {"{{3}}"} total · {"{{4}}"} garantía vigente hasta ·

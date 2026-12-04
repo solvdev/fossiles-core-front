@@ -88,7 +88,6 @@ function PosCheckoutModal({
   const [customerName, setCustomerName] = useState("CONSUMIDOR FINAL");
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoicePhone, setInvoicePhone] = useState("");
-  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [whatsappName, setWhatsappName] = useState("");
   const [invoiceContactError, setInvoiceContactError] = useState("");
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
@@ -159,7 +158,6 @@ function PosCheckoutModal({
     setCustomerName("CONSUMIDOR FINAL");
     setInvoiceEmail("");
     setInvoicePhone("");
-    setWhatsappOptIn(false);
     setWhatsappName("");
     setInvoiceContactError("");
     setTaxLookupError("");
@@ -404,7 +402,6 @@ function PosCheckoutModal({
           : String(customerName || "").trim(),
       invoiceEmail: normalizedEmail || null,
       invoicePhone: String(invoicePhone || "").trim() || null,
-      whatsappOptIn: Boolean(whatsappOptIn && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       whatsappName: String(whatsappName || "").trim() || null,
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
@@ -592,30 +589,16 @@ function PosCheckoutModal({
             disabled={saving}
           />
           {String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
-            <div className="mt-2 p-2 rounded" style={{ background: "#eef7f1", border: "1px solid #cfe9d8" }}>
-              <div className="form-check mb-1">
-                <label className="form-check-label small" style={{ cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    className="form-check-input"
-                    checked={whatsappOptIn}
-                    onChange={(e) => setWhatsappOptIn(e.target.checked)}
-                    disabled={saving}
-                  />
-                  <span className="form-check-sign" />
-                  <strong>Enviar factura y garantía de 3 meses por WhatsApp</strong>
-                </label>
-              </div>
-              <small className="text-muted d-block">
-                Pregúntele al cliente: también podrá recibir ofertas de productos que combinen con su compra.
-              </small>
-              {whatsappOptIn && normalizeNit(customerTaxId) === "CF" && (
+            <div className="mt-2 p-2 rounded small" style={{ background: "#eef7f1", border: "1px solid #cfe9d8" }}>
+              <i className="fa fa-whatsapp mr-1" style={{ color: "#1f8f4e" }} />
+              Al certificar, el cliente recibe por WhatsApp su factura y su garantía de 3 meses.
+              {normalizeNit(customerTaxId) === "CF" && (
                 <Input
                   bsSize="sm"
                   className="mt-1"
                   value={whatsappName}
                   onChange={(e) => setWhatsappName(e.target.value)}
-                  placeholder="Nombre del cliente para el mensaje (opcional)"
+                  placeholder="Nombre del cliente para saludarlo (opcional)"
                   disabled={saving}
                 />
               )}
