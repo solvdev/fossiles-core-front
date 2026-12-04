@@ -39,7 +39,11 @@ export const FINANCE_GLOSSARY = [
     definition:
       "Bono de la encargada por lo que logró el kiosco: Q500 si llega al 90 % de su meta y Q800 si llega al 100 %. Es un monto fijo (no se configura), va aparte de la comisión de venta y se carga desde septiembre 2026. Sin meta definida no hay bono.",
   },
-  { term: "Comisión de tarjeta", definition: "Ventas × % de comisión de tarjeta." },
+  {
+    term: "Comisión de tarjeta",
+    definition:
+      "Lo cobrado con tarjeta × % de comisión de tarjeta. Con POS cuenta solo lo pagado con tarjeta (ventas con tarjeta + la parte con tarjeta de los pagos mixtos; efectivo y transferencia no). En días anteriores al POS no se sabe la forma de pago y se usa toda la venta, como en los Excel.",
+  },
   { term: "IVA", definition: "Ventas × % de IVA (carga de IVA sobre las ventas)." },
   {
     term: "Costos fijos",
