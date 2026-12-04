@@ -99,6 +99,10 @@ function AccountingEntries() {
       EMPLOYEE_CHARGE: { color: "info", text: "Compra de colaborador" },
       EMPLOYEE_CHARGE_PAYMENT: { color: "success", text: "Pago de compra de colaborador" },
       EMPLOYEE_CHARGE_CANCELLATION: { color: "danger", text: "Anulación de compra de colaborador" },
+      SUPPLIER_PAYMENT: { color: "success", text: "Pago a proveedor" },
+      SUPPLIER_PAYMENT_VOID: { color: "danger", text: "Anulación de pago a proveedor" },
+      MANUAL_ENTRY: { color: "primary", text: "Partida manual" },
+      MANUAL_ENTRY_VOID: { color: "danger", text: "Anulación de partida manual" },
     };
     const typeInfo = typeMap[type] || { color: "secondary", text: type };
     return <Badge color={typeInfo.color}>{typeInfo.text}</Badge>;
@@ -273,6 +277,10 @@ function AccountingEntries() {
                       <option value="EMPLOYEE_CHARGE">Compra de colaborador</option>
                       <option value="EMPLOYEE_CHARGE_PAYMENT">Pago de compra de colaborador</option>
                       <option value="EMPLOYEE_CHARGE_CANCELLATION">Anulación de compra de colaborador</option>
+                      <option value="SUPPLIER_PAYMENT">Pago a proveedor</option>
+                      <option value="SUPPLIER_PAYMENT_VOID">Anulación de pago a proveedor</option>
+                      <option value="MANUAL_ENTRY">Partida manual</option>
+                      <option value="MANUAL_ENTRY_VOID">Anulación de partida manual</option>
                     </Input>
                   </FormGroup>
                 </Col>

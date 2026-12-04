@@ -9,6 +9,7 @@ import { specialDeskName } from "utils/deskSupervisorDisplay";
 import { formatDateGt } from "utils/dateTimeHelper";
 import { showError, showSuccess } from "utils/notificationHelper";
 import { concordar, contar } from "utils/textHelper";
+import useLeatherByMaterials from "hooks/useLeatherByMaterials";
 
 const fmt = (n) => (Math.round((n || 0) * 10) / 10).toFixed(1);
 const hoursOf = (item, qty) => qty * (item.prdTimePerUnit || 0.1);
@@ -157,6 +158,8 @@ export default function MaquilaPanel({ planner }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   /** El cuero sale de nuestra bodega al maquilador: se descuenta al enviar. */
   const [deliverLeather, setDeliverLeather] = useState(true);
+  // Con la requisición encendida el cuero del maquilador también lo entrega Materiales.
+  const { byMaterials: cueroPorMateriales } = useLeatherByMaterials();
   const [sending, setSending] = useState(false);
   const detailRef = useRef(null);
 
@@ -260,12 +263,13 @@ export default function MaquilaPanel({ planner }) {
       const res = await sendToMaquila({
         date,
         desk: maquila.desk,
-        deliverLeather,
+        deliverLeather: deliverLeather && !cueroPorMateriales,
         orders: load.rows.map((r) => ({ productionOrderId: r.order.id, items: r.lines })),
       });
       const created = res?.created || [];
       const codes = created.map((c) => c.code).join(", ");
-      const leatherText = !res?.leatherDelivered ? " El cuero queda pendiente de entregar en «Por troquelar»."
+      const leatherText = cueroPorMateriales ? " El cuero lo entrega Materiales por requisición."
+        : !res?.leatherDelivered ? " El cuero queda pendiente de entregar en «Por troquelar»."
         : res?.leatherFt2 > 0 ? ` Se descontaron ${fmt(res.leatherFt2)} ft² de cuero del kardex.`
           : " Cuero marcado como entregado.";
       showSuccess(`Se ${concordar(created.length, "creó", "crearon")} ${contar(created.length, "tarea")} con `
@@ -548,6 +552,13 @@ export default function MaquilaPanel({ planner }) {
           <p className="dp-small mb-2">
             Total {load.units} u · {fmt(load.hours)} h. Estas unidades dejan de estar por repartir en sus OPs.
           </p>
+          {cueroPorMateriales ? (
+            <div className="mb-0" style={{ padding: "10px 12px", borderRadius: 8, background: "#fff4e5", border: "1px solid #f0c36d" }}>
+              <b>El cuero lo entrega Materiales</b>
+              <br />
+              <small>Las tareas quedan en «Cuero por entregar» de Entrega de Materiales, que entrega los pies² exactos con su vale.</small>
+            </div>
+          ) : (
           <label className="d-flex align-items-start mb-0" style={{ gap: 8, padding: "10px 12px", borderRadius: 8,
             background: deliverLeather ? "#f4ecf8" : "#fff4e5", border: `1px solid ${deliverLeather ? "#c9b3d6" : "#f0c36d"}` }}>
             <input
@@ -565,6 +576,7 @@ export default function MaquilaPanel({ planner }) {
               </small>
             </span>
           </label>
+          )}
         </ModalBody>
         <ModalFooter>
           <Button outline disabled={sending} onClick={() => setConfirmOpen(false)}>Volver</Button>

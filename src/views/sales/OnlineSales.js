@@ -12,7 +12,8 @@ import {
   getOnlineSalesByDate, getOnlineSalesByDateRange, getOnlineSalesByShipment, getDailySummary,
   getEligibleForProduction, createProductionOrderFromSales, processFulfillment,
   previewFulfillment, getSaleItemsPreview, resolveMixedSale,
-  importOnlineSales, returnOnlineSale, voidOnlineSale, cancelOnlineSaleDispatch, registerOnlineSaleShipment,
+  importOnlineSales, returnOnlineSale, voidOnlineSale, previewVoidOnlineSale, cancelOnlineSaleDispatch,
+  registerOnlineSaleShipment,
   getReturnInventory, getReturnEvents, getReturnForPrint,
   createOnlineSaleExchange, searchOnlineSaleShipments,
   PAYMENT_METHODS, SALESPERSONS, SOCIAL_NETWORKS, SHIPPING_CARRIERS, SALE_STATUSES
@@ -242,7 +243,7 @@ const getSocialIcon = (sn, withLabel = false) => {
   const found = SOCIAL_NETWORKS.find(s => s.value === sn);
   if (!found) return sn;
   if (withLabel) return <span style={{ color: found.color, fontWeight: 600 }}>{found.icon} {found.label}</span>;
-  return <span className="ol-social" title={found.label} role="img" aria-label={found.label}>{found.icon}</span>;
+  return <span className="ol-social" title={found.label} role="img" aria-label={found.label}>{found.icon}{found.tag && <sup className="ol-social-tag">{found.tag}</sup>}</span>;
 };
 
 // Transporte con color: motorista amarillo, Forza naranja, Guatex celeste.
@@ -283,6 +284,11 @@ const CSV_CARRIER_MAP = {
 
 const CSV_SOCIAL_MAP = {
   "whatsapp": "WHATSAPP",
+  "whatsapp 1": "WHATSAPP",
+  "whatsapp1": "WHATSAPP",
+  "whatsapp 2": "WHATSAPP_2",
+  "whatsapp2": "WHATSAPP_2",
+  "whatsapp_2": "WHATSAPP_2",
   "facebook": "FACEBOOK",
   "instagram": "INSTAGRAM",
   "pagina web": "WEB",
@@ -571,6 +577,16 @@ function ColorSelector({ colors, value, onChange }) {
   );
 }
 
+/** Situación de cada producto al anular (ver GET /online-sales/{id}/void-preview). */
+const VOID_SITUATIONS = {
+  SALIO_DE_BODEGA: { label: "Salió de bodega", color: "info" },
+  EN_BODEGA_PT: { label: "Producido, en Bodega PT", color: "success" },
+  PRODUCIDO_SIN_RECIBIR: { label: "Producido, sin recibir en bodega", color: "primary" },
+  EN_DEVOLUCIONES: { label: "Ya en Devoluciones", color: "secondary" },
+  NO_PRODUCIDO: { label: "No se ha producido", color: "warning" },
+  SIN_MOVIMIENTO: { label: "Sin producir ni salir de bodega", color: "light" },
+};
+
 // ─── Componente Principal ────────────────────────────────────────
 
 function OnlineSales() {
@@ -655,6 +671,11 @@ function OnlineSales() {
   const [returnReason, setReturnReason] = useState("");
   const [returnCondition, setReturnCondition] = useState("BUENO");
   const [voidReason, setVoidReason] = useState("");
+  const [voidPreview, setVoidPreview] = useState(null);
+  const [voidPreviewLoading, setVoidPreviewLoading] = useState(false);
+  const [voidPreviewError, setVoidPreviewError] = useState("");
+  const [voidDestination, setVoidDestination] = useState("");
+  const [voidSubmitting, setVoidSubmitting] = useState(false);
   const [cancelDispatchReason, setCancelDispatchReason] = useState("");
   const [felInvoiceLoadingId, setFelInvoiceLoadingId] = useState(null);
   const [felXmlDownloading, setFelXmlDownloading] = useState(false);
@@ -1388,6 +1409,21 @@ function OnlineSales() {
   // Cálculo automático para multi-items
   // Neto = suma de subtotales de productos (precio sin envío)
   // Total = Neto + Envío
+  // Lo que ya pasó afuera no se cambia desde «Editar» (el servidor también lo rechaza).
+  const editLocks = (() => {
+    const sale = editingId ? sales.find(s => s.id === editingId) : null;
+    if (!sale) return { items: "", date: "", nit: "" };
+    const out = ["ENVIADO", "ENTREGADO", "DEVOLUCION", "ANULADA", "CANCELADO"].includes(String(sale.status || "").toUpperCase());
+    const fel = sale.invoiceStatus === "CERTIFIED";
+    const outWhy = out ? `La venta ya está ${statusOf(sale.status).label || sale.status}.` : "";
+    const felWhy = fel ? "La venta ya tiene factura FEL certificada (se corrige con nota de crédito)." : "";
+    return {
+      items: outWhy || felWhy || (sale.productionOrderId ? "La venta ya tiene orden de producción." : ""),
+      date: outWhy,
+      nit: felWhy,
+    };
+  })();
+
   const computedShipping = getShippingCost(formData.paymentMethod);
   const effectiveShipping = (() => {
     const v = parseFloat(formData.shippingCost);
@@ -1654,21 +1690,43 @@ function OnlineSales() {
     }
   };
 
-  const openVoidModal = (saleId) => {
+  const openVoidModal = async (saleId) => {
     setActionSaleId(saleId);
     setVoidReason("");
+    setVoidDestination("");
+    setVoidPreview(null);
+    setVoidPreviewError("");
     setShowVoidModal(true);
+    setVoidPreviewLoading(true);
+    try {
+      setVoidPreview(await previewVoidOnlineSale(saleId));
+    } catch (e) {
+      setVoidPreviewError(e.message);
+    } finally {
+      setVoidPreviewLoading(false);
+    }
   };
 
+  const voidNeedsDestination = !!(voidPreview && voidPreview.requiresDestination);
+  const canConfirmVoid = !!voidPreview && voidPreview.canVoid && !voidPreviewLoading && !voidSubmitting
+    && (!voidNeedsDestination || !!voidDestination);
+
   const handleVoid = async () => {
-    if (!actionSaleId) return;
+    if (!actionSaleId || !canConfirmVoid) return;
+    setVoidSubmitting(true);
     try {
-      await voidOnlineSale(actionSaleId, voidReason);
-      showNotification("Venta ANULADA. Si había stock preparado/despachado, regresó a bodega de devoluciones.");
+      await voidOnlineSale(actionSaleId, voidReason, voidNeedsDestination ? voidDestination : null);
+      const units = voidPreview.unitsToReturn || 0;
+      const where = voidDestination === "PT" ? "Bodega PT" : "Devoluciones";
+      showNotification(units > 0
+        ? `Venta ANULADA. ${units} pieza(s) regresaron a ${where}.`
+        : "Venta ANULADA. No había producto que regresar a bodega.");
       setShowVoidModal(false);
       loadSales();
     } catch (e) {
       setError(e.message);
+    } finally {
+      setVoidSubmitting(false);
     }
   };
 
@@ -4151,6 +4209,16 @@ function OnlineSales() {
           {editingId ? "Editar Venta" : "Nueva Venta Online"}
         </ModalHeader>
         <ModalBody>
+          {(editLocks.items || editLocks.nit) && (
+            <Alert color="warning" className="py-2" style={{ fontSize: 13 }}>
+              {[...new Set([editLocks.items, editLocks.date, editLocks.nit].filter(Boolean))].join(" ")}
+              {" "}Por eso {[
+                editLocks.items && "los productos",
+                editLocks.date && "la fecha",
+                editLocks.nit && "el NIT",
+              ].filter(Boolean).join(", ")} no se pueden cambiar.
+            </Alert>
+          )}
           <Row>
             <Col md="6">
               <FormGroup>
@@ -4164,7 +4232,8 @@ function OnlineSales() {
             <Col md="3">
               <FormGroup>
                 <Label className="font-weight-bold">Fecha</Label>
-                <Input type="date" value={formData.saleDate}
+                <Input type="date" value={formData.saleDate} disabled={Boolean(editLocks.date)}
+                  title={editLocks.date || undefined}
                   onChange={e => setFormData(prev => ({ ...prev, saleDate: e.target.value }))} />
               </FormGroup>
             </Col>
@@ -4227,7 +4296,8 @@ function OnlineSales() {
             <Col md="3">
               <FormGroup>
                 <Label>Factura (NIT / CF)</Label>
-                <Input value={formData.invoiceTaxId}
+                <Input value={formData.invoiceTaxId} disabled={Boolean(editLocks.nit)}
+                  title={editLocks.nit || undefined}
                   onChange={e => setFormData(prev => ({ ...prev, invoiceTaxId: e.target.value }))}
                   placeholder="NIT o CF" />
               </FormGroup>
@@ -4235,6 +4305,8 @@ function OnlineSales() {
           </Row>
 
           <hr />
+          <fieldset disabled={Boolean(editLocks.items)} title={editLocks.items || undefined}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: editLocks.items ? 0.7 : 1 }}>
           <h6 className="text-muted mb-2">
             PRODUCTOS
             <Button color="success" size="sm" className="ml-2" onClick={addItem}
@@ -4307,6 +4379,7 @@ function OnlineSales() {
               </Row>
             </div>
           ))}
+          </fieldset>
           <Row className="mt-2">
             <Col md="4">
               <div style={{ fontSize: 13 }}>
@@ -4921,15 +4994,85 @@ function OnlineSales() {
       </Modal>
 
       {/* ═══ MODAL ANULACIÓN ═══ */}
-      <Modal isOpen={showVoidModal} toggle={() => setShowVoidModal(false)}>
+      <Modal isOpen={showVoidModal} toggle={() => setShowVoidModal(false)} size="lg">
         <ModalHeader toggle={() => setShowVoidModal(false)}>
-          ❌ Anular Venta
+          ❌ Anular Venta{voidPreview && voidPreview.saleNumber ? ` #${voidPreview.saleNumber}` : ""}
         </ModalHeader>
         <ModalBody>
-          <p className="text-muted mb-3">
-            La venta se marcará como anulada. Si ya se había descontado inventario (preparación o despacho),
-            ese stock regresará a la <strong>bodega de devoluciones</strong>.
-          </p>
+          {voidPreviewLoading && (
+            <div className="text-muted mb-3"><Spinner size="sm" /> Revisando qué pasa con el producto…</div>
+          )}
+          {voidPreviewError && <Alert color="danger">{voidPreviewError}</Alert>}
+          {voidPreview && !voidPreview.canVoid && (
+            <Alert color="warning">{voidPreview.blockReason}</Alert>
+          )}
+          {voidPreview && voidPreview.canVoid && (
+            <>
+              <h6 className="mb-2">¿Qué pasa con el producto?</h6>
+              <Table size="sm" bordered responsive className="mb-2">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th className="text-center">Cant.</th>
+                    <th>Situación</th>
+                    <th>Al anular</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(voidPreview.lines || []).map((l, i) => {
+                    const sit = VOID_SITUATIONS[l.situation] || { label: l.situation, color: "secondary" };
+                    return (
+                      <tr key={i}>
+                        <td>
+                          <div>{l.productCode ? `${l.productCode} · ` : ""}{l.productName || "—"}</div>
+                          <small className="text-muted">
+                            {[l.colorName, l.size ? `Talla ${l.size}` : null].filter(Boolean).join(" · ")}
+                          </small>
+                        </td>
+                        <td className="text-center">{l.quantity}</td>
+                        <td>
+                          <Badge color={sit.color}>{sit.label}</Badge>
+                          {l.source && <div><small className="text-muted">{l.source}</small></div>}
+                        </td>
+                        <td>
+                          <small>
+                            {l.returnsToWarehouse
+                              ? <strong>Regresa a {voidDestination === "PT" ? "Bodega PT"
+                                : voidDestination === "DEVOLUCIONES" ? "Devoluciones" : "la bodega que elija"}</strong>
+                              : l.detail}
+                          </small>
+                          {l.returnsToWarehouse && <div><small className="text-muted">{l.detail}</small></div>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+              <p className="text-muted small mb-3">{voidPreview.summary}</p>
+
+              {voidNeedsDestination && (
+                <FormGroup tag="fieldset" className="mb-3">
+                  <Label className="font-weight-bold">
+                    ¿A qué bodega regresan las {voidPreview.unitsToReturn} pieza(s)?
+                  </Label>
+                  <FormGroup check>
+                    <Label check>
+                      <Input type="radio" name="voidDestination" checked={voidDestination === "PT"}
+                        onChange={() => setVoidDestination("PT")} />{" "}
+                      <strong>Bodega PT</strong> — el producto está bien y vuelve a estar disponible para vender.
+                    </Label>
+                  </FormGroup>
+                  <FormGroup check>
+                    <Label check>
+                      <Input type="radio" name="voidDestination" checked={voidDestination === "DEVOLUCIONES"}
+                        onChange={() => setVoidDestination("DEVOLUCIONES")} />{" "}
+                      <strong>Devoluciones</strong> — queda aparte para revisarlo.
+                    </Label>
+                  </FormGroup>
+                </FormGroup>
+              )}
+            </>
+          )}
           <FormGroup>
             <Label>Razón de la anulación</Label>
             <Input type="textarea" rows={3} value={voidReason}
@@ -4939,7 +5082,10 @@ function OnlineSales() {
         </ModalBody>
         <ModalFooter>
           <Button color="secondary" onClick={() => setShowVoidModal(false)}>Cancelar</Button>
-          <Button color="danger" onClick={handleVoid}>Confirmar Anulación</Button>
+          <Button color="danger" onClick={handleVoid} disabled={!canConfirmVoid}
+            title={voidNeedsDestination && !voidDestination ? "Elija a qué bodega regresa el producto" : undefined}>
+            {voidSubmitting ? <Spinner size="sm" /> : "Confirmar Anulación"}
+          </Button>
         </ModalFooter>
       </Modal>
 

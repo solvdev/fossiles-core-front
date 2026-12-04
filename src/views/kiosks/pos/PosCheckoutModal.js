@@ -88,6 +88,7 @@ function PosCheckoutModal({
   const [customerName, setCustomerName] = useState("CONSUMIDOR FINAL");
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoicePhone, setInvoicePhone] = useState("");
+  const [whatsappName, setWhatsappName] = useState("");
   const [invoiceContactError, setInvoiceContactError] = useState("");
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
   const [taxLookupError, setTaxLookupError] = useState("");
@@ -157,6 +158,7 @@ function PosCheckoutModal({
     setCustomerName("CONSUMIDOR FINAL");
     setInvoiceEmail("");
     setInvoicePhone("");
+    setWhatsappName("");
     setInvoiceContactError("");
     setTaxLookupError("");
     setRequestInvoice(false);
@@ -400,6 +402,7 @@ function PosCheckoutModal({
           : String(customerName || "").trim(),
       invoiceEmail: normalizedEmail || null,
       invoicePhone: String(invoicePhone || "").trim() || null,
+      whatsappName: String(whatsappName || "").trim() || null,
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
     });
@@ -585,6 +588,44 @@ function PosCheckoutModal({
             placeholder="Ej. 50212345678"
             disabled={saving}
           />
+          {String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
+            <div
+              className="mt-2 rounded"
+              style={{ background: "#e3f3ec", border: "1px solid #b5dec9", padding: "12px 14px", color: "#0a4f39" }}
+            >
+              <div className="d-flex" style={{ gap: 10 }}>
+                <i className="fa fa-whatsapp" style={{ color: "#0b6e4f", fontSize: 20, marginTop: 1 }} aria-hidden="true" />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>
+                    Al certificar, el cliente recibe por WhatsApp su factura y su garantía de 3 meses.
+                  </div>
+                  <div className="small" style={{ color: "#245e49" }}>
+                    Unos días después le llega una oferta de algo que combina con lo que compró.
+                  </div>
+                </div>
+              </div>
+              {normalizeNit(customerTaxId) === "CF" && (
+                <>
+                  <Label for="pos-wa-name" className="small mb-1 mt-2" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    Nombre para el saludo (opcional)
+                  </Label>
+                  <Input
+                    id="pos-wa-name"
+                    className="kiosk-pos-input-lg"
+                    value={whatsappName}
+                    onChange={(e) => setWhatsappName(e.target.value)}
+                    placeholder="Ej. María"
+                    disabled={saving}
+                  />
+                </>
+              )}
+            </div>
+          )}
+          {String(invoicePhone || "").replace(/\D/g, "").length < 8 && (
+            <div className="mt-2 small text-muted">
+              Con el celular, el cliente recibe su factura y su garantía por WhatsApp. Sin celular, la venta sigue igual.
+            </div>
+          )}
           {invoiceContactError && <div className="text-danger small mt-1">{invoiceContactError}</div>}
           <div className="text-muted small mt-2">
             Al confirmar se genera la venta y se certifica la factura electrónica de una vez.

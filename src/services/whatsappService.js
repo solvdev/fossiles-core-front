@@ -1,0 +1,167 @@
+import { getAuthHeader } from "./authService";
+
+/**
+ * Marketing > WhatsApp y Chatbot. Base: /api/whatsapp.
+ * Kioscos: factura + garantía y remarketing por reglas. Venta en línea: campañas y chatbot de IA (OpenAI / Claude).
+ */
+
+const API_URL = process.env.REACT_APP_API_URL || "http://localhost:8080/api";
+const BASE = `${API_URL}/whatsapp`;
+
+const parseJson = async (response, fallbackMessage) => {
+  if (response.ok) {
+    if (response.status === 204) return null;
+    return response.json().catch(() => null);
+  }
+  const errorData = await response.json().catch(() => ({}));
+  throw new Error(errorData.message || errorData.error || errorData.detail || fallbackMessage);
+};
+
+const qs = (params = {}) => {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") search.append(key, value);
+  });
+  const text = search.toString();
+  return text ? `?${text}` : "";
+};
+
+const get = async (path, params, message) => {
+  const response = await fetch(`${BASE}${path}${qs(params)}`, { headers: getAuthHeader() });
+  return parseJson(response, message);
+};
+
+const send = async (method, path, body, message) => {
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...getAuthHeader() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return parseJson(response, message);
+};
+
+export const getWaOverview = () => get("/overview", {}, "No se pudo cargar el resumen.");
+
+// Configuración
+export const getWaSettings = () => get("/settings", {}, "No se pudo cargar la configuración.");
+export const saveWaSettings = (values) => send("PUT", "/settings", values, "No se pudo guardar la configuración.");
+export const clearWaSecret = (key) => send("DELETE", `/settings/secret/${key}`, undefined, "No se pudo quitar el secreto.");
+export const waTestSend = (body) => send("POST", "/test-send", body, "No se pudo enviar la prueba.");
+export const waTestBot = (body) => send("POST", "/bot/test", body, "No se pudo probar el bot.");
+
+// Bitácora / cola
+export const getWaMessages = (params) => get("/messages", params, "No se pudo cargar la bitácora.");
+export const retryWaMessage = (id) => send("POST", `/messages/${id}/retry`, undefined, "No se pudo reintentar.");
+export const cancelWaMessage = (id) => send("POST", `/messages/${id}/cancel`, undefined, "No se pudo cancelar.");
+export const processWaQueue = () => send("POST", "/queue/process", undefined, "No se pudo procesar la cola.");
+
+// Conversaciones
+export const getWaConversations = (params) => get("/conversations", params, "No se pudieron cargar las conversaciones.");
+export const getWaThread = (contactId) => get(`/conversations/${contactId}`, {}, "No se pudo cargar la conversación.");
+export const replyWaThread = (contactId, text) =>
+  send("POST", `/conversations/${contactId}/reply`, { text }, "No se pudo enviar el mensaje.");
+export const setWaBotPaused = (contactId, paused) =>
+  send("POST", `/conversations/${contactId}/bot`, { paused }, "No se pudo cambiar el bot.");
+
+// Contactos
+export const getWaContacts = (params) => get("/contacts", params, "No se pudieron cargar los contactos.");
+export const updateWaContact = (id, body) => send("PUT", `/contacts/${id}`, body, "No se pudo guardar el contacto.");
+export const importWaContacts = (months, optInOnlineWhatsapp) =>
+  send("POST", `/contacts/import${qs({ months, optInOnlineWhatsapp })}`, undefined, "No se pudieron importar los contactos.");
+export const getWaTags = () => get("/tags", {}, "No se pudieron cargar las etiquetas.");
+
+// Kioscos: reglas y garantías
+export const getWaRules = () => get("/rules", {}, "No se pudieron cargar las reglas.");
+export const saveWaRule = (id, body) =>
+  id ? send("PUT", `/rules/${id}`, body, "No se pudo guardar la regla.") : send("POST", "/rules", body, "No se pudo crear la regla.");
+export const deleteWaRule = (id) => send("DELETE", `/rules/${id}`, undefined, "No se pudo borrar la regla.");
+export const getWaWarranties = (search) => get("/warranties", { search }, "No se pudieron cargar las garantías.");
+export const lookupWaProducts = (q) => get("/lookup/products", { q }, "No se pudieron buscar productos.");
+export const lookupWaCategories = () => get("/lookup/categories", {}, "No se pudieron cargar las categorías.");
+
+// Campañas
+export const getWaCampaigns = () => get("/campaigns", {}, "No se pudieron cargar las campañas.");
+export const saveWaCampaign = (id, body) =>
+  id
+    ? send("PUT", `/campaigns/${id}`, body, "No se pudo guardar la campaña.")
+    : send("POST", "/campaigns", body, "No se pudo crear la campaña.");
+export const getWaAudience = (tags, mode) => get("/campaigns/audience", { tags, mode }, "No se pudo calcular la audiencia.");
+export const launchWaCampaign = (id) => send("POST", `/campaigns/${id}/launch`, undefined, "No se pudo lanzar la campaña.");
+export const scheduleWaCampaign = (id, scheduledAt) =>
+  send("POST", `/campaigns/${id}/schedule`, { scheduledAt }, "No se pudo programar la campaña.");
+export const cancelWaCampaign = (id) => send("POST", `/campaigns/${id}/cancel`, undefined, "No se pudo cancelar la campaña.");
+
+// Utilidades de presentación
+export const WA_STATUS_LABEL = {
+  EN_COLA: "En cola",
+  ENVIADO: "Enviado",
+  ENTREGADO: "Entregado",
+  LEIDO: "Leído",
+  FALLIDO: "Fallido",
+  OMITIDO: "Omitido",
+  CANCELADO: "Cancelado",
+  RECIBIDO: "Recibido",
+};
+
+export const WA_STATUS_COLOR = {
+  EN_COLA: "warning",
+  ENVIADO: "info",
+  ENTREGADO: "primary",
+  LEIDO: "success",
+  FALLIDO: "danger",
+  OMITIDO: "secondary",
+  CANCELADO: "secondary",
+  RECIBIDO: "dark",
+};
+
+/** Tono de la pastilla de estado (clases wa-pill del módulo). */
+export const WA_STATUS_TONE = {
+  EN_COLA: "warn",
+  ENVIADO: "",
+  ENTREGADO: "info",
+  LEIDO: "ok",
+  FALLIDO: "bad",
+  OMITIDO: "",
+  CANCELADO: "",
+  RECIBIDO: "auto",
+};
+
+/** Hora si es de hoy; si no, día y mes. Para listas compactas. */
+export const formatWaShort = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) {
+    return d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
+  }
+  return d.toLocaleDateString("es-GT", { day: "2-digit", month: "2-digit" });
+};
+
+export const WA_PURPOSE_LABEL = {
+  FACTURA: "Factura + garantía",
+  REMARKETING: "Remarketing",
+  CAMPANA: "Campaña",
+  CHATBOT: "Chatbot",
+  MANUAL: "Asesor",
+  ENTRANTE: "Cliente",
+};
+
+export const formatWaPhone = (phone) => {
+  const p = String(phone || "");
+  if (p.startsWith("502") && p.length === 11) return `+502 ${p.slice(3, 7)} ${p.slice(7)}`;
+  return p ? `+${p}` : "";
+};
+
+export const formatWaDate = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString("es-GT", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+
+export const splitWaTags = (tags) =>
+  String(tags || "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);

@@ -5,6 +5,7 @@ import { getKioskCompare } from "services/kioskFinancialsService";
 import { MONTHS_ES, fmtAmount, fmtDateEs, fmtDeltaPct, fmtPct } from "utils/financeFormat";
 import { getTodayYmdGuatemala } from "utils/dateTimeHelper";
 import useAsyncData from "./useAsyncData";
+import CostOfSalesProductsModal from "./CostOfSalesProductsModal";
 import {
   BlockSkeleton,
   ChartCard,
@@ -33,6 +34,20 @@ import {
   sortRows,
   validateCustomRange,
 } from "./financeReportHelpers";
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+/** Periodo actual del Resumen en fechas (YYYY-MM-DD), sin pasar de hoy; null si falta algo. */
+const currentRange = ({ isCustom, from, to, year, fromMonth, toMonth }) => {
+  if (isCustom) return from && to ? { from, to } : null;
+  if (!year || !fromMonth || !toMonth) return null;
+  const today = getTodayYmdGuatemala();
+  const start = `${year}-${pad2(fromMonth)}-01`;
+  const lastDay = new Date(Number(year), Number(toMonth), 0).getDate();
+  const end = `${year}-${pad2(toMonth)}-${pad2(lastDay)}`;
+  if (start > today) return null;
+  return { from: start, to: end > today ? today : end };
+};
 
 const periodText = (from, to) => (from && to ? `${fmtDateEs(from)} – ${fmtDateEs(to)}` : "");
 
@@ -300,6 +315,7 @@ export default function SummaryTab({ filters, activeSiteNames }) {
     ? validateCustomRange({ from, to, baseFrom, baseTo, today: getTodayYmdGuatemala() })
     : null;
   const [chartKind, setChartKind] = useState("bar");
+  const [cogsOpen, setCogsOpen] = useState(false);
   const { data, loading, error, reload } = useAsyncData(
     () =>
       getKioskCompare(
@@ -320,6 +336,14 @@ export default function SummaryTab({ filters, activeSiteNames }) {
   const tableBase = isCustom ? "base" : baseYear;
 
   const kpis = useMemo(() => buildKpis(data), [data]);
+  const cogsRange = useMemo(() => currentRange({ isCustom, from, to, year, fromMonth, toMonth }), [
+    isCustom,
+    from,
+    to,
+    year,
+    fromMonth,
+    toMonth,
+  ]);
   const salesSeries = useMemo(
     () => (isCustom ? buildDailySeries(data?.daily) : buildYoYSeries(data?.monthly, "sales")),
     [data, isCustom]
@@ -382,9 +406,33 @@ export default function SummaryTab({ filters, activeSiteNames }) {
 
       <div className="kfin-kpis">
         {kpis.map((k) => (
-          <KpiCard key={k.key} kpi={k} year={isCustom ? "actual" : year} baseYear={isCustom ? "periodo base" : baseYear} />
+          <KpiCard
+            key={k.key}
+            kpi={k}
+            year={isCustom ? "actual" : year}
+            baseYear={isCustom ? "periodo base" : baseYear}
+            onClick={k.key === "productCost" && cogsRange ? () => setCogsOpen(true) : undefined}
+            actionLabel={k.key === "productCost" ? "Ver productos" : undefined}
+          />
         ))}
       </div>
+
+      {cogsRange ? (
+        <CostOfSalesProductsModal
+          isOpen={cogsOpen}
+          toggle={() => setCogsOpen(false)}
+          from={cogsRange.from}
+          to={cogsRange.to}
+          siteIds={siteIds}
+          totalCost={kpis.find((k) => k.key === "productCost")?.value ?? null}
+          context={
+            <>
+              <strong>{periodText(cogsRange.from, cogsRange.to)}</strong>
+              {activeSiteNames ? ` · ${activeSiteNames}` : " · todos los kioscos"}
+            </>
+          }
+        />
+      ) : null}
 
       <div className={isCustom ? "" : "kfin-grid-2"}>
         <ChartCard
