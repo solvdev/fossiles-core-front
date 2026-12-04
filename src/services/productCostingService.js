@@ -79,6 +79,15 @@ export const getCostOfSales = async ({ from, to, siteId } = {}) => {
   return get(`/cost-of-sales${raw ? `?${raw}` : ""}`, "No se pudo calcular el costo de lo vendido.");
 };
 
+/** Costo de lo vendido por producto (solo POS). params: { from, to, siteIds? } (fechas YYYY-MM-DD). */
+export const getCostOfSalesByProduct = async ({ from, to, siteIds } = {}) => {
+  const q = new URLSearchParams();
+  if (from) q.append("from", from);
+  if (to) q.append("to", to);
+  if (siteIds && siteIds.length) q.append("siteIds", siteIds.join(","));
+  return get(`/cost-of-sales/products?${q.toString()}`, "No se pudo cargar el costo por producto.");
+};
+
 // ------------------------------------------------------------------ recetas en lote
 
 export const getRecipeLines = ({ materialId, productId }) => {
