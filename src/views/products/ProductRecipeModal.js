@@ -26,6 +26,8 @@ import { getCurrentManufacturingCosts } from "services/systemConfigService";
 import { isProductLeatherOnly } from "utils/materialRequirementHelper";
 
 import { getLeatherPrice } from "services/productCostingService";
+import LeatherCostSourceBadge from "views/costing/LeatherCostSourceBadge";
+import { leatherPreviewUnitCost, recipeLeatherMaterialId } from "./productRecipeLeatherCost";
 
 /** Precio del cuero mientras carga el promedio de Costeo de productos (era el valor fijo anterior). */
 const DEFAULT_LEATHER_COST_PER_SQFT = 7.75;
@@ -93,6 +95,7 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
     general: DEFAULT_LEATHER_COST_PER_SQFT,
     cincho: DEFAULT_LEATHER_COST_PER_SQFT,
   });
+  const [leatherAvg, setLeatherAvg] = useState({ avgCost: undefined, costSource: null });
   const [costoHoraMesas, setCostoHoraMesas] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -130,6 +133,37 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
       return pickBomAlignedWithCostReport(boms, materials);
     });
   }, [boms, materials, productId]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const materialId = recipeLeatherMaterialId(selectedBom, materials);
+    let alive = true;
+    (async () => {
+      try {
+        const res = await getLeatherPrice(materialId ? { materialId } : {});
+        if (!alive) return;
+        const price = Number(res?.pricePerSqft);
+        const cinchoPrice = Number(res?.cinchoPricePerSqft);
+        if (Number.isFinite(price) && price > 0) {
+          setLeatherPrices({
+            general: price,
+            cincho: Number.isFinite(cinchoPrice) && cinchoPrice > 0 ? cinchoPrice : price,
+          });
+        }
+        setLeatherAvg({
+          avgCost: res && Object.prototype.hasOwnProperty.call(res, "avgCost") ? res.avgCost : undefined,
+          costSource: res?.costSource ?? null,
+        });
+      } catch {
+        if (!alive) return;
+        setLeatherPrices({ general: DEFAULT_LEATHER_COST_PER_SQFT, cincho: DEFAULT_LEATHER_COST_PER_SQFT });
+        setLeatherAvg({ avgCost: undefined, costSource: null });
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, selectedBom, materials]);
 
   const loadProductDetails = async () => {
     try {
@@ -186,21 +220,7 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
     }
   };
 
-  const loadLeatherPrice = async () => {
-    try {
-      const res = await getLeatherPrice();
-      const price = Number(res?.pricePerSqft);
-      const cinchoPrice = Number(res?.cinchoPricePerSqft);
-      if (Number.isFinite(price) && price > 0) {
-        setLeatherPrices({ general: price, cincho: Number.isFinite(cinchoPrice) && cinchoPrice > 0 ? cinchoPrice : price });
-      }
-    } catch (err) {
-      setLeatherPrices({ general: DEFAULT_LEATHER_COST_PER_SQFT, cincho: DEFAULT_LEATHER_COST_PER_SQFT });
-    }
-  };
-
   const loadManufacturingConfig = async () => {
-    loadLeatherPrice();
     try {
       const costs = await getCurrentManufacturingCosts();
       console.log("Costos cargados del backend:", costs);
@@ -372,11 +392,24 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
       ? parseFloat(product.leatherConsumption)
       : 0;
   const leatherSqFt = Number.isFinite(leatherSqFtRaw) ? Math.max(0, leatherSqFtRaw) : 0;
-  // Los cinchos (categoría FOSS) llevan otro cuero, con su propio precio.
+  // Los cinchos (categoría FOSS) llevan otro cuero, con su propio precio de lista.
   const isCinchoLeather =
     categories.find((cat) => cat.id === product?.categoryId)?.code?.trim?.().toUpperCase() === "FOSS";
-  const leatherCostPerSqFt = isCinchoLeather ? leatherPrices.cincho : leatherPrices.general;
+  const leatherMaterialId = recipeLeatherMaterialId(selectedBom, materials);
+  const leatherCostPerSqFt = leatherPreviewUnitCost({
+    materialId: leatherMaterialId,
+    avgCost: leatherAvg.avgCost,
+    isCincho: isCinchoLeather,
+    listGeneral: leatherPrices.general,
+    listCincho: leatherPrices.cincho,
+  });
   const leatherCost = leatherSqFt * leatherCostPerSqFt;
+  const usedAvgCost =
+    Boolean(leatherMaterialId) &&
+    leatherAvg.avgCost !== null &&
+    leatherAvg.avgCost !== undefined &&
+    leatherAvg.avgCost !== "" &&
+    Number.isFinite(Number(leatherAvg.avgCost));
   const totalProductionCost = materialCost + leatherCost + manufacturingCost;
   // Usar precio editable si está siendo editado, sino usar precio del producto, sino usar costo total como referencia
   const currentSalePrice = editableSalePrice && editableSalePrice !== ""
@@ -672,11 +705,20 @@ function ProductRecipeModal({ productId, productName, isOpen, toggle }) {
                             <i className="nc-icon nc-ruler-pencil text-secondary" style={{ fontSize: '24px' }} />
                           </div>
                           <div>
-                            <small className="text-muted d-block mb-1">Cuero</small>
+                            <small className="text-muted d-block mb-1">
+                              Cuero{" "}
+                              <LeatherCostSourceBadge
+                                costSource={leatherAvg.costSource}
+                                className="badge badge-warning ml-1"
+                              />
+                            </small>
                             <h5 className="mb-0">Q {leatherCost.toFixed(2)}</h5>
                             {leatherSqFt > 0 ? (
                               <small className="text-muted d-block mt-1">
-                                {leatherSqFt.toFixed(2)} ft² × Q{leatherCostPerSqFt.toFixed(2)}/ft² ({isCinchoLeather ? "cuero de cinchos" : "promedio de proveedores"})
+                                {leatherSqFt.toFixed(2)} ft² × Q{leatherCostPerSqFt.toFixed(2)}/ft²
+                                {usedAvgCost
+                                  ? ""
+                                  : ` (${isCinchoLeather ? "cuero de cinchos" : "promedio de proveedores"})`}
                               </small>
                             ) : (
                               <small className="text-muted d-block mt-1">Sin consumo de cuero en el producto</small>

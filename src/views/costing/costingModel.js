@@ -1,6 +1,7 @@
 /**
  * Lógica de la pantalla Costeo de productos (sin React, se prueba sola).
- * Debe coincidir con ProductCostEngine del back.
+ * El costo del cuero lo calcula solo el back (promedio ponderado móvil); aquí se muestran
+ * leatherAvgCost / leatherCost / costSource. No hay promedio de precios de cuero.
  */
 
 export const FLAG_LABELS = {
@@ -50,14 +51,17 @@ export const hourlyCost = (payroll, warehouse, minutes, tables = 1) => {
   return round((((num(payroll) || 0) + (num(warehouse) || 0)) / (m * t)) * 60, 4);
 };
 
-/** Promedio simple de los precios activos; null sin ninguno. */
-export const leatherAverage = (rows) => {
-  const prices = (rows || [])
-    .filter((r) => r.active !== false && r.pricePerSqft !== "" && r.pricePerSqft !== null && r.pricePerSqft !== undefined)
-    .map((r) => Number(r.pricePerSqft))
-    .filter((v) => Number.isFinite(v));
-  if (!prices.length) return null;
-  return round(prices.reduce((a, b) => a + b, 0) / prices.length, 4);
+export const COST_SOURCE_MOVING_AVG = "MOVING_AVG";
+export const COST_SOURCE_LIST_AVG_FALLBACK = "LIST_AVG_FALLBACK";
+
+/** El back costea con promedio de lista cuando el cuero aún no tiene recepciones. */
+export const isListAvgFallback = (row) => row?.costSource === COST_SOURCE_LIST_AVG_FALLBACK;
+
+/** Costo promedio del cuero que mandó el back (nunca se calcula aquí). */
+export const leatherAvgCostOf = (row) => {
+  if (!row || row.leatherAvgCost === null || row.leatherAvgCost === undefined || row.leatherAvgCost === "") return null;
+  const n = Number(row.leatherAvgCost);
+  return Number.isFinite(n) ? n : null;
 };
 
 /** ¿El costo actual difiere del de la versión vigente (más de 1 centavo)? */

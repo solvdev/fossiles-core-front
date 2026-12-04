@@ -6,7 +6,7 @@ const headers = () => ({ 'Content-Type': 'application/json', ...getAuthHeader() 
 const handleResponse = async (response, fallbackMsg) => {
   if (!response.ok) {
     const err = await response.json().catch(() => ({ message: fallbackMsg }));
-    throw new Error(err.message || fallbackMsg);
+    throw new Error(err.message || err.error || err.detail || fallbackMsg);
   }
   return response.json();
 };
@@ -15,6 +15,11 @@ const handleResponse = async (response, fallbackMsg) => {
 export const getLeatherInventory = async () => {
   const res = await fetch(`${API_URL}/leather/inventory`, { headers: headers() });
   return handleResponse(res, 'Error al obtener inventario de cuero');
+};
+
+export const getLeatherInventoryItem = async (materialId) => {
+  const res = await fetch(`${API_URL}/leather/inventory/${materialId}`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener el inventario de cuero');
 };
 
 // ─── Movimientos ───────────────────────────────────────────────

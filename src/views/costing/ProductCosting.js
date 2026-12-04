@@ -95,7 +95,7 @@ export default function ProductCosting() {
                     note={
                       settings.leatherDefault
                         ? "Precio por defecto: captura tus proveedores"
-                        : `${settings.leatherPrices.filter((p) => p.active && !p.cincho).length} proveedores · promedio`
+                        : `${(settings.leatherPrices || []).filter((p) => p.active && !p.cincho).length} proveedores · lista`
                     }
                   />
                   <Kpi
@@ -104,7 +104,7 @@ export default function ProductCosting() {
                     note={
                       settings.cinchoLeatherDefault
                         ? "Sin proveedor de cinchos: usa el de bolsas"
-                        : `${settings.leatherPrices.filter((p) => p.active && p.cincho).length} proveedores · promedio`
+                        : `${(settings.leatherPrices || []).filter((p) => p.active && p.cincho).length} proveedores · lista`
                     }
                   />
                   <Kpi label="Hora de mesas" value={fmtMoney(settings.labor.hourlyMesas)} note="Mano de obra por hora" />
