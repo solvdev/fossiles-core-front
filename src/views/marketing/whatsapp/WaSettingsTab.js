@@ -176,7 +176,7 @@ function WaSettingsTab({ onSaved }) {
   return (
     <div>
       {!data.tablesReady && (
-        <div className="wa-banner warn mb-3">Falta correr scripts/migration-whatsapp-remarketing-chatbot.sql: no se puede guardar.</div>
+        <div className="wa-banner warn mb-3">Falta correr scripts/produccion-whatsapp-chatbot/01-antes-del-back-tablas-y-permisos.sql: no se puede guardar.</div>
       )}
 
       <div className="wa-split">
