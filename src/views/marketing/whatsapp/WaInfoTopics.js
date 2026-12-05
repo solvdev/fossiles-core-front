@@ -88,7 +88,7 @@ function Topic({ topic, onChange, onSaved, onDeleted }) {
 
   const ids = `wa-it-${topic.key}`;
   return (
-    <div className="wa-card wa-stack" style={{ marginBottom: 0, padding: 12 }}>
+    <div className="wa-subcard">
       <div className="wa-grid">
         <div className="wa-field">
           <label htmlFor={`${ids}-t`}>Título</label>
@@ -153,7 +153,7 @@ function Topic({ topic, onChange, onSaved, onDeleted }) {
   );
 }
 
-export default function WaInfoTopics({ tablesReady }) {
+export default function WaInfoTopics({ tablesReady, bare = false }) {
   const [topics, setTopics] = useState(null);
 
   useEffect(() => {
@@ -168,6 +168,34 @@ export default function WaInfoTopics({ tablesReady }) {
   const replace = (key, next) => setTopics((list) => list.map((t) => (t.key === key ? next : t)));
   const missing = topics ? EXAMPLES.filter((ex) => !topics.some((t) => t.title.trim().toLowerCase() === ex.title.toLowerCase())) : [];
 
+  const content =
+    topics === null ? (
+      <Spinner size="sm" />
+    ) : (
+      <>
+        {topics.length === 0 && <div className="wa-hint">Todavía no hay temas.</div>}
+        {topics.map((t) => (
+          <Topic key={t.key} topic={t} onChange={(next) => replace(t.key, next)} onSaved={(saved) => replace(t.key, saved)}
+            onDeleted={(key) => setTopics((list) => list.filter((x) => x.key !== key))} />
+        ))}
+        <div className="d-flex flex-wrap" style={{ gap: 8 }}>
+          <button type="button" className="wa-btn outline" disabled={!tablesReady}
+            onClick={() => setTopics((list) => [...list, blank()])}>
+            Agregar tema
+          </button>
+          {missing.map((ex) => (
+            <button key={ex.title} type="button" className="wa-btn sm" disabled={!tablesReady}
+              onClick={() => setTopics((list) => [...list, blank(ex)])}>
+              + {ex.title}
+            </button>
+          ))}
+        </div>
+      </>
+    );
+
+  // bare: sin tarjeta ni título, para meterlo dentro de un grupo de la configuración.
+  if (bare) return <div className="wa-stack" style={{ gap: 16 }}>{content}</div>;
+
   return (
     <section className="wa-card wa-stack">
       <div>
@@ -177,29 +205,7 @@ export default function WaInfoTopics({ tablesReady }) {
           preguntan por el tema. Los marcados «Mandarlo al registrar un pedido» se mandan solos al cerrar una venta.
         </div>
       </div>
-      {topics === null ? (
-        <Spinner size="sm" />
-      ) : (
-        <>
-          {topics.length === 0 && <div className="wa-hint">Todavía no hay temas.</div>}
-          {topics.map((t) => (
-            <Topic key={t.key} topic={t} onChange={(next) => replace(t.key, next)} onSaved={(saved) => replace(t.key, saved)}
-              onDeleted={(key) => setTopics((list) => list.filter((x) => x.key !== key))} />
-          ))}
-          <div className="d-flex flex-wrap" style={{ gap: 8 }}>
-            <button type="button" className="wa-btn outline" disabled={!tablesReady}
-              onClick={() => setTopics((list) => [...list, blank()])}>
-              Agregar tema
-            </button>
-            {missing.map((ex) => (
-              <button key={ex.title} type="button" className="wa-btn sm" disabled={!tablesReady}
-                onClick={() => setTopics((list) => [...list, blank(ex)])}>
-                + {ex.title}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      {content}
     </section>
   );
 }
