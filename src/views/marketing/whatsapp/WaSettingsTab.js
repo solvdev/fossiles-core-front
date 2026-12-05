@@ -144,7 +144,7 @@ function WaSettingsTab({ onSaved }) {
       setBotConversation([
         ...conversation,
         r.ok
-          ? { role: "assistant", content: r.reply, photos: r.photos || [], tools: r.toolCalls || [], handoff: r.handoff }
+          ? { role: "assistant", content: r.reply, photos: r.photos || [], tools: r.toolCalls || [], handoff: r.handoff, order: r.order }
           : { role: "assistant", content: r.error, error: true, tools: r.toolCalls || [] },
       ]);
     } catch (err) {
@@ -352,7 +352,8 @@ function WaSettingsTab({ onSaved }) {
                       ))}
                     </div>
                   )}
-                  {m.handoff && <span className="wa-pill warn">Pasaría a un asesor</span>}
+                  {m.order && <div className="wa-bubble note" style={{ margin: "6px 0 0" }}><span className="who">Nota para el asesor (el cliente no la ve)</span><span className="txt">{m.order}</span></div>}
+                  {m.handoff && <span className="wa-pill warn">{m.order ? "Pedido listo: pasaría a un asesor" : "Pasaría a un asesor"}</span>}
                   {m.tools?.length > 0 && (
                     <details className="wa-tools">
                       <summary>Consultó el sistema {m.tools.length} {m.tools.length === 1 ? "vez" : "veces"}</summary>
