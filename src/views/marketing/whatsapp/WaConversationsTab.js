@@ -108,7 +108,9 @@ function WaConversationsTab({ onChange }) {
   const paused = Boolean(contact?.bot_paused);
   const banner = !contact
     ? null
-    : !thread.windowOpen
+    : thread.sendBlocked
+      ? { tone: "warn", text: `${thread.sendBlocked}: el bot no le contesta y desde aquí tampoco se le puede escribir.` }
+      : !thread.windowOpen
       ? { tone: "", text: "Pasaron más de 24 h desde el último mensaje del cliente: Meta solo deja escribirle con una plantilla (campaña)." }
       : paused
         ? { tone: "warn", text: "Bot pausado: solo responde el asesor. Ventana de 24 h abierta." }
