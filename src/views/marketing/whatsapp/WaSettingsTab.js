@@ -131,13 +131,14 @@ function WaSettingsTab({ onSaved }) {
     setBotInput("");
     setBotBusy(true);
     try {
-      // Al modelo le llega lo mismo que en WhatsApp: las fotos que ya mandó quedan anotadas en su mensaje.
+      // Al modelo le llega lo mismo que en WhatsApp: las fotos que ya mandó van en una línea corta, solo con nombres.
+      const photoName = (p) => (p.caption || "").split(" · ")[0].replace(/\s*\([^)]*\)/g, "").trim();
       const payload = conversation
         .filter((m) => !m.error)
         .map((m) => ({
           role: m.role,
           content: m.photos?.length ? `${m.content}
-[Fotos enviadas: ${m.photos.map((p) => p.code).join(", ")}]` : m.content,
+(fotos enviadas: ${m.photos.map(photoName).join(", ")})` : m.content,
         }));
       const r = await waTestBot({ conversation: payload, phone: botPhone || null });
       setBotPrompt(r.systemPrompt || "");
