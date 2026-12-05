@@ -48,6 +48,9 @@ export const saveWaSettings = (values) => send("PUT", "/settings", values, "No s
 export const clearWaSecret = (key) => send("DELETE", `/settings/secret/${key}`, undefined, "No se pudo quitar el secreto.");
 export const waTestSend = (body) => send("POST", "/test-send", body, "No se pudo enviar la prueba.");
 export const waTestBot = (body) => send("POST", "/bot/test", body, "No se pudo probar el bot.");
+export const getWaInfoTopics = () => get("/info-topics", {}, "No se pudieron cargar los temas de la tienda.");
+export const saveWaInfoTopic = (body) => send("PUT", "/info-topics", body, "No se pudo guardar el tema.");
+export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, undefined, "No se pudo borrar el tema.");
 
 // Bitácora / cola
 export const getWaMessages = (params) => get("/messages", params, "No se pudo cargar la bitácora.");
