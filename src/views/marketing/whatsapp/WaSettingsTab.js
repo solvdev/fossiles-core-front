@@ -6,8 +6,8 @@ import WaInfoTopics from "./WaInfoTopics";
 
 const MODES = [
   ["OFF", "Apagado", "No sale ningún mensaje: todo queda esperando en la cola."],
-  ["TEST", "Prueba", "Solo se envía a los números de prueba. Úsalo en fosstest: ahí hay clientes reales copiados de producción."],
-  ["LIVE", "En vivo", "Se envía a todos los clientes con permiso. Solo en producción."],
+  ["TEST", "Prueba", "Solo a los números de prueba. Úsalo en fosstest: ahí hay clientes reales copiados de producción."],
+  ["LIVE", "En vivo", "A todos los clientes con permiso. Solo en producción."],
 ];
 
 const PROVIDERS = [
@@ -27,6 +27,8 @@ const MODEL_PLACEHOLDER = {
   ANTHROPIC: "claude-opus-5-5",
   OPENAI_COMPATIBLE: "nombre del modelo",
 };
+
+const SECTION_KEY = "wa-settings-section";
 
 function Secret({ id, k, label, values, secretsSet, onChange, onClear, help }) {
   return (
@@ -50,11 +52,38 @@ function Secret({ id, k, label, values, secretsSet, onChange, onClear, help }) {
   );
 }
 
-/** Configuración: modo de envío, Meta (WhatsApp Cloud API), números kiosco / venta en línea (PBX) e IA. */
+/** Un grupo de ajustes: título y explicación a la izquierda, campos a la derecha. */
+function Block({ title, help, children }) {
+  return (
+    <div className="wa-set-block">
+      <div className="wa-set-block-head">
+        <h3>{title}</h3>
+        {help && <p>{help}</p>}
+      </div>
+      <div className="wa-set-block-body">{children}</div>
+    </div>
+  );
+}
+
+function Panel({ title, help, children }) {
+  return (
+    <section className="wa-card wa-set-panel">
+      <div className="wa-set-panel-head">
+        <h2>{title}</h2>
+        {help && <p className="wa-help">{help}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Configuración por secciones: envío, conexión con Meta, asistente de IA, lo que dice el bot y probar el bot. */
 function WaSettingsTab({ onSaved }) {
   const [data, setData] = useState(null);
   const [values, setValues] = useState({});
+  const [original, setOriginal] = useState({});
   const [saving, setSaving] = useState(false);
+  const [section, setSection] = useState(() => localStorage.getItem(SECTION_KEY) || "envio");
   const [testPhone, setTestPhone] = useState("");
   const [testTemplate, setTestTemplate] = useState("");
   const [testChannel, setTestChannel] = useState("KIOSCO");
@@ -71,6 +100,7 @@ function WaSettingsTab({ onSaved }) {
       v[k] = "";
     });
     setValues(v);
+    setOriginal(v);
   };
 
   const load = async () => {
@@ -84,6 +114,11 @@ function WaSettingsTab({ onSaved }) {
   useEffect(() => {
     load();
   }, []);
+
+  const go = (key) => {
+    setSection(key);
+    localStorage.setItem(SECTION_KEY, key);
+  };
 
   const change = (k, v) => setValues((prev) => ({ ...prev, [k]: v }));
   const bind = (k) => ({ value: values[k] ?? "", onChange: (e) => change(k, e.target.value) });
@@ -163,6 +198,19 @@ function WaSettingsTab({ onSaved }) {
   const provider = values.AI_PROVIDER || "OPENAI";
   const mode = values.WA_SEND_MODE || "OFF";
   const aiOn = String(values.AI_ENABLED) === "true";
+  const dirty = Object.keys({ ...values, ...original }).some((k) => String(values[k] ?? "") !== String(original[k] ?? ""));
+  const metaReady = Boolean(secretsSet.WA_ACCESS_TOKEN && (values.WA_KIOSK_PHONE_NUMBER_ID || values.WA_ONLINE_PHONE_NUMBER_ID));
+  const modeLabel = (MODES.find(([k]) => k === mode) || MODES[0])[1];
+  const providerLabel = (PROVIDERS.find(([k]) => k === provider) || PROVIDERS[0])[1];
+
+  const SECTIONS = [
+    ["envio", "Envío", modeLabel, mode === "LIVE" ? "ok" : mode === "TEST" ? "warn" : ""],
+    ["meta", "Conexión con Meta", metaReady ? "Conectado" : "Falta el token o el número", metaReady ? "ok" : "warn"],
+    ["ia", "Asistente con IA", aiOn ? `Encendido · ${providerLabel}` : "Apagado", aiOn ? "ok" : ""],
+    ["respuestas", "Lo que dice el bot", "Tienda, pedido y temas", ""],
+    ["probar", "Probar el bot", "Chat de prueba", ""],
+  ];
+  const current = SECTIONS.some(([k]) => k === section) ? section : "envio";
 
   const copyWebhook = async () => {
     try {
@@ -179,231 +227,273 @@ function WaSettingsTab({ onSaved }) {
         <div className="wa-banner warn mb-3">Falta correr scripts/produccion-whatsapp-chatbot/01-antes-del-back-tablas-y-permisos.sql: no se puede guardar.</div>
       )}
 
-      <div className="wa-split">
-        <div className="half">
-          <section className="wa-card wa-stack">
-            <h2 className="wa-card-title">Modo de envío</h2>
-            <div className="wa-seg" role="group" aria-label="Modo de envío">
-              {MODES.map(([k, l]) => (
-                <button key={k} type="button" className={mode === k ? "is-on" : ""} aria-pressed={mode === k} onClick={() => change("WA_SEND_MODE", k)}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div className="wa-help">{(MODES.find(([k]) => k === mode) || MODES[0])[2]}</div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-tp">Números de prueba (separados por coma)</label>
-              <Input id="wa-s-tp" {...bind("WA_TEST_PHONES")} placeholder="55551234, 50244443333" />
-            </div>
-          </section>
+      <div className="wa-settings">
+        <nav className="wa-set-nav" aria-label="Secciones de la configuración">
+          {SECTIONS.map(([k, title, sub, tone]) => (
+            <button key={k} type="button" className={current === k ? "is-on" : ""} aria-current={current === k ? "page" : undefined} onClick={() => go(k)}>
+              <span className="t">{title}</span>
+              <span className="s"><span className={`wa-dot ${tone}`} />{sub}</span>
+            </button>
+          ))}
+        </nav>
 
-          <section className="wa-card wa-stack">
-            <div>
-              <h2 className="wa-card-title">Meta · WhatsApp Cloud API</h2>
-              <div className="wa-help">developers.facebook.com → tu app → WhatsApp → Configuración de la API. Cada número tiene su Phone Number ID.</div>
-            </div>
-            <div className="wa-grid">
-              <div className="wa-field">
-                <label htmlFor="wa-s-waba">ID de la cuenta (WABA)</label>
-                <Input id="wa-s-waba" {...bind("WA_BUSINESS_ACCOUNT_ID")} />
-              </div>
-              <div className="wa-field">
-                <label htmlFor="wa-s-gv">Versión Graph</label>
-                <Input id="wa-s-gv" {...bind("WA_GRAPH_VERSION")} />
-              </div>
-              <Secret id="wa-s-tok" k="WA_ACCESS_TOKEN" label="Token de acceso" values={values} secretsSet={secretsSet} onChange={change}
-                onClear={clear} help="Permanente, de un usuario del sistema." />
-              <Secret id="wa-s-sec" k="WA_APP_SECRET" label="App secret" values={values} secretsSet={secretsSet} onChange={change}
-                onClear={clear} help="Valida la firma del webhook. Vacío = no se valida (solo pruebas)." />
-            </div>
-            <div className="wa-grid">
-              <div className="wa-card wa-stack" style={{ marginBottom: 0, padding: 12 }}>
-                <strong>Número kioscos</strong>
-                <div className="wa-field">
-                  <label htmlFor="wa-s-k1">Phone Number ID</label>
-                  <Input id="wa-s-k1" {...bind("WA_KIOSK_PHONE_NUMBER_ID")} />
+        <div className="wa-set-main">
+          {current === "envio" && (
+            <Panel title="Envío" help="Decide a quién le llegan los mensajes del sistema: factura y garantía, ofertas, campañas y el bot.">
+              <Block title="Modo de envío" help="Cámbialo a En vivo solo cuando ya esté probado: desde ese momento el bot contesta a clientes reales.">
+                <div className="wa-options" role="radiogroup" aria-label="Modo de envío">
+                  {MODES.map(([k, l, d]) => (
+                    <button key={k} type="button" role="radio" aria-checked={mode === k} className={`wa-option ${mode === k ? "is-on" : ""}`}
+                      onClick={() => change("WA_SEND_MODE", k)}>
+                      <span className="t">{l}</span>
+                      <span className="d">{d}</span>
+                    </button>
+                  ))}
                 </div>
+              </Block>
+              <Block title="Números de prueba" help="En modo Prueba solo estos números reciben mensajes y respuestas del bot.">
                 <div className="wa-field">
-                  <label htmlFor="wa-s-k2">Cómo se muestra</label>
-                  <Input id="wa-s-k2" {...bind("WA_KIOSK_DISPLAY_PHONE")} placeholder="+502 …" />
+                  <label htmlFor="wa-s-tp">Números (separados por coma)</label>
+                  <Input id="wa-s-tp" {...bind("WA_TEST_PHONES")} placeholder="55551234, 50244443333" />
                 </div>
-              </div>
-              <div className="wa-card wa-stack" style={{ marginBottom: 0, padding: 12 }}>
-                <strong>PBX venta en línea</strong>
-                <div className="wa-field">
-                  <label htmlFor="wa-s-p1">Phone Number ID</label>
-                  <Input id="wa-s-p1" {...bind("WA_ONLINE_PHONE_NUMBER_ID")} />
+              </Block>
+              <Block title="Kioscos" help="Factura, garantía y la oferta «combina con».">
+                <span className="wa-hint">Esos ajustes están en la pestaña «Kioscos: garantía y remarketing».</span>
+              </Block>
+            </Panel>
+          )}
+
+          {current === "meta" && (
+            <Panel title="Conexión con Meta" help="developers.facebook.com → tu app → WhatsApp → Configuración de la API. Cada número tiene su Phone Number ID.">
+              <Block title="Cuenta" help="La cuenta de WhatsApp Business y las llaves de acceso.">
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-waba">ID de la cuenta (WABA)</label>
+                    <Input id="wa-s-waba" {...bind("WA_BUSINESS_ACCOUNT_ID")} />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-gv">Versión Graph</label>
+                    <Input id="wa-s-gv" {...bind("WA_GRAPH_VERSION")} />
+                  </div>
                 </div>
-                <div className="wa-field">
-                  <label htmlFor="wa-s-p2">Cómo se muestra</label>
-                  <Input id="wa-s-p2" {...bind("WA_ONLINE_DISPLAY_PHONE")} placeholder="+502 …" />
-                </div>
-              </div>
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-base">URL pública del back</label>
-              <Input id="wa-s-base" {...bind("WA_PUBLIC_BASE_URL")} placeholder="https://api.fossilescorp.com" />
-              <span className="wa-hint">Para el enlace de factura y garantía y para el webhook.</span>
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-wh">URL del webhook (pegar en Meta, campo «messages»)</label>
-              <div className="wa-secret">
-                <Input id="wa-s-wh" readOnly value={webhookUrl} onFocus={(e) => e.target.select()} />
-                <button type="button" className="wa-btn" onClick={copyWebhook}>Copiar</button>
-              </div>
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-vt">Token de verificación del webhook</label>
-              <Input id="wa-s-vt" {...bind("WA_VERIFY_TOKEN")} placeholder="cualquier texto secreto" />
-            </div>
-          </section>
+                <Secret id="wa-s-tok" k="WA_ACCESS_TOKEN" label="Token de acceso" values={values} secretsSet={secretsSet} onChange={change}
+                  onClear={clear} help="Permanente, de un usuario del sistema." />
+                <Secret id="wa-s-sec" k="WA_APP_SECRET" label="App secret" values={values} secretsSet={secretsSet} onChange={change}
+                  onClear={clear} help="Valida la firma del webhook. Vacío = no se valida (solo pruebas)." />
+              </Block>
 
-          <section className="wa-card wa-stack">
-            <h2 className="wa-card-title">Probar un envío</h2>
-            <div className="wa-row">
-              <div className="wa-field" style={{ flex: "1 1 150px" }}>
-                <label htmlFor="wa-s-tn">Número</label>
-                <Input id="wa-s-tn" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="55551234" />
-              </div>
-              <div className="wa-field" style={{ flex: "1 1 150px" }}>
-                <label htmlFor="wa-s-tc">Desde</label>
-                <Input id="wa-s-tc" type="select" value={testChannel} onChange={(e) => setTestChannel(e.target.value)}>
-                  <option value="KIOSCO">Número kioscos</option>
-                  <option value="VENTA_LINEA">PBX venta en línea</option>
-                </Input>
-              </div>
-              <div className="wa-field" style={{ flex: "1 1 150px" }}>
-                <label htmlFor="wa-s-tt">Plantilla</label>
-                <Input id="wa-s-tt" value={testTemplate} onChange={(e) => setTestTemplate(e.target.value)} placeholder="hello_world" />
-              </div>
-              <button type="button" className="wa-btn outline" onClick={sendTest}>Enviar prueba</button>
-            </div>
-            <span className="wa-hint">Sin plantilla se manda texto, y Meta solo lo entrega si el número te escribió en las últimas 24 h.</span>
-          </section>
-        </div>
-
-        <div className="half">
-          <section className="wa-card wa-stack">
-            <div className="wa-switch-row">
-              <div>
-                <h2 className="wa-card-title">Asistente con IA</h2>
-                <div className="wa-help">Contesta en el PBX de venta en línea y las respuestas a campañas, con productos, precios, compras y garantías del sistema.</div>
-              </div>
-              <button type="button" className={`wa-switch ${aiOn ? "is-on" : ""}`} aria-pressed={aiOn} aria-label="Asistente encendido"
-                onClick={() => change("AI_ENABLED", aiOn ? "false" : "true")} />
-            </div>
-            <div className="wa-seg" role="group" aria-label="Proveedor de IA">
-              {PROVIDERS.map(([k, l]) => (
-                <button key={k} type="button" className={provider === k ? "is-on" : ""} aria-pressed={provider === k} onClick={() => change("AI_PROVIDER", k)}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div className="wa-grid">
-              <Secret id="wa-s-ak" k="AI_API_KEY" label="API key" values={values} secretsSet={secretsSet} onChange={change} onClear={clear} />
-              <div className="wa-field">
-                <label htmlFor="wa-s-md">Modelo</label>
-                <Input id="wa-s-md" {...bind("AI_MODEL")} placeholder={MODEL_PLACEHOLDER[provider]} />
-              </div>
-            </div>
-            <span className="wa-hint">{MODEL_HINT[provider]}</span>
-            <div className="wa-field">
-              <label htmlFor="wa-s-bu">URL base {provider === "OPENAI_COMPATIBLE" ? "" : "(opcional)"}</label>
-              <Input id="wa-s-bu" {...bind("AI_BASE_URL")} placeholder={provider === "ANTHROPIC" ? "https://api.anthropic.com" : "https://api.openai.com/v1"} />
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-pr">Instrucciones del asistente</label>
-              <Input id="wa-s-pr" type="textarea" rows={8} {...bind("AI_SYSTEM_PROMPT")} />
-              <span className="wa-hint">Si responde empezando con [ASESOR], el bot se pausa para ese cliente y queda en «Esperan asesor».</span>
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-si">Información de la tienda</label>
-              <Input id="wa-s-si" type="textarea" rows={5} {...bind("AI_STORE_INFO")}
-                placeholder="Horarios, kioscos y direcciones, costo y tiempos de envío, formas de pago, cambios y devoluciones…" />
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-of">Formulario de pedido</label>
-              <Input id="wa-s-of" type="textarea" rows={9} {...bind("AI_ORDER_FORM")} />
-              <span className="wa-hint">El bot lo manda tal cual cuando el cliente quiere comprar o pregunta qué datos necesitas.</span>
-            </div>
-            <div className="wa-grid">
-              <div className="wa-field">
-                <label htmlFor="wa-s-mh">Mensajes de historial</label>
-                <Input id="wa-s-mh" type="number" min={2} max={40} {...bind("AI_MAX_HISTORY")} />
-              </div>
-              <div className="wa-field">
-                <label htmlFor="wa-s-hk">Palabras para pasar a asesor</label>
-                <Input id="wa-s-hk" {...bind("AI_HANDOFF_KEYWORDS")} />
-              </div>
-            </div>
-          </section>
-
-          <WaInfoTopics tablesReady={data.tablesReady} />
-
-          <section className="wa-card wa-stack">
-            <div>
-              <h2 className="wa-card-title">Probar el bot</h2>
-              <div className="wa-help">Usa la configuración guardada. El bot consulta el sistema por su cuenta (catálogo, existencias, fotos, envíos, pedidos); aquí ves qué consultó. No envía nada por WhatsApp.</div>
-            </div>
-            <div className="wa-bot-test">
-              {botConversation.length === 0 && <div className="wa-hint">Escribe como si fueras un cliente…</div>}
-              {botConversation.map((m, i) => (
-                <div key={i} className={`wa-bubble ${m.role === "user" ? "user" : "bot"} ${m.error ? "skipped" : ""}`}>
-                  <span className="who">{m.role === "user" ? "Cliente" : m.error ? "Error" : "Asistente IA"}</span>
-                  <span className="txt">{m.content}</span>
-                  {m.photos?.length > 0 && (
-                    <div className="wa-photos">
-                      {m.photos.map((p) => (
-                        <a key={p.code} href={p.url} target="_blank" rel="noopener noreferrer" title={p.caption}>
-                          <img src={p.url} alt={p.caption} loading="lazy" />
-                          <span>{p.caption}</span>
-                        </a>
-                      ))}
+              <Block title="Números" help="De qué número sale cada cosa. Pueden ser el mismo.">
+                <div className="wa-grid">
+                  <div className="wa-subcard">
+                    <strong>Número kioscos</strong>
+                    <div className="wa-field">
+                      <label htmlFor="wa-s-k1">Phone Number ID</label>
+                      <Input id="wa-s-k1" {...bind("WA_KIOSK_PHONE_NUMBER_ID")} />
                     </div>
-                  )}
-                  {m.order && <div className="wa-bubble note" style={{ margin: "6px 0 0" }}><span className="who">Nota para el asesor (el cliente no la ve)</span><span className="txt">{m.order}</span></div>}
-                  {m.handoff && <span className="wa-pill warn">{m.order ? "Pedido listo: pasaría a un asesor" : "Pasaría a un asesor"}</span>}
-                  {m.tools?.length > 0 && (
-                    <details className="wa-tools">
-                      <summary>Consultó el sistema {m.tools.length} {m.tools.length === 1 ? "vez" : "veces"}</summary>
-                      {m.tools.map((t, j) => (
-                        <div key={j} className="wa-tool">
-                          <code>{t.tool}({Object.entries(t.args || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ")})</code>
-                          <pre>{t.result}</pre>
-                        </div>
-                      ))}
-                    </details>
-                  )}
+                    <div className="wa-field">
+                      <label htmlFor="wa-s-k2">Cómo se muestra</label>
+                      <Input id="wa-s-k2" {...bind("WA_KIOSK_DISPLAY_PHONE")} placeholder="+502 …" />
+                    </div>
+                  </div>
+                  <div className="wa-subcard">
+                    <strong>PBX venta en línea</strong>
+                    <div className="wa-field">
+                      <label htmlFor="wa-s-p1">Phone Number ID</label>
+                      <Input id="wa-s-p1" {...bind("WA_ONLINE_PHONE_NUMBER_ID")} />
+                    </div>
+                    <div className="wa-field">
+                      <label htmlFor="wa-s-p2">Cómo se muestra</label>
+                      <Input id="wa-s-p2" {...bind("WA_ONLINE_DISPLAY_PHONE")} placeholder="+502 …" />
+                    </div>
+                  </div>
                 </div>
-              ))}
-              {botBusy && <Spinner size="sm" />}
-            </div>
-            <div className="wa-secret">
-              <label htmlFor="wa-s-bt" className="wa-sr">Mensaje de prueba</label>
-              <Input id="wa-s-bt" value={botInput} onChange={(e) => setBotInput(e.target.value)} placeholder="¿Tienen cinchos café talla 34?"
-                onKeyDown={(e) => e.key === "Enter" && askBot()} />
-              <button type="button" className="wa-btn primary" onClick={askBot} disabled={botBusy}>Probar</button>
-              <button type="button" className="wa-btn" onClick={() => { setBotConversation([]); setBotPrompt(""); }}>Limpiar</button>
-            </div>
-            <div className="wa-field">
-              <label htmlFor="wa-s-bp">Simular el historial de un cliente (opcional)</label>
-              <Input id="wa-s-bp" value={botPhone} onChange={(e) => setBotPhone(e.target.value)} placeholder="Celular de un cliente" />
-            </div>
-            {botPrompt && (
-              <details>
-                <summary className="wa-hint" style={{ cursor: "pointer" }}>Ver las instrucciones que recibió el modelo</summary>
-                <Input type="textarea" rows={12} readOnly value={botPrompt} className="mt-2 small" />
-              </details>
-            )}
-          </section>
-        </div>
-      </div>
+              </Block>
 
-      <div className="d-flex justify-content-between align-items-center flex-wrap mt-3" style={{ gap: 12 }}>
-        <span className="wa-hint">Los ajustes de factura, garantía y oferta «combina con» están en la pestaña Kioscos.</span>
-        <button type="button" className="wa-btn primary" onClick={save} disabled={saving || !data.tablesReady}>
-          {saving ? <Spinner size="sm" /> : "Guardar configuración"}
-        </button>
+              <Block title="Webhook" help="Por aquí entran los mensajes de los clientes. En Meta hay que suscribir el campo «messages».">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-base">URL pública del back</label>
+                  <Input id="wa-s-base" {...bind("WA_PUBLIC_BASE_URL")} placeholder="https://api.fossilescorp.com" />
+                  <span className="wa-hint">También se usa para el enlace de factura y garantía.</span>
+                </div>
+                <div className="wa-field">
+                  <label htmlFor="wa-s-wh">URL del webhook (pegar en Meta)</label>
+                  <div className="wa-secret">
+                    <Input id="wa-s-wh" readOnly value={webhookUrl} onFocus={(e) => e.target.select()} />
+                    <button type="button" className="wa-btn" onClick={copyWebhook}>Copiar</button>
+                  </div>
+                </div>
+                <div className="wa-field">
+                  <label htmlFor="wa-s-vt">Token de verificación</label>
+                  <Input id="wa-s-vt" {...bind("WA_VERIFY_TOKEN")} placeholder="cualquier texto secreto" />
+                </div>
+              </Block>
+
+              <Block title="Probar un envío" help="Sin plantilla se manda texto, y Meta solo lo entrega si el número te escribió en las últimas 24 h. Usa lo guardado.">
+                <div className="wa-grid three">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-tn">Número</label>
+                    <Input id="wa-s-tn" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="55551234" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-tc">Desde</label>
+                    <Input id="wa-s-tc" type="select" value={testChannel} onChange={(e) => setTestChannel(e.target.value)}>
+                      <option value="KIOSCO">Número kioscos</option>
+                      <option value="VENTA_LINEA">PBX venta en línea</option>
+                    </Input>
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-tt">Plantilla (opcional)</label>
+                    <Input id="wa-s-tt" value={testTemplate} onChange={(e) => setTestTemplate(e.target.value)} placeholder="hello_world" />
+                  </div>
+                </div>
+                <button type="button" className="wa-btn outline" style={{ alignSelf: "flex-start" }} onClick={sendTest}>Enviar prueba</button>
+              </Block>
+            </Panel>
+          )}
+
+          {current === "ia" && (
+            <Panel title="Asistente con IA" help="Contesta en el PBX de venta en línea y las respuestas a campañas, con productos, precios, compras y garantías del sistema.">
+              <Block title="Encendido" help="Apagado, los mensajes quedan para que los conteste una asesora.">
+                <div className="wa-switch-row" style={{ justifyContent: "flex-start" }}>
+                  <button type="button" className={`wa-switch ${aiOn ? "is-on" : ""}`} aria-pressed={aiOn} aria-label="Asistente encendido"
+                    onClick={() => change("AI_ENABLED", aiOn ? "false" : "true")} />
+                  <strong>{aiOn ? "El bot contesta" : "El bot no contesta"}</strong>
+                </div>
+              </Block>
+
+              <Block title="Modelo" help={MODEL_HINT[provider]}>
+                <div className="wa-seg" role="group" aria-label="Proveedor de IA">
+                  {PROVIDERS.map(([k, l]) => (
+                    <button key={k} type="button" className={provider === k ? "is-on" : ""} aria-pressed={provider === k} onClick={() => change("AI_PROVIDER", k)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <div className="wa-grid">
+                  <Secret id="wa-s-ak" k="AI_API_KEY" label="API key" values={values} secretsSet={secretsSet} onChange={change} onClear={clear} />
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-md">Modelo</label>
+                    <Input id="wa-s-md" {...bind("AI_MODEL")} placeholder={MODEL_PLACEHOLDER[provider]} />
+                  </div>
+                </div>
+                <div className="wa-field">
+                  <label htmlFor="wa-s-bu">URL base {provider === "OPENAI_COMPATIBLE" ? "" : "(opcional)"}</label>
+                  <Input id="wa-s-bu" {...bind("AI_BASE_URL")} placeholder={provider === "ANTHROPIC" ? "https://api.anthropic.com" : "https://api.openai.com/v1"} />
+                </div>
+              </Block>
+
+              <Block title="Instrucciones" help="Cómo habla y qué hace el bot. Si responde empezando con [ASESOR], se pausa para ese cliente y queda en «Esperan asesor».">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-pr">Instrucciones del asistente</label>
+                  <Input id="wa-s-pr" type="textarea" rows={14} {...bind("AI_SYSTEM_PROMPT")} />
+                </div>
+              </Block>
+
+              <Block title="Cuándo pasa a una asesora" help="Cuánto recuerda de la conversación y qué palabras del cliente lo pasan a una persona.">
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-mh">Mensajes de historial</label>
+                    <Input id="wa-s-mh" type="number" min={2} max={40} {...bind("AI_MAX_HISTORY")} />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-hk">Palabras para pasar a asesor</label>
+                    <Input id="wa-s-hk" {...bind("AI_HANDOFF_KEYWORDS")} />
+                  </div>
+                </div>
+              </Block>
+            </Panel>
+          )}
+
+          {current === "respuestas" && (
+            <Panel title="Lo que dice el bot" help="Información fija de la tienda que el bot usa para contestar, además de lo que consulta del sistema.">
+              <Block title="Información de la tienda" help="Horarios, kioscos, envíos, formas de pago, cambios y devoluciones.">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-si" className="wa-sr">Información de la tienda</label>
+                  <Input id="wa-s-si" type="textarea" rows={8} {...bind("AI_STORE_INFO")}
+                    placeholder="Horarios, kioscos y direcciones, costo y tiempos de envío, formas de pago, cambios y devoluciones…" />
+                </div>
+              </Block>
+              <Block title="Formulario de pedido" help="El bot lo manda tal cual cuando el cliente quiere comprar o pregunta qué datos necesitas.">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-of" className="wa-sr">Formulario de pedido</label>
+                  <Input id="wa-s-of" type="textarea" rows={14} {...bind("AI_ORDER_FORM")} />
+                </div>
+              </Block>
+              <Block title="Temas de la tienda"
+                help="Guía de tallas, términos, cuentas para depósito… El bot manda el texto y las fotos cuando le preguntan. Cada tema se guarda con su propio botón.">
+                <WaInfoTopics tablesReady={data.tablesReady} bare />
+              </Block>
+            </Panel>
+          )}
+
+          {current === "probar" && (
+            <Panel title="Probar el bot"
+              help="Usa la configuración guardada. El bot consulta el sistema por su cuenta (catálogo, existencias, fotos, envíos, pedidos); aquí ves qué consultó. No envía nada por WhatsApp.">
+              {dirty && <div className="wa-banner warn mb-3">Tienes cambios sin guardar: el bot todavía usa lo guardado antes.</div>}
+              <div className="wa-bot-test wa-bot-test-lg">
+                {botConversation.length === 0 && <div className="wa-empty">Escribe como si fueras un cliente…</div>}
+                {botConversation.map((m, i) => (
+                  <div key={i} className={`wa-bubble ${m.role === "user" ? "user" : "bot"} ${m.error ? "skipped" : ""}`}>
+                    <span className="who">{m.role === "user" ? "Cliente" : m.error ? "Error" : "Asistente IA"}</span>
+                    <span className="txt">{m.content}</span>
+                    {m.photos?.length > 0 && (
+                      <div className="wa-photos">
+                        {m.photos.map((p) => (
+                          <a key={p.code} href={p.url} target="_blank" rel="noopener noreferrer" title={p.caption}>
+                            <img src={p.url} alt={p.caption} loading="lazy" />
+                            <span>{p.caption}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                    {m.order && <div className="wa-bubble note" style={{ margin: "6px 0 0" }}><span className="who">Nota para el asesor (el cliente no la ve)</span><span className="txt">{m.order}</span></div>}
+                    {m.handoff && <span className="wa-pill warn">{m.order ? "Pedido listo: pasaría a un asesor" : "Pasaría a un asesor"}</span>}
+                    {m.tools?.length > 0 && (
+                      <details className="wa-tools">
+                        <summary>Consultó el sistema {m.tools.length} {m.tools.length === 1 ? "vez" : "veces"}</summary>
+                        {m.tools.map((t, j) => (
+                          <div key={j} className="wa-tool">
+                            <code>{t.tool}({Object.entries(t.args || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ")})</code>
+                            <pre>{t.result}</pre>
+                          </div>
+                        ))}
+                      </details>
+                    )}
+                  </div>
+                ))}
+                {botBusy && <Spinner size="sm" />}
+              </div>
+              <div className="wa-secret mt-3">
+                <label htmlFor="wa-s-bt" className="wa-sr">Mensaje de prueba</label>
+                <Input id="wa-s-bt" value={botInput} onChange={(e) => setBotInput(e.target.value)} placeholder="¿Tienen cinchos café talla 34?"
+                  onKeyDown={(e) => e.key === "Enter" && askBot()} />
+                <button type="button" className="wa-btn primary" onClick={askBot} disabled={botBusy}>Enviar</button>
+                <button type="button" className="wa-btn" onClick={() => { setBotConversation([]); setBotPrompt(""); }}>Limpiar</button>
+              </div>
+              <div className="wa-grid mt-3">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-bp">Simular el historial de un cliente (opcional)</label>
+                  <Input id="wa-s-bp" value={botPhone} onChange={(e) => setBotPhone(e.target.value)} placeholder="Celular de un cliente" />
+                </div>
+              </div>
+              {botPrompt && (
+                <details className="mt-3">
+                  <summary className="wa-hint" style={{ cursor: "pointer" }}>Ver las instrucciones que recibió el modelo</summary>
+                  <Input type="textarea" rows={12} readOnly value={botPrompt} className="mt-2 small" />
+                </details>
+              )}
+            </Panel>
+          )}
+
+          {current !== "probar" && (
+            <div className={`wa-savebar ${dirty ? "is-dirty" : ""}`}>
+              <button type="button" className="wa-btn primary" onClick={save} disabled={saving || !dirty || !data.tablesReady}>
+                {saving ? <Spinner size="sm" /> : "Guardar cambios"}
+              </button>
+              <span className="state">{dirty ? "Tienes cambios sin guardar" : "Todo guardado"}</span>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
