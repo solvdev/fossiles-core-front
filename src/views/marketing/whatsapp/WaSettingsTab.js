@@ -320,6 +320,11 @@ function WaSettingsTab({ onSaved }) {
               <Input id="wa-s-si" type="textarea" rows={5} {...bind("AI_STORE_INFO")}
                 placeholder="Horarios, kioscos y direcciones, costo y tiempos de envío, formas de pago, cambios y devoluciones…" />
             </div>
+            <div className="wa-field">
+              <label htmlFor="wa-s-of">Formulario de pedido</label>
+              <Input id="wa-s-of" type="textarea" rows={9} {...bind("AI_ORDER_FORM")} />
+              <span className="wa-hint">El bot lo manda tal cual cuando el cliente quiere comprar o pregunta qué datos necesitas.</span>
+            </div>
             <div className="wa-grid">
               <div className="wa-field">
                 <label htmlFor="wa-s-mh">Mensajes de historial</label>
