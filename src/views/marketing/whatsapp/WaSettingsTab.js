@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Input, Spinner } from "reactstrap";
 import { clearWaSecret, getWaSettings, saveWaSettings, waTestBot, waTestSend } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
+import WaInfoTopics from "./WaInfoTopics";
 
 const MODES = [
   ["OFF", "Apagado", "No sale ningún mensaje: todo queda esperando en la cola."],
@@ -336,6 +337,8 @@ function WaSettingsTab({ onSaved }) {
               </div>
             </div>
           </section>
+
+          <WaInfoTopics tablesReady={data.tablesReady} />
 
           <section className="wa-card wa-stack">
             <div>
