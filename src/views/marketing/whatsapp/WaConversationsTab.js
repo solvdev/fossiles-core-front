@@ -19,6 +19,7 @@ const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea"];
 /** Quién habló en cada burbuja: cliente, asistente de IA, asesor o una plantilla automática. */
 const bubbleKind = (m) => {
   if (m.direction === "IN") return { cls: "", who: "Cliente" };
+  if (m.msg_type === "NOTE") return { cls: "note", who: "Nota interna · el cliente no la ve" };
   if (m.purpose === "CHATBOT") return { cls: "bot", who: "Asistente IA" };
   if (m.purpose === "MANUAL") return { cls: "agent", who: "Asesor" };
   return { cls: "auto", who: `Plantilla automática · ${WA_PURPOSE_LABEL[m.purpose] || m.purpose}` };

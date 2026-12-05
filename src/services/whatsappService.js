@@ -101,6 +101,7 @@ export const WA_STATUS_LABEL = {
   OMITIDO: "Omitido",
   CANCELADO: "Cancelado",
   RECIBIDO: "Recibido",
+  NOTA: "Nota interna",
 };
 
 export const WA_STATUS_COLOR = {
@@ -112,6 +113,7 @@ export const WA_STATUS_COLOR = {
   OMITIDO: "secondary",
   CANCELADO: "secondary",
   RECIBIDO: "dark",
+  NOTA: "warning",
 };
 
 /** Tono de la pastilla de estado (clases wa-pill del módulo). */
@@ -124,6 +126,7 @@ export const WA_STATUS_TONE = {
   OMITIDO: "",
   CANCELADO: "",
   RECIBIDO: "auto",
+  NOTA: "warn",
 };
 
 /** Hora si es de hoy; si no, día y mes. Para listas compactas. */

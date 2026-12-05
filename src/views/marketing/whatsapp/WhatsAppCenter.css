@@ -192,6 +192,8 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-bubble.agent .who { color: var(--wa-info); }
 .wa-bubble.auto { align-self: flex-end; background: var(--wa-auto-soft); border-color: #dccbf3; }
 .wa-bubble.auto .who { color: var(--wa-auto); }
+.wa-bubble.note { align-self: center; background: #fff8e6; border: 1px dashed #e0b85c; white-space: pre-wrap; }
+.wa-bubble.note .who { color: var(--wa-warn); }
 .wa-bubble.skipped { opacity: .7; border-style: dashed; }
 
 .wa-contact-panel { flex: 1 1 260px; max-width: 320px; min-width: 0; background: #fff; border: 1px solid var(--wa-line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px; align-self: flex-start; }
