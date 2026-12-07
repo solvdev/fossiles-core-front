@@ -11,8 +11,9 @@ jest.mock("services/locationService");
 jest.mock("utils/notificationHelper");
 
 let mockGranted = new Set(["PLANILLA.CORRIDAS.VER", "PLANILLA.CORRIDAS.CREAR"]);
+const mockGroups = ["PLANTA", "ADMINISTRACION", "KIOSCOS"];
 jest.mock("contexts/AuthContext", () => ({
-  useAuth: () => ({ hasPermission: (code) => mockGranted.has(code) }),
+  useAuth: () => ({ payrollAccess: { groups: mockGroups, canEditProfiles: mockGranted.has("PLANILLA.CORRIDAS.CREAR") } }),
 }));
 
 const ana = {
@@ -138,7 +139,7 @@ test("sin permiso para preparar planillas las fichas son de solo lectura", async
 });
 
 test("las fichas se ven en tres secciones: planta, kioscos y administración", async () => {
-  const vera = { ...ana, id: 5, fullName: "VERA KIOSCO", payGroup: "ADMINISTRACION", departmentName: "Kiosco Miraflores", kiosk: true };
+  const vera = { ...ana, id: 5, fullName: "VERA KIOSCO", payGroup: "KIOSCOS", departmentName: "Kiosco Miraflores", kiosk: true };
   getPayrollProfiles.mockResolvedValue([ana, { ...beto, warnings: [] }, vera]);
   render(<PayrollProfiles />);
   await screen.findByText("ANA PRUEBA");

@@ -1525,6 +1525,7 @@ const routes = [
         component: <PayrollRuns />,
         layout: "/admin",
         module: "CONTABILIDAD",
+        payrollRuns: true,
         permissions: {
           view: "PLANILLA.CORRIDAS.VER",
           create: "PLANILLA.CORRIDAS.CREAR",

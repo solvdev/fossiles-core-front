@@ -39,10 +39,9 @@ const routePermissionCodes = (permissions) => {
   return codes.length > 0 ? codes : null;
 };
 
-var ps;
-
 function Admin(props) {
   const location = useLocation();
+  const isPayroll = location.pathname.toLowerCase().replace(/\/+$/, '') === "/admin/payroll";
 
   const [backgroundColor, setBackgroundColor] = React.useState("black");
   const [activeColor, setActiveColor] = React.useState("info");
@@ -54,10 +53,18 @@ function Admin(props) {
     setNotificationRef(notificationAlert);
   }, []);
   React.useEffect(() => {
+    const panel = mainPanel.current;
+    let scrollbar;
+    let resizeObserver;
     if (navigator.platform.indexOf("Win") > -1) {
       document.documentElement.className += " perfect-scrollbar-on";
       document.documentElement.classList.remove("perfect-scrollbar-off");
-      ps = new PerfectScrollbar(mainPanel.current);
+      scrollbar = new PerfectScrollbar(panel, { suppressScrollX: isPayroll });
+      // Las tablas de planilla tienen su propio desplazamiento horizontal.
+      if (isPayroll && typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(() => scrollbar.update());
+        resizeObserver.observe(panel);
+      }
     }
     // Estilo para cambiar el color de fondo del sidebar
     const style = document.createElement('style');
@@ -72,8 +79,9 @@ function Admin(props) {
     `;
     document.head.appendChild(style);
     return function cleanup() {
-      if (navigator.platform.indexOf("Win") > -1) {
-        ps.destroy();
+      resizeObserver?.disconnect();
+      if (scrollbar) {
+        scrollbar.destroy();
         document.documentElement.className += " perfect-scrollbar-off";
         document.documentElement.classList.remove("perfect-scrollbar-on");
       }
@@ -112,6 +120,7 @@ function Admin(props) {
         routeByPath.set(prop.path, {
           path: prop.path,
           component: prop.component,
+          payrollRuns: prop.payrollRuns,
           permission: codes,
           roleNameIncludes,
         });
@@ -124,7 +133,7 @@ function Admin(props) {
       <Route
         path={route.path}
         element={
-          <ProtectedRoute permission={route.permission} roleNameIncludes={route.roleNameIncludes}>
+          <ProtectedRoute permission={route.permission} roleNameIncludes={route.roleNameIncludes} payrollRuns={route.payrollRuns}>
             {route.component}
           </ProtectedRoute>
         }

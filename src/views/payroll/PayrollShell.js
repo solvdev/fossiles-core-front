@@ -6,8 +6,8 @@ import "assets/css/payroll-ui.css";
 
 /** Pestañas del módulo. Planillas, Fichas y Parámetros viven en /admin/payroll; Cargos tiene su ruta. */
 export const PAYROLL_TABS = [
-  { key: "runs", label: "Planillas", to: "/admin/payroll", permission: "PLANILLA.CORRIDAS.VER" },
-  { key: "profiles", label: "Fichas", to: "/admin/payroll", permission: "PLANILLA.CORRIDAS.VER" },
+  { key: "runs", label: "Planillas", to: "/admin/payroll" },
+  { key: "profiles", label: "Fichas", to: "/admin/payroll" },
   { key: "parameters", label: "Parámetros", to: "/admin/payroll", permission: "PLANILLA.CORRIDAS.VER" },
   { key: "charges", label: "Cargos a colaboradores", to: "/admin/payroll/charges", permission: "PLANILLA.CARGOS.VER", route: true },
   {
@@ -21,7 +21,7 @@ export const PAYROLL_TABS = [
  * `active` es la pestaña abierta; `onSelect(key)` cambia de pestaña cuando es de la misma pantalla.
  */
 function PayrollShell({ active, onSelect, chargesToDecide, title = "Planilla", subtitle, children }) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, payrollAccess } = useAuth();
   const inRouter = useInRouterContext();
   const canSeeCharges = hasPermission("PLANILLA.CARGOS.VER");
   const [pending, setPending] = useState(null);
@@ -46,7 +46,15 @@ function PayrollShell({ active, onSelect, chargesToDecide, title = "Planilla", s
   }, [chargesToDecide, canSeeCharges]);
 
   const count = chargesToDecide !== undefined ? chargesToDecide : pending;
-  const tabs = PAYROLL_TABS.filter((tab) => (tab.permissions || [tab.permission]).some((code) => hasPermission(code)));
+  const tabs = PAYROLL_TABS.filter((tab) => {
+    if (!tab.route) {
+      if (!payrollAccess?.groups?.length) return false;
+      if (tab.key === "profiles") return payrollAccess.canViewProfiles;
+      if (tab.key === "parameters") return hasPermission(tab.permission);
+      return true;
+    }
+    return (tab.permissions || [tab.permission]).some((code) => hasPermission(code));
+  });
 
   return (
     <div className="content pl">

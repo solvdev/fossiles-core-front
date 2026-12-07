@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { getUserData, getAuthHeader } from 'services/authService';
+import { getPayrollAccess } from 'services/payrollService';
 
 const AuthContext = createContext(null);
 
@@ -32,6 +33,8 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState([]);
+  const [payrollAccess, setPayrollAccess] = useState(null);
+  const lastLoad = useRef(0);
   const [loading, setLoading] = useState(true);
   const [initialized, setInitialized] = useState(false);
 
@@ -55,9 +58,11 @@ export const AuthProvider = ({ children }) => {
    * Carga los datos del usuario y sus permisos
    */
   const loadUserData = useCallback(async () => {
+    const request = ++lastLoad.current;
     try {
       setLoading(true);
       setInitialized(false);
+      setPayrollAccess(null);
       
       // Obtener datos básicos del usuario desde localStorage
       const userData = getUserData();
@@ -76,16 +81,25 @@ export const AuthProvider = ({ children }) => {
       try {
         const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8080/api';
 
-        const response = await fetch(`${API_URL}/users/me`, {
+        const userRequest = fetch(`${API_URL}/users/me`, {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
             ...getAuthHeader()
           }
         });
+        const accessRequest = new AbortController();
+        const accessTimeout = setTimeout(() => accessRequest.abort(), 5000);
+        const [response, access] = await Promise.all([
+          userRequest,
+          getPayrollAccess(accessRequest.signal).catch(() => null).finally(() => clearTimeout(accessTimeout)),
+        ]);
+        if (request !== lastLoad.current) return;
+        setPayrollAccess(access);
 
         if (response.ok) {
           const userFull = await response.json();
+          if (request !== lastLoad.current) return;
           setUser((prev) => ({ ...(prev || {}), ...(userFull || {}) }));
           setRoles(Array.isArray(userFull.roles) ? userFull.roles : []);
           setPermissions(extractPermissionsFromUser(userFull));
@@ -94,6 +108,7 @@ export const AuthProvider = ({ children }) => {
           setPermissions([]);
         }
       } catch (error) {
+        if (request !== lastLoad.current) return;
         console.warn('Error al obtener usuario/permisos:', error);
         setRoles([]);
         setPermissions([]);
@@ -104,13 +119,14 @@ export const AuthProvider = ({ children }) => {
       // (puede ser que el usuario realmente no tenga permisos)
       setInitialized(true);
     } catch (error) {
+      if (request !== lastLoad.current) return;
       console.error('Error al cargar datos del usuario:', error);
       setUser(null);
       setRoles([]);
       setPermissions([]);
       setInitialized(true);
     } finally {
-      setLoading(false);
+      if (request === lastLoad.current) setLoading(false);
     }
   }, [extractPermissionsFromUser]);
 
@@ -211,6 +227,7 @@ export const AuthProvider = ({ children }) => {
 
   const value = {
     user,
+    payrollAccess,
     roles,
     permissions,
     loading,
