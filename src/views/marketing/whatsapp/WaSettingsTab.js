@@ -461,6 +461,11 @@ function WaSettingsTab({ onSaved }) {
                     <label htmlFor="wa-s-hk">Palabras para pasar a asesor</label>
                     <Input id="wa-s-hk" {...bind("AI_HANDOFF_KEYWORDS")} />
                   </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-lim">Respuestas máximas por cliente en una hora</label>
+                    <Input id="wa-s-lim" type="number" min={0} max={500} {...bind("AI_MAX_REPLIES_PER_HOUR")} />
+                    <span className="wa-hint">Al llegar, el bot se pausa para ese cliente y pasa a una asesora (etiqueta LIMITE_BOT). 0 = sin límite.</span>
+                  </div>
                 </div>
               </Block>
             </Panel>
