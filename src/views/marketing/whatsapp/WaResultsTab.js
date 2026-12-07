@@ -66,6 +66,8 @@ function WaResultsTab() {
   const funnel = ORDER.map((p) => (data?.funnel || []).find((r) => r.purpose === p)).filter(Boolean);
   const bot = data?.botOrders || {};
   const ai = data?.ai || {};
+  const codes = data?.codes || {};
+  const ct = codes.totals || {};
   const aiT = ai.totals || {};
   const perConversation = aiT.bot_cost_usd !== null && aiT.bot_cost_usd !== undefined && Number(aiT.conversations) > 0
     ? Number(aiT.bot_cost_usd) / Number(aiT.conversations)
@@ -177,6 +179,99 @@ function WaResultsTab() {
               </table>
             </div>
           </div>
+
+          {codes.ready !== false && (
+            <div className="wa-card flush">
+              <div className="wa-card-head">
+                <div>
+                  <div className="wa-card-title">Códigos de cliente</div>
+                  <div className="wa-hint">
+                    {num(ct.issued)} emitidos · {num(ct.used)} usados ({pct(ct.used, ct.issued)}) · ventas {q(ct.sales_amount)} ·
+                    descuento {q(ct.discount_amount)}{Number(ct.reverted) > 0 ? ` · ${num(ct.reverted)} anulados` : ""}
+                  </div>
+                </div>
+              </div>
+              <div className="wa-table-wrap">
+                <table className="wa-table">
+                  <thead>
+                    <tr>
+                      <th>Qué lo trajo</th>
+                      <th className="num">Usos</th>
+                      <th className="num">Ventas</th>
+                      <th className="num">Descuento</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(codes.bySource || []).length === 0 && (
+                      <tr><td colSpan={4} className="empty">Nadie ha usado un código en estas fechas.</td></tr>
+                    )}
+                    {(codes.bySource || []).map((r) => (
+                      <tr key={r.src}>
+                        <td>
+                          {{ REMARKETING: "Oferta «combina con»", CAMPANA: "Campaña", FACTURA: "Solo la factura" }[r.src] || r.src}
+                        </td>
+                        <td className="num">{num(r.used)}</td>
+                        <td className="num">{q(r.sales_amount)}</td>
+                        <td className="num">{q(r.discount_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {(codes.byKiosk || []).length > 0 && (
+                <div className="wa-table-wrap">
+                  <table className="wa-table">
+                    <thead>
+                      <tr>
+                        <th>Kiosco</th>
+                        <th className="num">Usos</th>
+                        <th className="num">Ventas</th>
+                        <th className="num">Descuento</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {codes.byKiosk.map((r) => (
+                        <tr key={r.kiosk}>
+                          <td>{r.kiosk}</td>
+                          <td className="num">{num(r.used)}</td>
+                          <td className="num">{q(r.sales_amount)}</td>
+                          <td className="num">{q(r.discount_amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {(codes.recent || []).length > 0 && (
+                <div className="wa-table-wrap">
+                  <table className="wa-table">
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Código</th>
+                        <th>Cliente</th>
+                        <th>Venta</th>
+                        <th className="num">Total</th>
+                        <th className="num">Descuento</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {codes.recent.map((r) => (
+                        <tr key={`${r.code}-${r.sale_number}-${r.created_at}`}>
+                          <td>{formatWaDate(r.created_at)}{r.reverted_at && <div className="sub">Anulada</div>}</td>
+                          <td>{r.code}</td>
+                          <td>{r.customer_name || "—"}<div className="sub">primera compra {r.original_sale}</div></td>
+                          <td>{r.sale_number}</td>
+                          <td className="num">{q(r.sale_total)}</td>
+                          <td className="num">{q(r.discount_amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           {(data.campaigns || []).length > 0 && (
             <div className="wa-card flush">
