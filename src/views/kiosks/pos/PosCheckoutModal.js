@@ -61,6 +61,11 @@ function PosCheckoutModal({
   onPaymentMethodChange,
   promotionHints = [],
   estimatingDiscount = false,
+  /** Código de cliente (garantía de una compra anterior): descuento solo con el mismo celular. */
+  customerCode = "",
+  onCustomerCodeChange,
+  onPhoneChange,
+  customerCodeInfo = null,
 }) {
   const [paymentMethod, setPaymentMethod] = useState("EFECTIVO");
   useEffect(() => {
@@ -89,6 +94,9 @@ function PosCheckoutModal({
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoicePhone, setInvoicePhone] = useState("");
   const [whatsappName, setWhatsappName] = useState("");
+  useEffect(() => {
+    if (typeof onPhoneChange === "function") onPhoneChange(isOpen ? invoicePhone : "");
+  }, [isOpen, invoicePhone, onPhoneChange]);
   const [invoiceContactError, setInvoiceContactError] = useState("");
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
   const [taxLookupError, setTaxLookupError] = useState("");
@@ -364,6 +372,21 @@ function PosCheckoutModal({
       }
     }
     setInvoiceContactError("");
+    const codeText = String(customerCode || "").trim();
+    if (codeText && !noDiscount) {
+      if (String(invoicePhone || "").replace(/\D/g, "").length < 8) {
+        setInvoiceContactError("El código de cliente solo vale con el celular de su compra: ingrésalo arriba o borra el código.");
+        return;
+      }
+      if (estimatingDiscount || !customerCodeInfo) {
+        setInvoiceContactError("Revisando el código de cliente… intenta de nuevo en un momento.");
+        return;
+      }
+      if (customerCodeInfo.blocking) {
+        setInvoiceContactError(`${customerCodeInfo.message} Borra el código para cobrar sin él.`);
+        return;
+      }
+    }
 
     onConfirm({
       paymentMethod,
@@ -628,6 +651,46 @@ function PosCheckoutModal({
             <div className="mt-2 small text-muted">
               Con el celular, el cliente recibe su factura y su garantía por WhatsApp. Sin celular, la venta sigue igual.
             </div>
+          )}
+          {!lockFinalPrices && (
+            <>
+              <Label for="pos-customer-code" className="kiosk-pos-label mt-3 small mb-1">
+                Código de cliente <span className="text-muted">(opcional)</span>
+              </Label>
+              <Input
+                id="pos-customer-code"
+                className="kiosk-pos-input-lg"
+                value={customerCode}
+                onChange={(e) => typeof onCustomerCodeChange === "function"
+                  && onCustomerCodeChange(e.target.value.toUpperCase())}
+                placeholder="Ej. FOS-7K3P"
+                autoComplete="off"
+                disabled={saving || noDiscount}
+              />
+              {String(customerCode || "").trim() && (
+                String(invoicePhone || "").replace(/\D/g, "").length < 8 ? (
+                  <div className="small mt-1 text-warning">
+                    Ingresa el celular del cliente: el código solo vale con el mismo celular de su compra.
+                  </div>
+                ) : estimatingDiscount || !customerCodeInfo ? (
+                  <div className="small mt-1 text-muted">Revisando el código…</div>
+                ) : (
+                  <div
+                    className={`small mt-1 ${customerCodeInfo.applied ? "text-success" : customerCodeInfo.blocking ? "text-danger" : "text-muted"}`}
+                    role="status"
+                  >
+                    {customerCodeInfo.applied
+                      ? `✓ ${customerCodeInfo.name ? `${customerCodeInfo.name} · ` : ""}${customerCodeInfo.message} Descuento: Q ${customerCodeInfo.discount.toFixed(2)}`
+                      : customerCodeInfo.message}
+                  </div>
+                )
+              )}
+              {!String(customerCode || "").trim() && (
+                <div className="small mt-1 text-muted">
+                  Si el cliente ya compró antes, pídele el código que le llegó por WhatsApp con su factura.
+                </div>
+              )}
+            </>
           )}
           {invoiceContactError && <div className="text-danger small mt-1">{invoiceContactError}</div>}
           <div className="text-muted small mt-2">
