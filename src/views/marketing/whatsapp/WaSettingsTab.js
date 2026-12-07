@@ -486,6 +486,33 @@ function WaSettingsTab({ onSaved }) {
                     <Input id="wa-s-lim" type="number" min={0} max={500} {...bind("AI_MAX_REPLIES_PER_HOUR")} />
                     <span className="wa-hint">Al llegar, el bot se pausa para ese cliente y pasa a una asesora (etiqueta LIMITE_BOT). 0 = sin límite.</span>
                   </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-ap">Minutos que el bot se calla cuando contesta una asesora</label>
+                    <Input id="wa-s-ap" type="number" min={0} max={1440} {...bind("ADVISOR_PAUSE_MINUTES")} />
+                    <span className="wa-hint">
+                      Cuenta lo que contestan desde el sistema y desde la app de WhatsApp Business (en Meta hay que suscribir
+                      el webhook al campo smb_message_echoes). 0 = el bot no se calla.
+                    </span>
+                  </div>
+                </div>
+              </Block>
+
+              <Block title="Costo de la IA"
+                help="Precio del modelo que está configurado arriba, en US$ por millón de tokens (sale en la página de precios del proveedor). Con eso, Resultados estima cuánto cuesta cada conversación. Si cambias de modelo, cambia también los precios: lo ya gastado no se recalcula.">
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-pin">Entrada (US$ por millón)</label>
+                    <Input id="wa-s-pin" inputMode="decimal" {...bind("AI_PRICE_INPUT_PER_M")} placeholder="0.15" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-pout">Salida (US$ por millón)</label>
+                    <Input id="wa-s-pout" inputMode="decimal" {...bind("AI_PRICE_OUTPUT_PER_M")} placeholder="0.60" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-ad">Días para contar una venta como generada</label>
+                    <Input id="wa-s-ad" type="number" min={1} max={90} {...bind("RESULTS_ATTRIBUTION_DAYS")} />
+                    <span className="wa-hint">En Resultados: si el mismo celular compra dentro de estos días después de un mensaje, la venta cuenta para ese mensaje.</span>
+                  </div>
                 </div>
               </Block>
             </Panel>

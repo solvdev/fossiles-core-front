@@ -41,6 +41,8 @@ const send = async (method, path, body, message) => {
 };
 
 export const getWaOverview = () => get("/overview", {}, "No se pudo cargar el resumen.");
+/** Ventas generadas por los mensajes (embudo por tipo y campañas) y costo de la IA. params: from, to, days, includeTest. */
+export const getWaResults = (params) => get("/results", params, "No se pudieron cargar los resultados.");
 
 // Configuración
 export const getWaSettings = () => get("/settings", {}, "No se pudo cargar la configuración.");
@@ -175,6 +177,7 @@ export const WA_PURPOSE_LABEL = {
   CAMPANA: "Campaña",
   CHATBOT: "Chatbot",
   MANUAL: "Asesor",
+  ASESORA_APP: "Asesora (app)",
   ENTRANTE: "Cliente",
 };
 
