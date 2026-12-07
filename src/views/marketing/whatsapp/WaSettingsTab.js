@@ -506,6 +506,16 @@ function WaSettingsTab({ onSaved }) {
                   <Input id="wa-s-of" type="textarea" rows={14} {...bind("AI_ORDER_FORM")} />
                 </div>
               </Block>
+              <Block title="Ventas que crea el bot"
+                help="Contra entrega se crea sola en Ventas en línea. Depósito y VisaLink quedan arriba de Ventas en línea hasta que un asesor pone la boleta o la autorización. En modo Prueba todo queda por confirmar.">
+                <div className="wa-field" style={{ maxWidth: 320 }}>
+                  <label htmlFor="wa-s-ch">Red social de la venta</label>
+                  <Input id="wa-s-ch" type="select" {...bind("WA_ORDER_SOCIAL_NETWORK")}>
+                    <option value="WHATSAPP">WhatsApp 1</option>
+                    <option value="WHATSAPP_2">WhatsApp 2</option>
+                  </Input>
+                </div>
+              </Block>
               <Block title="Temas de la tienda"
                 help="Guía de tallas, términos, cuentas para depósito… El bot manda el texto y las fotos cuando le preguntan. Cada tema se guarda con su propio botón.">
                 <WaInfoTopics tablesReady={data.tablesReady} bare />
