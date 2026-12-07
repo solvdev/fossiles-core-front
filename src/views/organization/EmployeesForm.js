@@ -22,11 +22,13 @@ import { useAuth } from "contexts/AuthContext";
 
 const plain = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 
-/** Misma regla que el backend: Producción (o un código con PRODUC) cobra el 5 y el 20; los demás, el 15 y a fin de mes. */
-const payGroupForDepartment = (department) =>
-  department && (plain(department.name).includes("PRODUCCI") || plain(department.code).includes("PRODUC"))
-    ? "PLANTA"
-    : "ADMINISTRACION";
+const payGroupForDepartment = (department) => {
+  const name = plain(department?.name);
+  const code = plain(department?.code);
+  if (/KIOS(CO|K)/.test(name) || /KIOS(CO|K)/.test(code)) return "KIOSCOS";
+  if (name.includes("PRODUCCI") || code.includes("PRODUC")) return "PLANTA";
+  return "ADMINISTRACION";
+};
 const NOTHING_LOADED = { bonification: "", terminationDate: "" };
 
 function EmployeesForm({ employeeId, isOpen, toggle, onSuccess }) {
@@ -449,7 +451,8 @@ function EmployeesForm({ employeeId, isOpen, toggle, onSuccess }) {
                 >
                   <option value="">Según departamento</option>
                   <option value="PLANTA">PLANTA (5 y 20)</option>
-                  <option value="ADMINISTRACION">ADMINISTRACIÓN Y KIOSCOS (15 y fin de mes)</option>
+                  <option value="ADMINISTRACION">ADMINISTRACIÓN (15 y fin de mes)</option>
+                  <option value="KIOSCOS">KIOSCOS (15 y fin de mes)</option>
                 </Input>
               </FormGroup>
             </Col>
