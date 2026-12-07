@@ -588,10 +588,11 @@ function WaSettingsTab({ onSaved }) {
                   {dirty && <span className="wa-hint">Guarda los cambios antes de probar.</span>}
                 </div>
                 {socialCheck && (
-                  <div className={`wa-banner ${socialCheck.ok ? "ok" : "bad"}`}>
+                  <div className={`wa-banner ${socialCheck.ok ? (socialCheck.warning ? "warn" : "ok") : "bad"}`}>
                     {socialCheck.ok
-                      ? `Conectado a la página «${socialCheck.pageName}» (id ${socialCheck.pageId}). ${socialCheck.instagramId
-                        ? `Instagram ligado: id ${socialCheck.instagramId}.` : "Esa página no tiene Instagram ligado."}`
+                      ? `Conectado a la página${socialCheck.pageName ? ` «${socialCheck.pageName}»` : ""} (id ${socialCheck.pageId}). ${
+                        socialCheck.warning ? socialCheck.warning : socialCheck.instagramId
+                          ? `Instagram ligado: id ${socialCheck.instagramId}.` : "Esa página no tiene Instagram ligado."}`
                       : socialCheck.error}
                   </div>
                 )}
