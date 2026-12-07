@@ -7,7 +7,7 @@ import { getLocations } from "services/locationService";
 import { getPayrollProfiles, updatePayrollProfile } from "services/payrollService";
 import { showError, showSuccess } from "utils/notificationHelper";
 import { formatAmount } from "utils/payrollPrintHtml";
-import { Avatar, METHODS, SECTIONS, sectionOf } from "./payrollUi";
+import { Avatar, GROUP_LABELS, METHODS, SECTIONS } from "./payrollUi";
 
 /** Ubicaciones que son kioscos, igual que en Supervisoras y Kioscos. */
 const isKioskLocation = (location) => {
@@ -55,14 +55,12 @@ const payloadOf = (profile, draft) => ({
 
 // group: sección que se muestra. ADMIN_TODO junta Administración y kioscos, que cobran en las mismas fechas.
 const NO_FILTERS = { group: "", search: "", onlyWarnings: false, includeInactive: false, insurance: "" };
-const groupForFocus = (group) => (group === "ADMINISTRACION" ? "ADMIN_TODO" : group || "");
 const filtersFor = (focus) => (focus
-  ? { ...NO_FILTERS, group: groupForFocus(focus.group), search: focus.search || "", onlyWarnings: Boolean(focus.onlyWarnings) }
+  ? { ...NO_FILTERS, group: focus.group || "", search: focus.search || "", onlyWarnings: Boolean(focus.onlyWarnings) }
   : NO_FILTERS);
 const inGroup = (profile, group) => {
   if (!group) return true;
-  const section = sectionOf(profile.payGroup, profile.kiosk);
-  return group === "ADMIN_TODO" ? section !== "PLANTA" : section === group;
+  return group === "ADMIN_TODO" ? profile.payGroup !== "PLANTA" : profile.payGroup === group;
 };
 
 /** Un grupo de botones donde se elige una sola opción. */
@@ -87,8 +85,8 @@ function Segmented({ label, value, options, onChange }) {
  * `focus` llega desde una planilla para mostrar el grupo, las fichas con avisos o una persona.
  */
 function PayrollProfiles({ focus }) {
-  const { hasPermission } = useAuth();
-  const canEdit = hasPermission("PLANILLA.CORRIDAS.CREAR");
+  const { payrollAccess } = useAuth();
+  const { groups, canEditProfiles: canEdit } = payrollAccess;
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState(() => filtersFor(focus));
@@ -103,13 +101,13 @@ function PayrollProfiles({ focus }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setProfiles((await getPayrollProfiles()) || []);
+      setProfiles(((await getPayrollProfiles()) || []).filter((profile) => groups.includes(profile.payGroup)));
     } catch (error) {
       showError(error.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [groups]);
 
   useEffect(() => {
     load();
@@ -152,7 +150,7 @@ function PayrollProfiles({ focus }) {
 
   const summary = useMemo(() => {
     const active = profiles.filter((p) => p.status === "active");
-    const count = (section, type) => active.filter((p) => sectionOf(p.payGroup, p.kiosk) === section
+    const count = (section, type) => active.filter((p) => p.payGroup === section
       && (!type || p.employmentType === type)).length;
     const bySection = (section) => ({ total: count(section), planilla: count(section, "PLANILLA"), servicios: count(section, "SERVICIOS") });
     return {
@@ -238,7 +236,7 @@ function PayrollProfiles({ focus }) {
   if (loading) return <Spinner size="sm" />;
 
   const tile = (section) => (
-    <button type="button" className="pl-tile" aria-pressed={filters.group === section}
+    <button key={section} type="button" className="pl-tile" aria-pressed={filters.group === section}
       onClick={() => setFilters(filters.group === section ? { ...filters, group: "" } : { ...filters, group: section, onlyWarnings: false })}>
       <b className="pl-num">{summary[section].total}</b>
       <span>{SECTIONS[section]}</span>
@@ -249,9 +247,7 @@ function PayrollProfiles({ focus }) {
   return (
     <>
       <div className="pl-tiles">
-        {tile("PLANTA")}
-        {tile("KIOSCOS")}
-        {tile("ADMINISTRACION")}
+        {groups.map(tile)}
         <button type="button" className="pl-tile pl-tile--warn" aria-pressed={filters.onlyWarnings}
           onClick={() => setFilters({ ...filters, onlyWarnings: !filters.onlyWarnings })}>
           <b className="pl-num">{summary.withWarnings}</b>
@@ -269,10 +265,9 @@ function PayrollProfiles({ focus }) {
           <Input type="select" bsSize="sm" aria-label="Grupo" value={filters.group} style={{ width: "auto" }}
             onChange={(e) => setFilters({ ...filters, group: e.target.value })}>
             <option value="">Todos los grupos</option>
-            <option value="PLANTA">Planta</option>
-            <option value="ADMIN_TODO">Administración y kioscos (juntos)</option>
-            <option value="KIOSCOS">Kioscos</option>
-            <option value="ADMINISTRACION">Administración (sin kioscos)</option>
+            {groups.map((group) => <option key={group} value={group}>{SECTIONS[group]}</option>)}
+            {groups.includes("ADMINISTRACION") && groups.includes("KIOSCOS") &&
+              <option value="ADMIN_TODO">Administración y kioscos (juntos)</option>}
           </Input>
           <Input type="select" bsSize="sm" aria-label="Seguro" value={filters.insurance} style={{ width: "auto" }}
             onChange={(e) => setFilters({ ...filters, insurance: e.target.value })}>
@@ -340,7 +335,7 @@ function PayrollProfiles({ focus }) {
                         </div>
                       </div>
                     </td>
-                    <td>{SECTIONS[sectionOf(profile.payGroup, profile.kiosk)]}</td>
+                    <td>{SECTIONS[profile.payGroup]}</td>
                     <td>{TYPE_LABELS[profile.employmentType] || profile.employmentType}</td>
                     <td>
                       {method ? (
@@ -417,7 +412,7 @@ function PayrollProfiles({ focus }) {
               </div>
             )}
             <Segmented label="Grupo de pago" value={draft.payGroup} onChange={(v) => setField("payGroup", v)}
-              options={[["PLANTA", "Planta (5 y 20)"], ["ADMINISTRACION", "Administración (15 y fin de mes)"]]} />
+              options={groups.map((group) => [group, GROUP_LABELS[group]])} />
             <Segmented label="Vinculación" value={draft.employmentType} onChange={(v) => setField("employmentType", v)}
               options={[["PLANILLA", "Planilla"], ["SERVICIOS", "Servicios"]]} />
             <div className="pl-field">

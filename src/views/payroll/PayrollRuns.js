@@ -14,6 +14,7 @@ import {
   getPayDays,
   getPayrollRun,
   getPayrollRuns,
+  openPayrollDraft,
   payPayrollRun,
   recalculatePayrollRun,
 } from "services/payrollService";
@@ -29,6 +30,7 @@ import {
 import PayrollParameters from "./PayrollParameters";
 import PayrollProfiles from "./PayrollProfiles";
 import PayrollShell from "./PayrollShell";
+import PayrollPasswordModal from "./PayrollPasswordModal";
 import {
   Avatar,
   GROUP_LABELS,
@@ -52,7 +54,7 @@ import {
 const STEPS = [["BORRADOR", "Borrador"], ["APROBADA", "Aprobada"], ["PAGADA", "Pagada"]];
 const TAB_KEYS = ["runs", "profiles", "parameters"];
 const RUN_FILTERS = [
-  ["ALL", "Todas"], ["PLANTA", "Planta"], ["ADMINISTRACION", "Administración"], ["BORRADOR", "Borrador"],
+  ["ALL", "Todas"], ...Object.entries(GROUP_SHORT), ["BORRADOR", "Borrador"],
   ["PAGADA", "Pagadas"], ["ANULADA", "Anuladas"],
 ];
 const PAY_FILTERS = [["ALL", "Todos"], ["CHEQUE", "Cheque"], ["TRANSFERENCIA BANCARIA", "Transferencia"], ["EFECTIVO", "Efectivo"], ["WARN", "Con aviso"]];
@@ -96,7 +98,7 @@ function exportRunToExcel(run) {
     "IGSS patronal", "IRTRA", "INTECAP", "Horas extra y feriados", "Días de ausencia", "Días de vacaciones", "Cheque"];
   const keys = ["monthlySalary", "daysPaid", "baseSalary", "bonification", "igssEmployee", "isr", "opiDiscount",
     "otherDeductions", "netPay", "igssEmployer", "irtra", "intecap", "extraPay", "absenceDays", "vacationDays"];
-  const rows = run.lines.map((line) => [line.employeeName, line.position || "", SECTIONS[sectionOf(run.payGroup, line.kiosk)], line.employmentType,
+  const rows = run.lines.map((line) => [line.employeeName, line.position || "", SECTIONS[line.paySection || sectionOf(run.payGroup, line.kiosk)], line.employmentType,
     line.paymentMethod || "", line.bankAccount || "", ...keys.map((key) => Number(line[key]) || 0), line.chequeNumber || ""]);
   const totals = ["TOTAL", "", "", "", "", "", ...keys.map((key) => (key === "monthlySalary" || key === "daysPaid" ? "" : sum(run.lines, key))), ""];
   const title = [`Planilla ${GROUP_LABELS[run.payGroup] || run.payGroup}, pago ${fmtDate(run.payDate)}, período ${fmtDate(run.periodStart)} al ${fmtDate(run.periodEnd)}, estado ${run.status}`];
@@ -155,16 +157,24 @@ function Steps({ status }) {
 }
 
 function PayrollRuns() {
-  const { hasPermission } = useAuth();
-  const canCreate = hasPermission("PLANILLA.CORRIDAS.CREAR");
-  const canApprove = hasPermission("PLANILLA.CORRIDAS.APROBAR");
+  const { payrollAccess, user, hasPermission } = useAuth();
+  const { groups: assignedGroups, canPrepare, canViewProfiles } = payrollAccess;
+  const groups = useMemo(() => Object.keys(GROUP_LABELS).filter((group) => assignedGroups.includes(group)), [assignedGroups]);
+  const canSeeCharges = hasPermission("PLANILLA.CARGOS.VER");
+  const canViewParameters = hasPermission("PLANILLA.CORRIDAS.VER");
+  const allowedTab = (tab) => (tab === "profiles" ? canViewProfiles : tab === "parameters" ? canViewParameters : tab === "runs");
+  const firstTab = () => (allowedTab(initialTab()) ? initialTab() : "runs");
 
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [activeTab, setActiveTab] = useState(firstTab);
   // Fichas y Parámetros quedan montados después de abrirlos, para no perder lo que se estaba editando.
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set(["runs", initialTab()]));
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set(["runs", firstTab()]));
   const [payDays, setPayDays] = useState([]);
   const [runs, setRuns] = useState([]);
   const [selected, setSelected] = useState(null);
+  const canCreate = Boolean(canPrepare && !selected?.readOnly);
+  const canApprove = Boolean(payrollAccess.canApprove && !selected?.readOnly);
+  const [resumeRun, setResumeRun] = useState(null);
+  const [challenge, setChallenge] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
@@ -199,17 +209,18 @@ function PayrollRuns() {
     setLoading(true);
     try {
       const [days, list] = await Promise.all([getPayDays(), getPayrollRuns()]);
-      setPayDays(days || []);
-      setRuns(list || []);
+      setPayDays((days || []).filter((day) => groups.includes(day.payGroup)));
+      setRuns((list || []).filter((item) => groups.includes(item.payGroup)));
     } catch (error) {
       showError(error.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [groups]);
 
   useEffect(() => {
     load();
+    return () => { latestRequest.current += 1; };
   }, [load]);
 
   // El destello de las filas recalculadas dura lo que su animación; luego se limpia para el siguiente.
@@ -226,6 +237,7 @@ function PayrollRuns() {
   const scrollToTop = () => setScrollRequest((count) => count + 1);
 
   const showRun = (detail) => {
+    if (!groups.includes(detail.payGroup)) throw new Error("Esta planilla no está asignada a tu cuenta.");
     setSelected(detail);
     setResult(null);
     setLineSearch("");
@@ -237,12 +249,19 @@ function PayrollRuns() {
     scrollToTop();
   };
 
-  const openRun = async (id) => {
+  const openRun = async (id, status) => {
     const request = ++latestRequest.current;
+    if (!status || status === "BORRADOR") {
+      setChallenge({ id });
+      return;
+    }
     setOpeningId(id);
     try {
       const detail = await getPayrollRun(id);
-      if (request === latestRequest.current) showRun(detail);
+      if (request === latestRequest.current) {
+        if (detail.status === "BORRADOR") setChallenge({ id });
+        else showRun(detail);
+      }
     } catch (error) {
       if (request === latestRequest.current) showError(error.message);
     } finally {
@@ -255,21 +274,34 @@ function PayrollRuns() {
     setSelected(null);
     setResult(null);
     setVoucherId(null);
+    setResumeRun(null);
+    setPayDate(null);
+    setAnnulReason(null);
+    setChequeForm(null);
     scrollToTop();
   };
 
   /** Al volver a Planillas se recargan la lista y la planilla abierta, que un cambio en Fichas pudo desactualizar. */
   const selectTab = (tab) => {
-    if (tab === activeTab) return;
+    if (tab === activeTab || !allowedTab(tab)) return;
+    if (selected) {
+      const { id, status } = selected;
+      closeRun();
+      setResumeRun({ id, status });
+    }
     setActiveTab(tab);
     setVisitedTabs((current) => new Set(current).add(tab));
     if (tab === "runs") {
       load();
-      if (selected) openRun(selected.id);
+      if (resumeRun) {
+        openRun(resumeRun.id, resumeRun.status);
+        setResumeRun(null);
+      }
     }
   };
 
   const goToProfiles = (focus) => {
+    if (!canViewProfiles) return;
     setVoucherId(null);
     setProfilesFocus({ ...focus, nonce: Date.now() });
     selectTab("profiles");
@@ -281,7 +313,7 @@ function PayrollRuns() {
     try {
       const updated = await action();
       if (updated && updated.id && request === latestRequest.current) {
-        setSelected(updated);
+        setSelected(updated.status === "BORRADOR" ? { ...updated, draftAccessToken: selected.draftAccessToken } : updated);
         setResult(null);
       }
       showSuccess(successMessage);
@@ -289,29 +321,35 @@ function PayrollRuns() {
       return true;
     } catch (error) {
       showError(error.message);
+      if (error.status === 403 && selected?.status === "BORRADOR") {
+        closeRun();
+        setChallenge({ id: selected.id });
+      }
       return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const prepare = (day) => setConfirm({
-    title: `Preparar planilla de ${GROUP_SHORT[day.payGroup] || day.payGroup}`,
-    message: `Pago del ${fmtDate(day.payDate)}, período del ${fmtDate(day.periodStart)} al ${fmtDate(day.periodEnd)}.`,
-    detail: "Se calcula con las fichas, los parámetros y las compras de colaborador vigentes, y queda en borrador para revisarla.",
-    confirmText: "Preparar",
-    tone: "info",
-    action: async () => {
-      try {
-        const created = await createPayrollRun({ payGroup: day.payGroup, scheduledDate: day.scheduledDate });
-        showSuccess(`Planilla #${created.id} preparada en borrador.`);
-        await load();
-        showRun(created);
-      } catch (error) {
-        showError(error.message);
-      }
-    },
-  });
+  const prepare = (day) => {
+    latestRequest.current += 1;
+    setChallenge({ day });
+  };
+
+  const confirmPassword = async (password) => {
+    const request = ++latestRequest.current;
+    const { day, id } = challenge;
+    const detail = day
+      ? await createPayrollRun({ payGroup: day.payGroup, scheduledDate: day.scheduledDate }, password)
+      : await openPayrollDraft(id, password);
+    if (request !== latestRequest.current) return;
+    showRun(detail);
+    setChallenge(null);
+    if (day) {
+      showSuccess(`Planilla #${detail.id} preparada en borrador.`);
+      await load();
+    }
+  };
 
   const recalc = async () => {
     if (!selected) return;
@@ -319,11 +357,11 @@ function PayrollRuns() {
     const before = selected;
     const request = ++latestRequest.current;
     try {
-      const updated = await recalculatePayrollRun(before.id);
+      const updated = await recalculatePayrollRun(before.id, before.draftAccessToken);
       if (request !== latestRequest.current) return;
       const { changedIds, removed } = compareRuns(before, updated);
       const sameTotal = Number(before.totalNet) === Number(updated.totalNet);
-      setSelected(updated);
+      setSelected({ ...updated, draftAccessToken: before.draftAccessToken });
       setChangedLineIds(changedIds);
       setResult(changedIds.size === 0 && removed === 0 && sameTotal
         ? { tone: "success", text: "Recalculada: sin cambios." }
@@ -336,6 +374,10 @@ function PayrollRuns() {
       await load();
     } catch (error) {
       showError(error.message);
+      if (request === latestRequest.current && error.status === 403) {
+        closeRun();
+        setChallenge({ id: before.id });
+      }
     } finally {
       setRecalculating(false);
     }
@@ -345,7 +387,7 @@ function PayrollRuns() {
   const visibleLines = useMemo(() => {
     const term = lineSearch.trim().toLowerCase();
     return lines.filter((line) => {
-      if (section !== "ALL" && sectionOf(selected.payGroup, line.kiosk) !== section) return false;
+      if (section !== "ALL" && (line.paySection || sectionOf(selected.payGroup, line.kiosk)) !== section) return false;
       const matchesFilter = payFilter === "ALL"
         || (payFilter === "WARN" ? !line.paymentMethod || needsAccount(line) : line.paymentMethod === payFilter);
       return matchesFilter && (!term || `${line.employeeName} ${line.position || ""}`.toLowerCase().includes(term));
@@ -353,11 +395,12 @@ function PayrollRuns() {
   }, [lines, lineSearch, payFilter, section, selected]);
   const printable = selected ? chequeLines(selected) : [];
   const sectionCounts = lines.reduce((acc, line) => {
-    const key = sectionOf(selected.payGroup, line.kiosk);
+    const key = line.paySection || sectionOf(selected.payGroup, line.kiosk);
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});
-  const hasSections = Boolean(selected) && selected.payGroup !== "PLANTA" && lines.length > 0;
+  const visibleSections = Object.keys(GROUP_LABELS).filter((key) => sectionCounts[key]);
+  const hasSections = visibleSections.length > 1;
   const missingCheques = lines.filter((line) => line.paymentMethod === "CHEQUE" && Number(line.netPay) > 0 && !line.chequeNumber).length;
   const withoutPaymentMethod = lines.filter((line) => !line.paymentMethod);
   const canChangePayDate = selected && ((selected.status === "BORRADOR" && canCreate) || (selected.status === "APROBADA" && canApprove));
@@ -376,7 +419,7 @@ function PayrollRuns() {
     message: "Los montos quedan fijos y se rebajan las compras de colaborador.",
     confirmText: "Aprobar",
     tone: "info",
-    action: () => run(() => approvePayrollRun(selected.id), "Planilla aprobada."),
+    action: () => run(() => approvePayrollRun(selected.id, selected.draftAccessToken), "Planilla aprobada."),
   });
 
   const askPay = () => setConfirm({
@@ -395,6 +438,13 @@ function PayrollRuns() {
   /** Qué toca hacer con la planilla abierta y el botón que lo hace. */
   const nextStep = (() => {
     if (!selected) return null;
+    if (selected.readOnly && ["BORRADOR", "APROBADA"].includes(selected.status)) {
+      return {
+        tone: "info", icon: "nc-icon nc-lock-circle-open",
+        title: "Consulta de tu sección",
+        text: "La planilla incluye otros grupos. Una cuenta con acceso a todos ellos puede continuar el proceso.",
+      };
+    }
     const group = selected.payGroup;
     if (selected.status === "BORRADOR") {
       if (lines.length === 0) {
@@ -402,7 +452,7 @@ function PayrollRuns() {
           tone: "aviso", icon: "nc-icon nc-alert-circle-i",
           title: "Nadie cobra en este período",
           text: "Revise en Fichas el grupo, el salario y las fechas de ingreso y baja; luego recalcule.",
-          action: { key: "fichas", label: "Revisar fichas", onClick: () => goToProfiles({ group }) },
+          action: canViewProfiles ? { key: "fichas", label: "Revisar fichas", onClick: () => goToProfiles({ group }) } : null,
         };
       }
       if (selected.stale) {
@@ -418,7 +468,7 @@ function PayrollRuns() {
           tone: "aviso", icon: "nc-icon nc-alert-circle-i",
           title: `${people(withoutPaymentMethod.length)} sin forma de pago`,
           text: "Complételo en Fichas y recalcule para poder aprobar.",
-          action: { key: "fichas", label: "Completar en Fichas", onClick: () => goToProfiles({ group, onlyWarnings: true }) },
+          action: canViewProfiles ? { key: "fichas", label: "Completar en Fichas", onClick: () => goToProfiles({ group, onlyWarnings: true }) } : null,
         };
       }
       return {
@@ -452,7 +502,7 @@ function PayrollRuns() {
     const sameDay = payDays.find((day) => day.payGroup === selected.payGroup && day.scheduledDate === selected.scheduledDate);
     let action = null;
     if (sameDay && sameDay.runId && sameDay.runId !== selected.id) {
-      action = { key: "abrir", label: `Abrir planilla #${sameDay.runId}`, onClick: () => openRun(sameDay.runId) };
+      action = { key: "abrir", label: `Abrir planilla #${sameDay.runId}`, onClick: () => openRun(sameDay.runId, sameDay.runStatus) };
     } else if (canCreate) {
       action = { key: "preparar", label: "Preparar de nuevo", onClick: () => prepare(sameDay || selected) };
     }
@@ -467,7 +517,7 @@ function PayrollRuns() {
 
   /** El aviso enlaza con lo que lo corrige. */
   const warningAction = (warning) => {
-    if (!selected) return null;
+    if (!selected || !canViewProfiles) return null;
     if (PROFILE_WARNINGS.some((prefix) => warning.startsWith(prefix))) {
       return { label: "Revisar en Fichas", onClick: () => goToProfiles({ group: selected.payGroup, onlyWarnings: true }) };
     }
@@ -486,7 +536,7 @@ function PayrollRuns() {
         ? {
           kind: "block", text: `${people(withoutPaymentMethod.length)} sin forma de pago`,
           detail: withoutPaymentMethod.map((line) => line.employeeName).join(", "),
-          action: { label: "Completar", onClick: () => goToProfiles({ group: selected.payGroup, onlyWarnings: true }) },
+          action: canViewProfiles ? { label: "Completar", onClick: () => goToProfiles({ group: selected.payGroup, onlyWarnings: true }) } : null,
         }
         : { kind: "ok", text: "Todos tienen forma de pago" });
       items.push(selected.stale
@@ -512,7 +562,7 @@ function PayrollRuns() {
           kind: "info",
           text: `Se rebajan ${q(purchases)} de compras de colaborador`,
           detail: `${people(lines.filter((line) => Number(line.opiDiscount) > 0).length)} con descuento en esta planilla.`,
-          link: { to: "/admin/payroll/charges", label: "Ver cargos" },
+          link: canSeeCharges ? { to: "/admin/payroll/charges", label: "Ver cargos" } : null,
         });
       }
     }
@@ -523,18 +573,18 @@ function PayrollRuns() {
   const today = todayIso();
   const nextPayKeys = useMemo(() => {
     const keys = new Set();
-    ["PLANTA", "ADMINISTRACION"].forEach((group) => {
+    groups.forEach((group) => {
       const next = payDays.find((day) => day.payGroup === group && day.scheduledDate >= today);
       if (next) keys.add(`${next.payGroup}-${next.scheduledDate}`);
     });
     return keys;
-  }, [payDays, today]);
+  }, [groups, payDays, today]);
   const nextDays = payDays.filter((day) => nextPayKeys.has(`${day.payGroup}-${day.scheduledDate}`));
   const otherDays = payDays.filter((day) => !nextPayKeys.has(`${day.payGroup}-${day.scheduledDate}`));
   const runById = (id) => runs.find((item) => item.id === id);
 
   const dayAccess = (day) => (day.runId ? (
-    <button type="button" className="fossiles-acceso" aria-label={`Abrir planilla #${day.runId}`} onClick={() => openRun(day.runId)}>
+    <button type="button" className="fossiles-acceso" aria-label={`Abrir planilla #${day.runId}`} onClick={() => openRun(day.runId, day.runStatus)}>
       #{day.runId} <StatusPill status={day.runStatus} />
       {openingId === day.runId ? <Spinner size="sm" /> : <i className="nc-icon nc-minimal-right fossiles-acceso__flecha" />}
     </button>
@@ -543,7 +593,7 @@ function PayrollRuns() {
   ));
 
   const nextPayCards = loading ? <Spinner size="sm" /> : (
-    <div className="pl-cards2">
+    <div className="pl-cards2 pl-pay-group-grid">
       {nextDays.map((day) => {
         const left = daysUntil(day.payDate);
         const when = left <= 0 ? (left === 0 ? "hoy" : `hace ${-left} días`) : left === 1 ? "mañana" : `en ${left} días`;
@@ -565,8 +615,9 @@ function PayrollRuns() {
             <div className="pl-facts">
               <div><span className="pl-lbl">Período</span><b>{fmtShort(day.periodStart)} al {fmtShort(day.periodEnd)}</b></div>
               <div>
-                <span className="pl-lbl">{info ? "Líquido" : "Borrador"}</span>
-                <b className="pl-num">{info ? q(info.totalNet) : "se prepara 3 días antes"}</b>
+                <span className="pl-lbl">{day.runStatus !== "BORRADOR" && info ? "Líquido" : "Borrador"}</span>
+                <b className="pl-num">{day.runStatus === "BORRADOR"
+                  ? "Disponible al abrir" : info ? q(info.totalNet) : "se prepara 3 días antes"}</b>
               </div>
             </div>
             {day.runId && (
@@ -574,7 +625,7 @@ function PayrollRuns() {
             )}
             <div className="pl-row">
               {day.runId ? (
-                <Button color="primary" className="m-0" aria-label={`Abrir planilla #${day.runId}`} onClick={() => openRun(day.runId)}>
+                <Button color="primary" className="m-0" aria-label={`Abrir planilla #${day.runId}`} onClick={() => openRun(day.runId, day.runStatus)}>
                   {openingId === day.runId ? <Spinner size="sm" /> : `Abrir planilla #${day.runId}`}
                 </Button>
               ) : (
@@ -604,7 +655,7 @@ function PayrollRuns() {
   );
 
   // Cada grupo por su lado: lo que viene después de la tarjeta de arriba y, aparte, lo que quedó sin planilla.
-  const calendarGroups = ["PLANTA", "ADMINISTRACION"].map((group) => {
+  const calendarGroups = groups.map((group) => {
     const days = otherDays.filter((day) => day.payGroup === group);
     return {
       group,
@@ -619,10 +670,10 @@ function PayrollRuns() {
         <h5 className="mb-0" style={{ fontWeight: 700, fontSize: 15 }}>Calendario de pagos</h5>
         <span className="pl-sub">Lo que viene después del próximo pago</span>
       </div>
-      <div className="pl-cards2">
+      <div className="pl-cards2 pl-pay-group-grid">
         {calendarGroups.map(({ group, later }) => (
           <div key={group} className="pl-card pl-calendar">
-            <div className="pl-calendar__head"><b>{GROUP_SHORT[group]}</b><span className="pl-sub">{group === "PLANTA" ? "Paga el 5 y el 20" : "Paga el 15 y fin de mes · incluye kioscos"}</span></div>
+            <div className="pl-calendar__head"><b>{GROUP_SHORT[group]}</b><span className="pl-sub">{group === "PLANTA" ? "Paga el 5 y el 20" : "Paga el 15 y fin de mes"}</span></div>
             {later.length === 0 ? <p className="pl-sub px-3 py-3 mb-0">No hay más fechas por ahora.</p> : <ul className="pl-days">{later.map((day) => dayRow(day, false))}</ul>}
           </div>
         ))}
@@ -633,7 +684,7 @@ function PayrollRuns() {
             {showMissed ? "Ocultar" : "Ver"} fechas anteriores sin planilla ({totalMissed})
           </button>
           {showMissed && (
-            <div className="pl-cards2 mt-2">
+            <div className="pl-cards2 pl-pay-group-grid mt-2">
               {calendarGroups.filter((item) => item.missed.length > 0).map(({ group, missed }) => (
                 <div key={group} className="pl-card pl-calendar">
                   <div className="pl-calendar__head"><b>{GROUP_SHORT[group]}</b><span className="pl-sub">Pasaron sin prepararse</span></div>
@@ -652,7 +703,7 @@ function PayrollRuns() {
       <div className="pl-card__head">
         <h5>Historial de planillas</h5>
         <div className="pl-chips" role="group" aria-label="Filtrar planillas">
-          {RUN_FILTERS.map(([key, label]) => (
+          {RUN_FILTERS.filter(([key]) => !GROUP_SHORT[key] || groups.includes(key)).map(([key, label]) => (
             <button key={key} type="button" className="pl-chip" aria-pressed={runFilter === key} onClick={() => setRunFilter(key)}>{label}</button>
           ))}
         </div>
@@ -670,16 +721,16 @@ function PayrollRuns() {
               <tr><td colSpan="9" className="pl-empty">{runs.length === 0 ? "Todavía no hay planillas." : "No hay planillas con ese filtro."}</td></tr>
             )}
             {runsPagination.pageItems.map((item) => (
-              <tr key={item.id} className="pl-click" tabIndex={0} onClick={() => openRun(item.id)}
-                onKeyDown={(e) => { if (e.key === "Enter") openRun(item.id); }}>
+              <tr key={item.id} className="pl-click" tabIndex={0} onClick={() => openRun(item.id, item.status)}
+                onKeyDown={(e) => { if (e.key === "Enter") openRun(item.id, item.status); }}>
                 <td><b>{item.id}</b></td>
                 <td>{GROUP_SHORT[item.payGroup] || item.payGroup}</td>
                 <td>{fmtDate(item.payDate)}</td>
                 <td>{fmtDate(item.periodStart)} al {fmtDate(item.periodEnd)}</td>
                 <td><StatusPill status={item.status} /></td>
-                <td className="r pl-num">{formatAmount(item.totalGross)}</td>
-                <td className="r pl-num">{formatAmount(item.totalDeductions)}</td>
-                <td className="r pl-num"><b>{formatAmount(item.totalNet)}</b></td>
+                <td className="r pl-num">{item.status === "BORRADOR" ? "—" : formatAmount(item.totalGross)}</td>
+                <td className="r pl-num">{item.status === "BORRADOR" ? "—" : formatAmount(item.totalDeductions)}</td>
+                <td className="r pl-num"><b>{item.status === "BORRADOR" ? "—" : formatAmount(item.totalNet)}</b></td>
                 <td className="r">
                   {openingId === item.id ? <Spinner size="sm" /> : (
                     <span className="text-info small font-weight-bold">Abrir <i className="nc-icon nc-minimal-right" /></span>
@@ -705,10 +756,10 @@ function PayrollRuns() {
       return (
         <>
           <span className="pl-tag pl-tag--bad">Sin forma de pago</span>
-          <Button color="link" size="sm" className="p-0 ml-1 align-baseline"
+          {canViewProfiles && <Button color="link" size="sm" className="p-0 ml-1 align-baseline"
             onClick={(e) => { e.stopPropagation(); goToProfiles({ search: line.employeeName }); }}>
             Completar
-          </Button>
+          </Button>}
         </>
       );
     }
@@ -835,7 +886,7 @@ function PayrollRuns() {
       avatar={<Avatar name={voucherLine.employeeName} />}
       footer={(
         <>
-          {selected.status === "BORRADOR" && canCreate && (
+          {selected.status === "BORRADOR" && payrollAccess.canEditProfiles && (
             <Button color="secondary" outline onClick={() => goToProfiles({ search: voucherLine.employeeName })}>Editar ficha</Button>
           )}
           <Button color="primary" onClick={() => setVoucherId(null)}>Listo</Button>
@@ -855,7 +906,7 @@ function PayrollRuns() {
         <div><span>IGSS laboral</span><b>− {q(voucherLine.igssEmployee)}</b></div>
         <div><span>ISR</span><b>− {q(voucherLine.isr)}</b></div>
         <div>
-          <span>Compras de colaborador {Number(voucherLine.opiDiscount) > 0 && <ModuleLink to="/admin/payroll/charges">ver cargos</ModuleLink>}</span>
+          <span>Compras de colaborador {canSeeCharges && Number(voucherLine.opiDiscount) > 0 && <ModuleLink to="/admin/payroll/charges">ver cargos</ModuleLink>}</span>
           <b>− {q(voucherLine.opiDiscount)}</b>
         </div>
         {Number(voucherLine.otherDeductions) > 0 && <div><span>Otras deducciones</span><b>− {q(voucherLine.otherDeductions)}</b></div>}
@@ -1002,7 +1053,7 @@ function PayrollRuns() {
               {lines.filter((line) => line.employmentType === "SERVICIOS").length} de servicios
             </div>
             {hasSections && (
-              <div className="pl-sub">{sectionCounts.ADMINISTRACION || 0} de administración · {sectionCounts.KIOSCOS || 0} de kioscos</div>
+              <div className="pl-sub">{visibleSections.map((key) => `${sectionCounts[key]} de ${SECTIONS[key].toLowerCase()}`).join(" · ")}</div>
             )}
           </div>
           <div>
@@ -1048,8 +1099,10 @@ function PayrollRuns() {
           </div>
           {hasSections && (
             <div className="pl-seg" role="radiogroup" aria-label="Sección">
-              {[["ALL", "Todos", lines.length], ["ADMINISTRACION", SECTIONS.ADMINISTRACION, sectionCounts.ADMINISTRACION || 0], ["KIOSCOS", SECTIONS.KIOSCOS, sectionCounts.KIOSCOS || 0]].map(([key, label, count]) => (
-                <button key={key} type="button" role="radio" aria-checked={section === key} onClick={() => setSection(key)}>{label} · {count}</button>
+              {["ALL", ...visibleSections].map((key) => (
+                <button key={key} type="button" role="radio" aria-checked={section === key} onClick={() => setSection(key)}>
+                  {key === "ALL" ? `Todos · ${lines.length}` : `${SECTIONS[key]} · ${sectionCounts[key]}`}
+                </button>
               ))}
             </div>
           )}
@@ -1075,7 +1128,7 @@ function PayrollRuns() {
   const selectedTab = selected && activeTab === "runs" ? "runs" : activeTab;
 
   return (
-    <PayrollShell active={selectedTab} onSelect={selectTab}>
+    <PayrollShell active={selectedTab} onSelect={selectTab} subtitle="Consulta las fechas de pago y las planillas de tus grupos asignados.">
       <div ref={topRef} />
       {activeTab === "runs" && (selected ? runDetail : (
         <>
@@ -1083,13 +1136,21 @@ function PayrollRuns() {
           {history}
           {calendar}
           <p className="pl-sub">
-            Planta: 5 y 20 · Administración y kioscos: 15 y fin de mes · Fin de semana o feriado: día hábil anterior ·
-            El borrador se prepara solo 3 días antes del pago.
+            En fin de semana o feriado, el pago se adelanta al día hábil anterior.
           </p>
         </>
       ))}
-      {visitedTabs.has("profiles") && <div hidden={activeTab !== "profiles"}><PayrollProfiles focus={profilesFocus} /></div>}
-      {visitedTabs.has("parameters") && <div hidden={activeTab !== "parameters"}><PayrollParameters /></div>}
+      {canViewProfiles && visitedTabs.has("profiles") && <div hidden={activeTab !== "profiles"}><PayrollProfiles focus={profilesFocus} /></div>}
+      {canViewParameters && visitedTabs.has("parameters") && <div hidden={activeTab !== "parameters"}><PayrollParameters /></div>}
+
+      {challenge && <PayrollPasswordModal
+        username={user.username}
+        title={challenge.day ? `Preparar planilla de ${GROUP_SHORT[challenge.day.payGroup]}` : `Abrir borrador #${challenge.id}`}
+        description={challenge.day ? `Pago del ${fmtDate(challenge.day.payDate)}, período del ${fmtDate(challenge.day.periodStart)} al ${fmtDate(challenge.day.periodEnd)}.` : "Confirma tu contraseña para ver el detalle de este borrador."}
+        actionLabel={challenge.day ? "Preparar" : "Abrir borrador"}
+        onCancel={() => { latestRequest.current += 1; setChallenge(null); }}
+        onSubmit={confirmPassword}
+      />}
 
       <ConfirmModal
         isOpen={Boolean(confirm)}
@@ -1149,7 +1210,7 @@ function PayrollRuns() {
           <Button color="secondary" onClick={() => setPayDate(null)}>Cancelar</Button>
           <Button color="primary" disabled={busy || !payDate}
             onClick={async () => {
-              const ok = await run(() => changePayrollPayDate(selected.id, payDate), "Fecha de pago actualizada.");
+              const ok = await run(() => changePayrollPayDate(selected.id, payDate, selected.draftAccessToken), "Fecha de pago actualizada.");
               if (ok) setPayDate(null);
             }}>
             Guardar
@@ -1172,7 +1233,7 @@ function PayrollRuns() {
           <Button color="secondary" onClick={() => setAnnulReason(null)}>Cancelar</Button>
           <Button color="danger" disabled={busy || !annulReason?.trim()}
             onClick={async () => {
-              const ok = await run(() => annulPayrollRun(selected.id, annulReason.trim()), "Planilla anulada.");
+              const ok = await run(() => annulPayrollRun(selected.id, annulReason.trim(), selected.draftAccessToken), "Planilla anulada.");
               if (ok) setAnnulReason(null);
             }}>
             Anular
@@ -1183,4 +1244,8 @@ function PayrollRuns() {
   );
 }
 
-export default PayrollRuns;
+export default function PayrollRunsPage() {
+  const { payrollAccess, user } = useAuth();
+  if (!payrollAccess?.groups?.length || !user) return null;
+  return <PayrollRuns key={`${user.username}:${payrollAccess.groups.join(",")}`} />;
+}
