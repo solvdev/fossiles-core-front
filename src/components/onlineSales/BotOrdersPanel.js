@@ -98,7 +98,15 @@ function BotOrderCard({ order, canConfirm, onDone }) {
       <dl className="bo-facts">
         <div><dt>Dirección</dt><dd>{[data.address, data.department].filter(Boolean).join(", ") || "—"}</dd></div>
         {data.directions && <div><dt>Indicaciones</dt><dd>{data.directions}</dd></div>}
-        <div><dt>NIT</dt><dd>{data.nit || "CF"}{data.email ? ` · ${data.email}` : ""}</dd></div>
+        <div>
+          <dt>NIT</dt>
+          <dd>
+            {data.nit || "CF"}
+            {data.nitStatus === "VERIFICADO" && data.invoiceName && <> · {data.invoiceName} <span className="bo-ok">✓ SAT</span></>}
+            {data.nitStatus === "SIN_VERIFICAR" && <span className="bo-warn"> · sin verificar en SAT, revísalo antes de facturar</span>}
+            {data.email ? ` · ${data.email}` : ""}
+          </dd>
+        </div>
         {data.giftWrap && <div><dt>Empaque</dt><dd>De regalo</dd></div>}
         {data.notes && <div><dt>Notas</dt><dd>{data.notes}</dd></div>}
       </dl>
