@@ -78,6 +78,45 @@ function Panel({ title, help, children }) {
 }
 
 /** Configuración por secciones: envío, conexión con Meta, asistente de IA, lo que dice el bot y probar el bot. */
+/** Igual que en el back (WaChatbotService.catalogSummary): así el bot ve en el historial qué catálogo mandó. */
+const catalogSummary = (catalog) =>
+  `📋 Catálogo con botón «${catalog.button}»: ${(catalog.sections || []).flatMap((s) => s.rows.map((r) => r.title)).join(" · ")}`;
+
+/** Lo que llega al bot cuando el cliente toca una opción (igual que WhatsAppWebhookController.interactiveText). */
+const catalogPickText = (row) => {
+  if (row.id?.startsWith("PROD:")) return `Quiero ver «${row.id.slice(5)}» (lo elegí del catálogo)`;
+  if (row.id?.startsWith("CAT:")) return `Quiero ver el catálogo de ${row.id.slice(4).toLowerCase()}`;
+  return row.title;
+};
+
+/** Vista previa del botón de catálogo de WhatsApp: se abre y al tocar una opción se la manda al bot como el cliente. */
+function WaCatalogPreview({ catalog, onPick, disabled }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="wa-catalog">
+      <div className="wa-catalog-head">{catalog.header}</div>
+      <div className="wa-catalog-body">{catalog.body}</div>
+      <button type="button" className="wa-catalog-btn" onClick={() => setOpen(!open)}>☰ {catalog.button}</button>
+      {open && (
+        <div className="wa-catalog-list">
+          {(catalog.sections || []).map((s) => (
+            <div key={s.title}>
+              <div className="wa-catalog-section">{s.title}</div>
+              {s.rows.map((r) => (
+                <button key={r.id} type="button" className="wa-catalog-row" disabled={disabled}
+                  onClick={() => { setOpen(false); onPick(r); }}>
+                  <strong>{r.title}</strong>
+                  {r.description && <span>{r.description}</span>}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function WaSettingsTab({ onSaved }) {
   const [data, setData] = useState(null);
   const [values, setValues] = useState({});
@@ -160,11 +199,12 @@ function WaSettingsTab({ onSaved }) {
     }
   };
 
-  const askBot = async () => {
-    if (!botInput.trim()) return;
-    const conversation = [...botConversation, { role: "user", content: botInput.trim() }];
+  const askBot = async (override) => {
+    const question = typeof override === "string" ? override : botInput.trim();
+    if (!question || botBusy) return;
+    const conversation = [...botConversation, { role: "user", content: question }];
     setBotConversation(conversation);
-    setBotInput("");
+    if (typeof override !== "string") setBotInput("");
     setBotBusy(true);
     try {
       // Al modelo le llega lo mismo que en WhatsApp: las fotos que ya mandó van en una línea corta, solo con nombres.
@@ -173,15 +213,18 @@ function WaSettingsTab({ onSaved }) {
         .filter((m) => !m.error)
         .map((m) => ({
           role: m.role,
-          content: m.photos?.length ? `${m.content}
-(fotos enviadas: ${m.photos.map(photoName).join(", ")})` : m.content,
+          content: [
+            m.content,
+            m.catalog ? catalogSummary(m.catalog) : null,
+            m.photos?.length ? `(fotos enviadas: ${m.photos.map(photoName).join(", ")})` : null,
+          ].filter(Boolean).join("\n"),
         }));
       const r = await waTestBot({ conversation: payload, phone: botPhone || null });
       setBotPrompt(r.systemPrompt || "");
       setBotConversation([
         ...conversation,
         r.ok
-          ? { role: "assistant", content: r.reply, photos: r.photos || [], tools: r.toolCalls || [], handoff: r.handoff, order: r.order }
+          ? { role: "assistant", content: r.reply, photos: r.photos || [], catalog: r.catalog || null, tools: r.toolCalls || [], handoff: r.handoff, order: r.order }
           : { role: "assistant", content: r.error, error: true, tools: r.toolCalls || [] },
       ]);
     } catch (err) {
@@ -436,10 +479,11 @@ function WaSettingsTab({ onSaved }) {
                   <div key={i} className={`wa-bubble ${m.role === "user" ? "user" : "bot"} ${m.error ? "skipped" : ""}`}>
                     <span className="who">{m.role === "user" ? "Cliente" : m.error ? "Error" : "Asistente IA"}</span>
                     <span className="txt">{m.content}</span>
+                    {m.catalog && <WaCatalogPreview catalog={m.catalog} disabled={botBusy} onPick={(row) => askBot(catalogPickText(row))} />}
                     {m.photos?.length > 0 && (
                       <div className="wa-photos">
-                        {m.photos.map((p) => (
-                          <a key={p.code} href={p.url} target="_blank" rel="noopener noreferrer" title={p.caption}>
+                        {m.photos.map((p, k) => (
+                          <a key={`${p.url}-${k}`} href={p.url} target="_blank" rel="noopener noreferrer" title={p.caption}>
                             <img src={p.url} alt={p.caption} loading="lazy" />
                             <span>{p.caption}</span>
                           </a>

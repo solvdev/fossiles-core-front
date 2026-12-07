@@ -29,7 +29,7 @@ const CFG_KEYS = [
 ];
 
 /** Buscador simple de productos (por nombre o código). */
-function ProductPicker({ value, label, onChange }) {
+export function ProductPicker({ value, label, onChange }) {
   const [q, setQ] = useState("");
   const [options, setOptions] = useState([]);
   useEffect(() => {
