@@ -451,6 +451,24 @@ function WaSettingsTab({ onSaved }) {
                 </div>
               </Block>
 
+              <Block title="Casos especiales"
+                help="Una regla por línea: «Si el cliente… → haz esto». El bot las sigue antes que su guía general. Cuando conteste mal algo, agrega aquí la regla y pruébala en «Probar el bot».">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-sc" className="wa-sr">Casos especiales</label>
+                  <Input id="wa-s-sc" type="textarea" rows={12} {...bind("AI_SPECIAL_CASES")}
+                    placeholder="Si pide 20 o más unidades → dile que un asesor le arma el precio por mayor y usa pasar_a_asesor." />
+                </div>
+              </Block>
+
+              <Block title="Ejemplos de respuestas buenas"
+                help="Conversaciones cortas como quieres que conteste («Cliente: …» y «Tú: …», separadas por una línea en blanco). Imita el largo y el tono; los precios y productos los saca siempre del sistema.">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-ex" className="wa-sr">Ejemplos de respuestas buenas</label>
+                  <Input id="wa-s-ex" type="textarea" rows={12} {...bind("AI_EXAMPLES")}
+                    placeholder={"Cliente: precio\nTú: ¡Hola! 😊 ¿De qué producto te interesa el precio?"} />
+                </div>
+              </Block>
+
               <Block title="Cuándo pasa a una asesora" help="Cuánto recuerda de la conversación y qué palabras del cliente lo pasan a una persona.">
                 <div className="wa-grid">
                   <div className="wa-field">
