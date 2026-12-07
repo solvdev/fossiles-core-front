@@ -300,3 +300,7 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-center .wa-catalog-row span { font-size: 12px; color: var(--wa-muted); }
 .wa-center .wa-catalog-row:hover { background: var(--wa-line-soft, #f3f4f6); }
 @media (max-width: 576px) { .wa-center .wa-photo-actions { grid-template-columns: 1fr; } }
+
+/* Menú con fotos del chatbot: una imagen con la leyenda debajo, como llega en WhatsApp. */
+.wa-center .wa-menu-img { display: block; width: 320px; max-width: 100%; margin-bottom: 6px; }
+.wa-center .wa-menu-img img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--wa-line, #e5e2da); background: #fff; }

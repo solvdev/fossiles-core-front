@@ -3,6 +3,8 @@ import { Input, Spinner } from "reactstrap";
 import { clearWaSecret, getWaSettings, saveWaSettings, waTestBot, waTestSend } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 import WaInfoTopics from "./WaInfoTopics";
+import WaMenuImage from "./WaMenuImage";
+import WaCatalogSync from "./WaCatalogSync";
 
 const MODES = [
   ["OFF", "Apagado", "No sale ningún mensaje: todo queda esperando en la cola."],
@@ -80,7 +82,7 @@ function Panel({ title, help, children }) {
 /** Configuración por secciones: envío, conexión con Meta, asistente de IA, lo que dice el bot y probar el bot. */
 /** Igual que en el back (WaChatbotService.catalogSummary): así el bot ve en el historial qué catálogo mandó. */
 const catalogSummary = (catalog) =>
-  `📋 Catálogo con botón «${catalog.button}»: ${(catalog.sections || []).flatMap((s) => s.rows.map((r) => r.title)).join(" · ")}`;
+  `📋 Lista «${catalog.button}»: ${(catalog.sections || []).flatMap((s) => s.rows.map((r) => r.title)).join(" · ")}`;
 
 /** Lo que llega al bot cuando el cliente toca una opción (igual que WhatsAppWebhookController.interactiveText). */
 const catalogPickText = (row) => {
@@ -215,8 +217,9 @@ function WaSettingsTab({ onSaved }) {
           role: m.role,
           content: [
             m.content,
-            m.catalog ? catalogSummary(m.catalog) : null,
-            m.photos?.length ? `(fotos enviadas: ${m.photos.map(photoName).join(", ")})` : null,
+            // Igual que en WhatsApp: si salió el menú con fotos, el bot ve qué traía (no la lista ni las fotos sueltas).
+            m.menu ? m.menuSummary : m.catalog ? catalogSummary(m.catalog) : null,
+            !m.menu && m.photos?.length ? `(fotos enviadas: ${m.photos.map(photoName).join(", ")})` : null,
           ].filter(Boolean).join("\n"),
         }));
       const r = await waTestBot({ conversation: payload, phone: botPhone || null });
@@ -224,7 +227,7 @@ function WaSettingsTab({ onSaved }) {
       setBotConversation([
         ...conversation,
         r.ok
-          ? { role: "assistant", content: r.reply, photos: r.photos || [], catalog: r.catalog || null, tools: r.toolCalls || [], handoff: r.handoff, order: r.order }
+          ? { role: "assistant", content: r.reply, photos: r.photos || [], catalog: r.catalog || null, menu: r.menu || null, menuKind: r.menuKind || "", menuSummary: r.menuSummary || "", tools: r.toolCalls || [], handoff: r.handoff, order: r.order }
           : { role: "assistant", content: r.error, error: true, tools: r.toolCalls || [] },
       ]);
     } catch (err) {
@@ -371,6 +374,22 @@ function WaSettingsTab({ onSaved }) {
                 </div>
               </Block>
 
+              <Block title="Catálogo de WhatsApp"
+                help="El bot manda tarjetas con foto y precio. El sistema sube los productos al catálogo de Meta (cada 6 horas o con el botón); en Meta solo se crea el catálogo y se conecta al número.">
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-cat">ID del catálogo (Commerce Manager)</label>
+                    <Input id="wa-s-cat" {...bind("WA_CATALOG_ID")} placeholder="1234567890123456" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-catl">Enlace de los productos (opcional)</label>
+                    <Input id="wa-s-catl" {...bind("WA_CATALOG_LINK")} placeholder="https://… (admite {codigo})" />
+                    <span className="wa-hint">Meta pide un enlace por producto. Vacío: el wa.me del número de venta en línea.</span>
+                  </div>
+                </div>
+                <WaCatalogSync catalogId={String(original.WA_CATALOG_ID || "").trim()} dirty={dirty} />
+              </Block>
+
               <Block title="Probar un envío" help="Sin plantilla se manda texto, y Meta solo lo entrega si el número te escribió en las últimas 24 h. Usa lo guardado.">
                 <div className="wa-grid three">
                   <div className="wa-field">
@@ -478,9 +497,11 @@ function WaSettingsTab({ onSaved }) {
                 {botConversation.map((m, i) => (
                   <div key={i} className={`wa-bubble ${m.role === "user" ? "user" : "bot"} ${m.error ? "skipped" : ""}`}>
                     <span className="who">{m.role === "user" ? "Cliente" : m.error ? "Error" : "Asistente IA"}</span>
+                    {m.menu && m.menuKind === "CATALOGO" && <span className="wa-pill">Catálogo de WhatsApp · {m.menu.items?.length} productos</span>}
+                    {m.menu && <WaMenuImage spec={m.menu} alt={m.menuSummary} />}
                     <span className="txt">{m.content}</span>
-                    {m.catalog && <WaCatalogPreview catalog={m.catalog} disabled={botBusy} onPick={(row) => askBot(catalogPickText(row))} />}
-                    {m.photos?.length > 0 && (
+                    {!m.menu && m.catalog && <WaCatalogPreview catalog={m.catalog} disabled={botBusy} onPick={(row) => askBot(catalogPickText(row))} />}
+                    {!m.menu && m.photos?.length > 0 && (
                       <div className="wa-photos">
                         {m.photos.map((p, k) => (
                           <a key={`${p.url}-${k}`} href={p.url} target="_blank" rel="noopener noreferrer" title={p.caption}>

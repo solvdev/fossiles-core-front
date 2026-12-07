@@ -48,6 +48,25 @@ export const saveWaSettings = (values) => send("PUT", "/settings", values, "No s
 export const clearWaSecret = (key) => send("DELETE", `/settings/secret/${key}`, undefined, "No se pudo quitar el secreto.");
 export const waTestSend = (body) => send("POST", "/test-send", body, "No se pudo enviar la prueba.");
 export const waTestBot = (body) => send("POST", "/bot/test", body, "No se pudo probar el bot.");
+export const syncWaCatalog = () => send("POST", "/catalog/sync", undefined, "No se pudo sincronizar el catálogo.");
+export const getWaCatalogStatus = () => get("/catalog/status", {}, "No se pudo consultar el catálogo en Meta.");
+
+/** Imagen (JPEG) como URL de objeto; quien la usa la libera con URL.revokeObjectURL. */
+const imageUrl = async (response, message) => {
+  if (!response.ok) throw new Error(message);
+  return URL.createObjectURL(await response.blob());
+};
+export const previewWaMenuImage = async (spec) =>
+  imageUrl(
+    await fetch(`${BASE}/menu/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeader() },
+      body: JSON.stringify(spec),
+    }),
+    "No se pudo dibujar el menú."
+  );
+export const getWaMessageMenuImage = async (id) =>
+  imageUrl(await fetch(`${BASE}/messages/${id}/menu`, { headers: getAuthHeader() }), "No se pudo cargar el menú.");
 export const getWaInfoTopics = () => get("/info-topics", {}, "No se pudieron cargar los temas de la tienda.");
 export const saveWaInfoTopic = (body) => send("PUT", "/info-topics", body, "No se pudo guardar el tema.");
 export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, undefined, "No se pudo borrar el tema.");
