@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { getWaOverview } from "services/whatsappService";
 import { WA_ALERTS_EVENT, isWaAlertsOn, setWaAlertsOn } from "components/WhatsApp/waAdvisorAlerts";
 import WaOverviewTab from "./WaOverviewTab";
+import WaResultsTab from "./WaResultsTab";
 import WaConversationsTab from "./WaConversationsTab";
 import WaCampaignsTab from "./WaCampaignsTab";
 import WaKioskTab from "./WaKioskTab";
@@ -14,6 +15,7 @@ import "./WhatsAppCenter.css";
 
 const TABS = [
   { key: "overview", label: "Resumen" },
+  { key: "results", label: "Resultados" },
   { key: "conversations", label: "Conversaciones" },
   { key: "campaigns", label: "Campañas en línea" },
   { key: "kiosk", label: "Kioscos: garantía y remarketing" },
@@ -105,6 +107,7 @@ function WhatsAppCenter() {
       </nav>
       <div>
         {tab === "overview" && <WaOverviewTab data={overview} onReload={refresh} onGo={setTab} />}
+        {tab === "results" && <WaResultsTab />}
         {tab === "conversations" && <WaConversationsTab onChange={refresh} />}
         {tab === "campaigns" && <WaCampaignsTab />}
         {tab === "kiosk" && <WaKioskTab />}

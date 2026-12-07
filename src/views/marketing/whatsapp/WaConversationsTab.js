@@ -23,8 +23,20 @@ const bubbleKind = (m) => {
   if (m.msg_type === "NOTE") return { cls: "note", who: "Nota interna · el cliente no la ve" };
   if (m.purpose === "CHATBOT") return { cls: "bot", who: "Asistente IA" };
   if (m.purpose === "MANUAL") return { cls: "agent", who: "Asesor" };
+  if (m.purpose === "ASESORA_APP") return { cls: "agent", who: "Asesora · desde la app de WhatsApp" };
   return { cls: "auto", who: `Plantilla automática · ${WA_PURPOSE_LABEL[m.purpose] || m.purpose}` };
 };
+
+/** ¿Una asesora contestó hace poco y el bot está callado en ese chat? Devuelve la hora hasta la que calla. */
+const advisorPauseUntil = (c) => {
+  if (!c || c.bot_paused || !c.bot_paused_until) return null;
+  const until = new Date(c.bot_paused_until);
+  return until > new Date() ? until : null;
+};
+
+const hhmm = (d) => d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
+
+const usd = (v) => (v === null || v === undefined ? null : `US$ ${Number(v).toFixed(Number(v) < 1 ? 4 : 2)}`);
 
 /** Bandeja de conversaciones: lo que contestó el bot, lo que escribió el cliente y respuesta manual del asesor. */
 function WaConversationsTab({ onChange }) {
@@ -87,7 +99,8 @@ function WaConversationsTab({ onChange }) {
   };
 
   const toggleBot = async () => {
-    const paused = !thread?.contact?.bot_paused;
+    const c = thread?.contact;
+    const paused = !(c?.bot_paused || advisorPauseUntil(c));
     try {
       setThread(await setWaBotPaused(selected, paused));
       showSuccess(paused ? "Bot pausado: este cliente lo atiende un asesor." : "Bot reactivado para este cliente.");
@@ -106,13 +119,16 @@ function WaConversationsTab({ onChange }) {
 
   const contact = thread?.contact;
   const contactTags = splitWaTags(contact?.tags);
-  const paused = Boolean(contact?.bot_paused);
+  const advisorUntil = advisorPauseUntil(contact);
+  const paused = Boolean(contact?.bot_paused) || Boolean(advisorUntil);
   const banner = !contact
     ? null
     : thread.sendBlocked
       ? { tone: "warn", text: `${thread.sendBlocked}: el bot no le contesta y desde aquí tampoco se le puede escribir.` }
       : !thread.windowOpen
       ? { tone: "", text: "Pasaron más de 24 h desde el último mensaje del cliente: Meta solo deja escribirle con una plantilla (campaña)." }
+      : advisorUntil
+        ? { tone: "warn", text: `Una asesora contestó: el bot no responde en este chat hasta las ${hhmm(advisorUntil)}. Ventana de 24 h abierta.` }
       : paused
         ? { tone: "warn", text: "Bot pausado: solo responde el asesor. Ventana de 24 h abierta." }
         : { tone: "ok", text: "El asistente responde solo. Ventana de 24 h abierta: también puedes escribir como asesor." };
@@ -148,7 +164,7 @@ function WaConversationsTab({ onChange }) {
           {visible.map((c) => {
             const tags = splitWaTags(c.tags);
             const advisor = tags.includes("REQUIERE_ASESOR");
-            const state = advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : "Bot";
+            const state = advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesora atendiendo" : "Bot";
             return (
               <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""}`}
                 aria-current={selected === c.id ? "true" : undefined} onClick={() => setSelected(c.id)}>
@@ -259,6 +275,20 @@ function WaConversationsTab({ onChange }) {
               </div>
             ))}
           </div>
+          {thread.aiCost && Number(thread.aiCost.replies) > 0 && (
+            <div>
+              <div className="k">Costo de la IA en este chat</div>
+              <div>
+                {thread.aiCost.replies} respuesta{Number(thread.aiCost.replies) === 1 ? "" : "s"}
+                {usd(thread.aiCost.cost_usd) ? ` · ${usd(thread.aiCost.cost_usd)}` : ""}
+              </div>
+              <div className="wa-hint">
+                {Number(thread.aiCost.input_tokens).toLocaleString("es-GT")} tokens de entrada ·{" "}
+                {Number(thread.aiCost.output_tokens).toLocaleString("es-GT")} de salida
+                {thread.aiCost.cost_usd === null ? " · sin precio configurado" : ""}
+              </div>
+            </div>
+          )}
           <div>
             <div className="k">Garantía</div>
             {(thread.warranties || []).length === 0 && <div className="wa-hint">—</div>}
