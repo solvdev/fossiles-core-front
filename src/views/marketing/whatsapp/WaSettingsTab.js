@@ -520,6 +520,47 @@ function WaSettingsTab({ onSaved }) {
 
           {current === "respuestas" && (
             <Panel title="Lo que dice el bot" help="Información fija de la tienda que el bot usa para contestar, además de lo que consulta del sistema.">
+              <Block title="Qué productos ofrece"
+                help="Reglas del catálogo del bot. Se separan con coma; el bot las toma en un minuto, sin subir el sistema.">
+                <div className="wa-field">
+                  <label htmlFor="wa-s-br">Marcas de terceros</label>
+                  <Input id="wa-s-br" type="textarea" rows={2} {...bind("BOT_THIRD_PARTY_BRANDS")} />
+                  <span className="wa-hint">Los productos con estas marcas en el nombre no se ofrecen; en los demás, la marca se quita del nombre.</span>
+                </div>
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-nb">Palabras del stock que no son marca</label>
+                    <Input id="wa-s-nb" {...bind("BOT_NOT_BRANDS")} />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-xp">Códigos que empiezan con (no se ofrecen)</label>
+                    <Input id="wa-s-xp" {...bind("BOT_EXCLUDED_CODE_PREFIXES")} placeholder="Z-" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-xc">Productos que no se ofrecen (códigos)</label>
+                    <Input id="wa-s-xc" {...bind("BOT_EXCLUDED_PRODUCT_CODES")} placeholder="B-99, M-12" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-xl">Ubicaciones que no son kiosco de venta</label>
+                    <Input id="wa-s-xl" {...bind("BOT_EXCLUDED_LOCATION_CODES")} placeholder="TST, ETRC" />
+                    <span className="wa-hint">Su stock no cuenta para el bot (demostración, Entrecueros).</span>
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-cc">Colores de cinchos</label>
+                    <Input id="wa-s-cc" {...bind("BOT_CINCHO_COLORS")} />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-rc">Colores de cinchos reversibles</label>
+                    <Input id="wa-s-rc" {...bind("BOT_REVERSIBLE_COLORS")} />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-ed">Productos de Entrecueros: vendidos fuera en los últimos (días)</label>
+                    <Input id="wa-s-ed" type="number" min={30} max={1095} {...bind("BOT_ENTRECUEROS_ACTIVITY_DAYS")} />
+                    <span className="wa-hint">Un producto habilitado en Entrecueros se ofrece solo si tiene stock fuera de ahí o se vendió en esos días.</span>
+                  </div>
+                </div>
+              </Block>
+
               <Block title="Información de la tienda" help="Horarios, kioscos, envíos, formas de pago, cambios y devoluciones.">
                 <div className="wa-field">
                   <label htmlFor="wa-s-si" className="wa-sr">Información de la tienda</label>
