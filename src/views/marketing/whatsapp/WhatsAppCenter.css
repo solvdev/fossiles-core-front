@@ -276,3 +276,27 @@ button.wa-kpi:hover { border-color: #c4cad3; }
   .wa-chat-list, .wa-contact-panel { max-width: none; }
   .wa-thread { max-height: none; }
 }
+
+/* Fotos por color */
+.wa-center .wa-photo-product { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.wa-center .wa-photo-product img, .wa-center .wa-photo-none { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; border: 1px solid var(--wa-line); background: #fafafa; }
+.wa-center .wa-photo-none { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 11px; color: var(--wa-muted); padding: 6px; }
+.wa-center .wa-photo-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.wa-center .wa-photo-slot { border: 1px solid var(--wa-line); border-radius: 12px; padding: 12px; background: #fff; }
+.wa-center .wa-photo-slot-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wa-center .wa-photo-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.wa-center .wa-photo-thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; }
+.wa-center .wa-photo-thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--wa-line); }
+.wa-center .wa-photo-actions { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; }
+
+/* Vista previa del botón de catálogo (lista desplegable de WhatsApp) */
+.wa-center .wa-catalog { margin-top: 8px; background: #fff; border: 1px solid var(--wa-line); border-radius: 10px; overflow: hidden; max-width: 320px; }
+.wa-center .wa-catalog-head { font-weight: 700; font-size: 13px; padding: 8px 10px 0; }
+.wa-center .wa-catalog-body { font-size: 13px; padding: 4px 10px 8px; white-space: pre-wrap; }
+.wa-center .wa-catalog-btn { display: block; width: 100%; border: 0; border-top: 1px solid var(--wa-line); background: #fff; color: #0a7cff; font-weight: 600; padding: 8px; cursor: pointer; }
+.wa-center .wa-catalog-list { border-top: 1px solid var(--wa-line); max-height: 320px; overflow: auto; }
+.wa-center .wa-catalog-section { font-size: 11px; font-weight: 700; color: var(--wa-accent-ink, #0b6e4f); text-transform: uppercase; padding: 8px 10px 2px; }
+.wa-center .wa-catalog-row { display: flex; flex-direction: column; align-items: flex-start; width: 100%; border: 0; background: none; text-align: left; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.wa-center .wa-catalog-row span { font-size: 12px; color: var(--wa-muted); }
+.wa-center .wa-catalog-row:hover { background: var(--wa-line-soft, #f3f4f6); }
+@media (max-width: 576px) { .wa-center .wa-photo-actions { grid-template-columns: 1fr; } }

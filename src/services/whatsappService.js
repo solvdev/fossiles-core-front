@@ -80,6 +80,11 @@ export const saveWaRule = (id, body) =>
   id ? send("PUT", `/rules/${id}`, body, "No se pudo guardar la regla.") : send("POST", "/rules", body, "No se pudo crear la regla.");
 export const deleteWaRule = (id) => send("DELETE", `/rules/${id}`, undefined, "No se pudo borrar la regla.");
 export const getWaWarranties = (search) => get("/warranties", { search }, "No se pudieron cargar las garantías.");
+// Fotos por color
+export const getWaPhotoSummary = () => get("/product-photos", {}, "No se pudo cargar el avance de fotos.");
+export const getWaProductPhotos = (productId) => get(`/product-photos/${productId}`, {}, "No se pudieron cargar las fotos.");
+export const addWaProductPhoto = (body) => send("POST", "/product-photos", body, "No se pudo guardar la foto.");
+export const deleteWaProductPhoto = (id) => send("DELETE", `/product-photos/photo/${id}`, undefined, "No se pudo borrar la foto.");
 export const lookupWaProducts = (q) => get("/lookup/products", { q }, "No se pudieron buscar productos.");
 export const lookupWaCategories = () => get("/lookup/categories", {}, "No se pudieron cargar las categorías.");
 
