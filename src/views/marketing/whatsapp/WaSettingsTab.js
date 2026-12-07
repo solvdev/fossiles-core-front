@@ -594,6 +594,11 @@ function WaSettingsTab({ onSaved }) {
                         socialCheck.warning ? socialCheck.warning : socialCheck.instagramId
                           ? `Instagram ligado: id ${socialCheck.instagramId}.` : "Esa página no tiene Instagram ligado."}`
                       : socialCheck.error}
+                    {Array.isArray(socialCheck.scopes) && socialCheck.scopes.length > 0 && (
+                      <div className="wa-hint" style={{ marginTop: 6 }}>
+                        Permisos del token: {socialCheck.scopes.join(", ")}
+                      </div>
+                    )}
                   </div>
                 )}
               </Block>
