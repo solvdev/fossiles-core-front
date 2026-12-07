@@ -73,6 +73,12 @@ export const getWaInfoTopics = () => get("/info-topics", {}, "No se pudieron car
 export const saveWaInfoTopic = (body) => send("PUT", "/info-topics", body, "No se pudo guardar el tema.");
 export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, undefined, "No se pudo borrar el tema.");
 
+// Reglas del bot
+export const getWaBotRules = () => get("/bot-rules", {}, "No se pudieron cargar las reglas del bot.");
+export const saveWaBotRule = (body) => send("PUT", "/bot-rules", body, "No se pudo guardar la regla.");
+export const deleteWaBotRule = (id) => send("DELETE", `/bot-rules/${id}`, undefined, "No se pudo borrar la regla.");
+export const previewWaBotRule = (body) => send("POST", "/bot-rules/preview", body, "No se pudo calcular qué toca la regla.");
+
 // Bitácora / cola
 export const getWaMessages = (params) => get("/messages", params, "No se pudo cargar la bitácora.");
 export const retryWaMessage = (id) => send("POST", `/messages/${id}/retry`, undefined, "No se pudo reintentar.");
