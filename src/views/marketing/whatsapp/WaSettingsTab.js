@@ -5,6 +5,7 @@ import { showError, showSuccess } from "utils/notificationHelper";
 import WaInfoTopics from "./WaInfoTopics";
 import WaMenuImage from "./WaMenuImage";
 import WaCatalogSync from "./WaCatalogSync";
+import WaBotTests from "./WaBotTests";
 
 const MODES = [
   ["OFF", "Apagado", "No sale ningún mensaje: todo queda esperando en la cola."],
@@ -255,6 +256,7 @@ function WaSettingsTab({ onSaved }) {
     ["ia", "Asistente con IA", aiOn ? `Encendido · ${providerLabel}` : "Apagado", aiOn ? "ok" : ""],
     ["respuestas", "Lo que dice el bot", "Tienda, pedido y temas", ""],
     ["probar", "Probar el bot", "Chat de prueba", ""],
+    ["pruebas", "Pruebas del bot", "Preguntas difíciles guardadas", ""],
   ];
   const current = SECTIONS.some(([k]) => k === section) ? section : "envio";
 
@@ -573,7 +575,14 @@ function WaSettingsTab({ onSaved }) {
             </Panel>
           )}
 
-          {current !== "probar" && (
+          {current === "pruebas" && (
+            <Panel title="Pruebas del bot"
+              help="Las preguntas en las que el bot ya falló, guardadas. Después de cambiar instrucciones, casos especiales o el modelo, córrelas todas para ver que no se dañó otra respuesta.">
+              <WaBotTests dirty={dirty} />
+            </Panel>
+          )}
+
+          {current !== "probar" && current !== "pruebas" && (
             <div className={`wa-savebar ${dirty ? "is-dirty" : ""}`}>
               <button type="button" className="wa-btn primary" onClick={save} disabled={saving || !dirty || !data.tablesReady}>
                 {saving ? <Spinner size="sm" /> : "Guardar cambios"}

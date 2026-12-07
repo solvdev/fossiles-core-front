@@ -207,3 +207,10 @@ export const getWaAdvisorQueue = async () => {
   }
   return response.json();
 };
+
+// Pruebas del bot: preguntas guardadas que se vuelven a correr contra la configuración guardada.
+export const getWaBotTests = () => get("/bot/tests", {}, "No se pudieron cargar las pruebas del bot.");
+export const saveWaBotTest = (test) => send("POST", "/bot/tests", test, "No se pudo guardar la prueba.");
+export const deleteWaBotTest = (id) => send("DELETE", `/bot/tests/${encodeURIComponent(id)}`, undefined, "No se pudo borrar la prueba.");
+export const runWaBotTest = (id) => send("POST", `/bot/tests/${encodeURIComponent(id)}/run`, undefined, "No se pudo correr la prueba.");
+export const resetWaBotTests = () => send("POST", "/bot/tests/reset", undefined, "No se pudieron restaurar las pruebas.");
