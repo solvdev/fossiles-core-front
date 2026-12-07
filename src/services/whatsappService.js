@@ -196,3 +196,14 @@ export const splitWaTags = (tags) =>
     .split(",")
     .map((t) => t.trim())
     .filter(Boolean);
+
+/** Cola de «esperan asesor» para el aviso con sonido. El error lleva status para dejar de consultar con 401/403. */
+export const getWaAdvisorQueue = async () => {
+  const response = await fetch(`${BASE}/advisor-queue`, { headers: getAuthHeader() });
+  if (!response.ok) {
+    const error = new Error("No se pudo leer la cola de asesor.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
+};

@@ -304,3 +304,10 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 /* Menú con fotos del chatbot: una imagen con la leyenda debajo, como llega en WhatsApp. */
 .wa-center .wa-menu-img { display: block; width: 320px; max-width: 100%; margin-bottom: 6px; }
 .wa-center .wa-menu-img img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--wa-line, #e5e2da); background: #fff; }
+
+/* Aviso con sonido de «cliente espera asesor» (solo para quien lo activa) */
+.wa-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wa-alert-toggle { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer; background: var(--wa-line-soft); color: var(--wa-gray); border: 1px solid var(--wa-line); }
+.wa-alert-toggle:hover { border-color: var(--wa-gray); }
+.wa-alert-toggle.is-on { background: #e7f8ee; color: #128c4b; border-color: #9fe0bb; }
+.wa-alert-toggle:focus-visible { outline: 2px solid #128c4b; outline-offset: 2px; }
