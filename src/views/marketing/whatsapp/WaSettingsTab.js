@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { clearWaSecret, getWaSettings, saveWaSettings, waTestBot, waTestSend } from "services/whatsappService";
+import { checkWaSocial, clearWaSecret, getWaSettings, saveWaSettings, waTestBot, waTestSend } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 import WaInfoTopics from "./WaInfoTopics";
 import WaMenuImage from "./WaMenuImage";
@@ -163,7 +163,19 @@ function WaSettingsTab({ onSaved }) {
     localStorage.setItem(SECTION_KEY, key);
   };
 
+  const [socialCheck, setSocialCheck] = useState(null);
+  const [checkingSocial, setCheckingSocial] = useState(false);
   const change = (k, v) => setValues((prev) => ({ ...prev, [k]: v }));
+  const runSocialCheck = async () => {
+    setCheckingSocial(true);
+    try {
+      setSocialCheck(await checkWaSocial());
+    } catch (e) {
+      setSocialCheck({ ok: false, error: e.message });
+    } finally {
+      setCheckingSocial(false);
+    }
+  };
   const bind = (k) => ({ value: values[k] ?? "", onChange: (e) => change(k, e.target.value) });
 
   const save = async () => {
@@ -247,6 +259,8 @@ function WaSettingsTab({ onSaved }) {
   const mode = values.WA_SEND_MODE || "OFF";
   const aiOn = String(values.AI_ENABLED) === "true";
   const dirty = Object.keys({ ...values, ...original }).some((k) => String(values[k] ?? "") !== String(original[k] ?? ""));
+  const fbOn = String(values.SOCIAL_MESSENGER_ENABLED) === "true";
+  const igOn = String(values.SOCIAL_INSTAGRAM_ENABLED) === "true";
   const metaReady = Boolean(secretsSet.WA_ACCESS_TOKEN && (values.WA_KIOSK_PHONE_NUMBER_ID || values.WA_ONLINE_PHONE_NUMBER_ID));
   const modeLabel = (MODES.find(([k]) => k === mode) || MODES[0])[1];
   const providerLabel = (PROVIDERS.find(([k]) => k === provider) || PROVIDERS[0])[1];
@@ -255,6 +269,8 @@ function WaSettingsTab({ onSaved }) {
     ["envio", "Envío", modeLabel, mode === "LIVE" ? "ok" : mode === "TEST" ? "warn" : ""],
     ["meta", "Conexión con Meta", metaReady ? "Conectado" : "Falta el token o el número", metaReady ? "ok" : "warn"],
     ["ia", "Asistente con IA", aiOn ? `Encendido · ${providerLabel}` : "Apagado", aiOn ? "ok" : ""],
+    ["redes", "Facebook e Instagram", fbOn || igOn ? [fbOn && "Messenger", igOn && "Instagram"].filter(Boolean).join(" y ") : "Apagado",
+      fbOn || igOn ? "ok" : ""],
     ["respuestas", "Lo que dice el bot", "Tienda, pedido y temas", ""],
     ["reglas", "Reglas del bot", "Qué ofrece y cuándo pasa a asesora", ""],
     ["probar", "Probar el bot", "Chat de prueba", ""],
@@ -305,6 +321,10 @@ function WaSettingsTab({ onSaved }) {
                 <div className="wa-field">
                   <label htmlFor="wa-s-tp">Números (separados por coma)</label>
                   <Input id="wa-s-tp" {...bind("WA_TEST_PHONES")} placeholder="55551234, 50244443333" />
+                  <span className="wa-hint">
+                    Para probar Facebook o Instagram agrega el id del cliente de prueba como fb:123… o ig:123… (sale en Conversaciones
+                    cuando ese cliente escribe).
+                  </span>
                 </div>
               </Block>
               <Block title="Kioscos" help="Factura, garantía y la oferta «combina con».">
@@ -516,6 +536,84 @@ function WaSettingsTab({ onSaved }) {
                     <span className="wa-hint">En Resultados: si el mismo celular compra dentro de estos días después de un mensaje, la venta cuenta para ese mensaje.</span>
                   </div>
                 </div>
+              </Block>
+            </Panel>
+          )}
+
+          {current === "redes" && (
+            <Panel title="Facebook e Instagram"
+              help="Los mensajes de la página de Facebook (Messenger) y de Instagram entran a Conversaciones junto con WhatsApp, y el mismo bot los contesta. Usan la misma app de Meta y la misma URL del webhook.">
+              <Block title="Encender" help="Apagado, lo que llegue de esa red se ignora. El bot contesta solo si el asistente con IA también está encendido.">
+                {[
+                  ["SOCIAL_MESSENGER_ENABLED", "Recibir mensajes de Facebook Messenger"],
+                  ["SOCIAL_MESSENGER_BOT", "El bot contesta en Messenger"],
+                  ["SOCIAL_INSTAGRAM_ENABLED", "Recibir mensajes de Instagram"],
+                  ["SOCIAL_INSTAGRAM_BOT", "El bot contesta en Instagram"],
+                ].map(([k, l]) => {
+                  const on = String(values[k]) === "true";
+                  return (
+                    <div key={k} className="wa-switch-row" style={{ justifyContent: "flex-start" }}>
+                      <button type="button" className={`wa-switch ${on ? "is-on" : ""}`} aria-pressed={on} aria-label={l}
+                        onClick={() => change(k, on ? "false" : "true")} />
+                      <span>{l}</span>
+                    </div>
+                  );
+                })}
+              </Block>
+
+              <Block title="Página y cuenta" help="La página de Facebook de la tienda y la cuenta profesional de Instagram ligada a ella.">
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-fbp">Id de la página de Facebook</label>
+                    <Input id="wa-s-fbp" {...bind("SOCIAL_FB_PAGE_ID")} inputMode="numeric" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-igid">Id de la cuenta de Instagram</label>
+                    <Input id="wa-s-igid" {...bind("SOCIAL_IG_ACCOUNT_ID")} inputMode="numeric" />
+                    <span className="wa-hint">«Probar conexión» lo muestra.</span>
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-appid">Id de la app de Meta</label>
+                    <Input id="wa-s-appid" {...bind("SOCIAL_APP_ID")} inputMode="numeric" />
+                    <span className="wa-hint">Sirve para no confundir lo que manda el sistema con lo que manda una asesora.</span>
+                  </div>
+                </div>
+                <Secret id="wa-s-ptok" k="SOCIAL_PAGE_TOKEN" label="Token de la página" values={values} secretsSet={secretsSet}
+                  onChange={change} onClear={clear}
+                  help="Token permanente de la página (usuario del sistema con la página asignada). Vacío = se usa el token de WhatsApp." />
+                <div className="wa-row">
+                  <button type="button" className="wa-btn outline" onClick={runSocialCheck} disabled={checkingSocial || dirty}>
+                    {checkingSocial ? <Spinner size="sm" /> : "Probar conexión"}
+                  </button>
+                  {dirty && <span className="wa-hint">Guarda los cambios antes de probar.</span>}
+                </div>
+                {socialCheck && (
+                  <div className={`wa-banner ${socialCheck.ok ? "ok" : "bad"}`}>
+                    {socialCheck.ok
+                      ? `Conectado a la página «${socialCheck.pageName}» (id ${socialCheck.pageId}). ${socialCheck.instagramId
+                        ? `Instagram ligado: id ${socialCheck.instagramId}.` : "Esa página no tiene Instagram ligado."}`
+                      : socialCheck.error}
+                  </div>
+                )}
+              </Block>
+
+              <Block title="Pasos en Meta" help="Una sola vez, en developers.facebook.com con la misma app de WhatsApp.">
+                <ol className="wa-hint" style={{ paddingLeft: 18, margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                  <li>Agrega los productos «Messenger» e «Instagram» a la app.</li>
+                  <li>Conecta la página de Facebook y la cuenta profesional de Instagram (ligada a la página) en el administrador de negocios.</li>
+                  <li>
+                    Webhooks → objeto <strong>Page</strong>: misma URL y verify token que WhatsApp
+                    ({webhookUrl}); suscribe messages, messaging_postbacks, message_echoes, message_deliveries y message_reads.
+                  </li>
+                  <li>Webhooks → objeto <strong>Instagram</strong>: misma URL; suscribe messages y messaging_postbacks.</li>
+                  <li>Suscribe la página a la app (Messenger → Configuración → la página → «Agregar suscripciones»).</li>
+                  <li>En Instagram: Configuración → Mensajes → permitir el acceso a mensajes por herramientas conectadas.</li>
+                  <li>
+                    Permisos de la app: pages_messaging, pages_manage_metadata, instagram_basic e instagram_manage_messages, y Human Agent
+                    para contestar hasta 7 días. Para clientes reales Meta tiene que aprobarlos (App Review); mientras tanto solo responde
+                    a cuentas con rol en la app.
+                  </li>
+                </ol>
               </Block>
             </Panel>
           )}

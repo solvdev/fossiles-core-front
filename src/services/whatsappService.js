@@ -73,6 +73,9 @@ export const getWaInfoTopics = () => get("/info-topics", {}, "No se pudieron car
 export const saveWaInfoTopic = (body) => send("PUT", "/info-topics", body, "No se pudo guardar el tema.");
 export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, undefined, "No se pudo borrar el tema.");
 
+// Facebook e Instagram
+export const checkWaSocial = () => get("/social/check", {}, "No se pudo probar la conexión con la página.");
+
 // Reglas del bot
 export const getWaBotRules = () => get("/bot-rules", {}, "No se pudieron cargar las reglas del bot.");
 export const saveWaBotRule = (body) => send("PUT", "/bot-rules", body, "No se pudo guardar la regla.");
@@ -175,8 +178,26 @@ export const WA_PURPOSE_LABEL = {
   ENTRANTE: "Cliente",
 };
 
+/** Por dónde escribe el contacto: WhatsApp, Facebook Messenger o Instagram (por el prefijo fb: / ig: de su dirección). */
+export const waNetworkOf = (phone) => {
+  const p = String(phone || "");
+  if (p.startsWith("fb:")) return "FACEBOOK";
+  if (p.startsWith("ig:")) return "INSTAGRAM";
+  return "WHATSAPP";
+};
+
+export const WA_NETWORK_LABEL = { WHATSAPP: "WhatsApp", FACEBOOK: "Facebook", INSTAGRAM: "Instagram" };
+
+/** Etiqueta del canal de un mensaje o contacto (last_channel). */
+export const waChannelLabel = (channel) =>
+  ({ KIOSCO: "Kioscos", VENTA_LINEA: "Venta en línea", MESSENGER: "Facebook", INSTAGRAM: "Instagram" }[channel] || "Venta en línea");
+
 export const formatWaPhone = (phone) => {
   const p = String(phone || "");
+  if (p.startsWith("fb:") || p.startsWith("ig:")) {
+    const id = p.slice(3);
+    return `${p.startsWith("ig:") ? "Instagram" : "Facebook"} · id ${id}`;
+  }
   if (p.startsWith("502") && p.length === 11) return `+502 ${p.slice(3, 7)} ${p.slice(7)}`;
   return p ? `+${p}` : "";
 };

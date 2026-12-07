@@ -1,21 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import {
-  formatWaDate,
-  formatWaPhone,
-  formatWaShort,
-  getWaConversations,
-  getWaThread,
-  replyWaThread,
-  setWaBotPaused,
-  splitWaTags,
-  WA_PURPOSE_LABEL,
-  WA_STATUS_LABEL,
-} from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaThread, replyWaThread, setWaBotPaused, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import { showError, showSuccess } from "utils/notificationHelper";
 
-const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea"];
+const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Facebook", "Instagram"];
 
 /** Quién habló en cada burbuja: cliente, asistente de IA, asesor o una plantilla automática. */
 const bubbleKind = (m) => {
@@ -113,7 +102,9 @@ function WaConversationsTab({ onChange }) {
 
   const visible = list.filter((c) => {
     if (filter === "Kioscos") return c.last_channel === "KIOSCO";
-    if (filter === "Venta en línea") return c.last_channel !== "KIOSCO";
+    if (filter === "Venta en línea") return waNetworkOf(c.phone) === "WHATSAPP" && c.last_channel !== "KIOSCO";
+    if (filter === "Facebook") return waNetworkOf(c.phone) === "FACEBOOK";
+    if (filter === "Instagram") return waNetworkOf(c.phone) === "INSTAGRAM";
     return true;
   });
 
@@ -121,10 +112,16 @@ function WaConversationsTab({ onChange }) {
   const contactTags = splitWaTags(contact?.tags);
   const advisorUntil = advisorPauseUntil(contact);
   const paused = Boolean(contact?.bot_paused) || Boolean(advisorUntil);
+  const social = contact && waNetworkOf(contact.phone) !== "WHATSAPP";
+  const canWrite = Boolean(thread?.windowOpen || thread?.humanWindowOpen);
   const banner = !contact
     ? null
     : thread.sendBlocked
       ? { tone: "warn", text: `${thread.sendBlocked}: el bot no le contesta y desde aquí tampoco se le puede escribir.` }
+      : social && !thread.windowOpen && thread.humanWindowOpen
+      ? { tone: "warn", text: "Pasaron más de 24 h: el bot ya no puede contestar. Como asesora puedes escribirle hasta 7 días después de su último mensaje (si Meta aprobó el permiso Human Agent)." }
+      : social && !thread.windowOpen
+      ? { tone: "", text: "Pasaron más de 7 días desde el último mensaje del cliente: Meta ya no deja escribirle por esta red." }
       : !thread.windowOpen
       ? { tone: "", text: "Pasaron más de 24 h desde el último mensaje del cliente: Meta solo deja escribirle con una plantilla (campaña)." }
       : advisorUntil
@@ -174,7 +171,7 @@ function WaConversationsTab({ onChange }) {
                 </span>
                 <span className="p">{c.last_direction === "OUT" ? "Tú: " : ""}{c.last_body}</span>
                 <span className="pills">
-                  <span className="wa-pill">{c.last_channel === "KIOSCO" ? "Kioscos" : "Venta en línea"}</span>
+                  <span className={`wa-pill ${waNetworkOf(c.phone) === "WHATSAPP" ? "" : "info"}`}>{waChannelLabel(c.last_channel)}</span>
                   <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
                 </span>
               </button>
@@ -192,7 +189,8 @@ function WaConversationsTab({ onChange }) {
               <div>
                 <div className="who">{contact.name || "Sin nombre"}</div>
                 <div className="sub">
-                  {formatWaPhone(contact.phone)} · {contact.last_channel === "KIOSCO" ? "Número kioscos" : "PBX venta en línea"}
+                  {formatWaPhone(contact.phone)} · {social ? `${waChannelLabel(contact.last_channel)} (sin celular${contact.customer_phone ? `; dio ${formatWaPhone(contact.customer_phone)}` : ""})`
+                    : contact.last_channel === "KIOSCO" ? "Número kioscos" : "PBX venta en línea"}
                 </div>
               </div>
               <button type="button" className={`wa-btn ${paused ? "primary" : ""}`} onClick={toggleBot}>
@@ -225,7 +223,7 @@ function WaConversationsTab({ onChange }) {
               })}
               <div ref={bottomRef} />
             </div>
-            {thread.windowOpen && (
+            {canWrite && (
               <div className="wa-thread-input">
                 <label htmlFor="wa-reply" className="wa-sr">Responder</label>
                 <Input
