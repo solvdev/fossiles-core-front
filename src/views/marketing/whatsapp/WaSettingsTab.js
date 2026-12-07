@@ -580,7 +580,7 @@ function WaSettingsTab({ onSaved }) {
                 </div>
                 <Secret id="wa-s-ptok" k="SOCIAL_PAGE_TOKEN" label="Token de la página" values={values} secretsSet={secretsSet}
                   onChange={change} onClear={clear}
-                  help="Token permanente de la página (usuario del sistema con la página asignada). Vacío = se usa el token de WhatsApp." />
+                  help="Token del usuario del sistema (permanente, con la página asignada) o el token de la página: del primero se saca solo el de la página. Vacío = se usa el token de WhatsApp." />
                 <div className="wa-row">
                   <button type="button" className="wa-btn outline" onClick={runSocialCheck} disabled={checkingSocial || dirty}>
                     {checkingSocial ? <Spinner size="sm" /> : "Probar conexión"}
