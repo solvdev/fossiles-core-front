@@ -607,7 +607,7 @@ function PosCheckoutModal({
               {normalizeNit(customerTaxId) === "CF" && (
                 <>
                   <Label for="pos-wa-name" className="small mb-1 mt-2" style={{ fontWeight: 600, color: "#0a4f39" }}>
-                    Nombre para el saludo (opcional)
+                    ¿Cómo se llama el cliente? (para saludarle por WhatsApp)
                   </Label>
                   <Input
                     id="pos-wa-name"
@@ -617,6 +617,9 @@ function PosCheckoutModal({
                     placeholder="Ej. María"
                     disabled={saving}
                   />
+                  <div className="small mt-1" style={{ color: "#245e49" }}>
+                    La factura sigue saliendo a CF; el nombre solo se usa en el mensaje. Si lo dejas vacío dice «¡Hola 👋!».
+                  </div>
                 </>
               )}
             </div>

@@ -7,6 +7,7 @@ import {
   getWaMessages,
   processWaQueue,
   retryWaMessage,
+  sendWaMessageNow,
   WA_PURPOSE_LABEL,
   WA_STATUS_TONE,
   WA_STATUS_LABEL,
@@ -35,6 +36,17 @@ function WaLogTab() {
   }, [filters.purpose, filters.status, filters.channel, filters.days]);
 
   const set = (key) => (e) => setFilters({ ...filters, [key]: e.target.value });
+
+  const sendNow = async (id) => {
+    try {
+      const r = await sendWaMessageNow(id);
+      if (r?.status === "ENVIADO") showSuccess("Mensaje enviado.");
+      else showError(`No salió (${WA_STATUS_LABEL[r?.status] || r?.status}): ${r?.error || "sin detalle"}`);
+      load();
+    } catch (err) {
+      showError(err.message);
+    }
+  };
 
   const act = async (fn, msg) => {
     try {
@@ -134,6 +146,11 @@ function WaLogTab() {
                     {["FALLIDO", "OMITIDO"].includes(m.status) && m.direction === "OUT" && (
                       <button type="button" className="wa-link mr-2" onClick={() => act(() => retryWaMessage(m.id), "Reencolado.")}>
                         Reintentar
+                      </button>
+                    )}
+                    {m.status === "EN_COLA" && m.direction === "OUT" && (
+                      <button type="button" className="wa-link mr-2" onClick={() => sendNow(m.id)}>
+                        Enviar ahora
                       </button>
                     )}
                     {m.status === "EN_COLA" && (

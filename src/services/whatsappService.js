@@ -55,6 +55,7 @@ export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, un
 // Bitácora / cola
 export const getWaMessages = (params) => get("/messages", params, "No se pudo cargar la bitácora.");
 export const retryWaMessage = (id) => send("POST", `/messages/${id}/retry`, undefined, "No se pudo reintentar.");
+export const sendWaMessageNow = (id) => send("POST", `/messages/${id}/send-now`, undefined, "No se pudo enviar el mensaje.");
 export const cancelWaMessage = (id) => send("POST", `/messages/${id}/cancel`, undefined, "No se pudo cancelar.");
 export const processWaQueue = () => send("POST", "/queue/process", undefined, "No se pudo procesar la cola.");
 
