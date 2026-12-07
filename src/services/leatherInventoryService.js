@@ -6,7 +6,7 @@ const headers = () => ({ 'Content-Type': 'application/json', ...getAuthHeader() 
 const handleResponse = async (response, fallbackMsg) => {
   if (!response.ok) {
     const err = await response.json().catch(() => ({ message: fallbackMsg }));
-    throw new Error(err.message || fallbackMsg);
+    throw new Error(err.message || err.error || err.detail || fallbackMsg);
   }
   return response.json();
 };
@@ -15,6 +15,11 @@ const handleResponse = async (response, fallbackMsg) => {
 export const getLeatherInventory = async () => {
   const res = await fetch(`${API_URL}/leather/inventory`, { headers: headers() });
   return handleResponse(res, 'Error al obtener inventario de cuero');
+};
+
+export const getLeatherInventoryItem = async (materialId) => {
+  const res = await fetch(`${API_URL}/leather/inventory/${materialId}`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener el inventario de cuero');
 };
 
 // ─── Movimientos ───────────────────────────────────────────────
@@ -119,4 +124,38 @@ export const getLeatherRequisitionMode = () => {
       });
   }
   return leatherModeCache;
+};
+
+// ─── Control de Cuero: lecturas agregadas y valorizadas ─────────
+const qs = (params = {}) => {
+  const q = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') q.set(k, v);
+  });
+  const s = q.toString();
+  return s ? `?${s}` : '';
+};
+
+/** Existencias por cuero con valor al precio promedio, entradas/salidas del periodo y lo pendiente. */
+export const getLeatherControlOverview = async ({ from, to } = {}) => {
+  const res = await fetch(`${API_URL}/leather/control/overview${qs({ from, to })}`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener el resumen de cuero');
+};
+
+/** Movimientos paginados con totales del filtro. type: ENTRADA, SALIDA, ANULADO o VIGENTES. */
+export const getLeatherControlMovements = async (params = {}) => {
+  const res = await fetch(`${API_URL}/leather/control/movements${qs(params)}`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener movimientos de cuero');
+};
+
+/** Kardex valorizado de un cuero, con saldo inicial y saldo por línea. */
+export const getLeatherControlKardex = async (materialId, { from, to } = {}) => {
+  const res = await fetch(`${API_URL}/leather/control/kardex/${materialId}${qs({ from, to })}`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener kardex de cuero');
+};
+
+/** Órdenes activas con tareas aún sin cuero (para la entrega a producción). */
+export const getLeatherDeliveryOrders = async () => {
+  const res = await fetch(`${API_URL}/leather/control/delivery-orders`, { headers: headers() });
+  return handleResponse(res, 'Error al obtener las órdenes pendientes de cuero');
 };

@@ -148,8 +148,10 @@ export default function KioskFinancialsReports() {
       }
       const { siteIds } = filters;
       const year = exportYear;
-      const [matrix, pnl, config] = await Promise.all([
+      const [matrix, prevMatrix, pnl, config] = await Promise.all([
         getKioskDailyMatrix({ year, month: exportMonth, siteIds }),
+        // Mismo mes del año anterior para el comparativo por día (si falla, el Excel sale sin comparativo)
+        getKioskDailyMatrix({ year: year - 1, month: exportMonth, siteIds }).catch(() => null),
         getKioskPnl({ year, month: exportMonth, siteIds }),
         configQuery.data && year === filters.year
           ? Promise.resolve(configQuery.data)
@@ -165,6 +167,8 @@ export default function KioskFinancialsReports() {
         year,
         month: exportMonth,
         matrix,
+        prevMatrix,
+        today: new Date().toLocaleDateString("en-CA", { timeZone: "America/Guatemala" }),
         pnl,
         config,
         categories,

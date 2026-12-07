@@ -43,6 +43,7 @@ import MaterialsInventory from "views/materials/MaterialsInventory.js";
 import MaterialsKardex from "views/materials/MaterialsKardex.js";
 import MaterialColorsList from "views/materials/MaterialColorsList.js";
 import LeatherInventory from "views/materials/LeatherInventory.js";
+import ProductCosting from "views/costing/ProductCosting.js";
 
 // Productos
 import ProductsList from "views/products/ProductsList.js";
@@ -122,6 +123,7 @@ import AccountingInvoiceForm from "views/accounting/AccountingInvoiceForm.js";
 import AccountingInvoiceDetail from "views/accounting/AccountingInvoiceDetail.js";
 import KioskMovementsAccounting from "views/accounting/KioskMovementsAccounting.js";
 import KioskCountCalendar from "views/accounting/KioskCountCalendar.js";
+import EmployeeDiscounts from "views/accounting/EmployeeDiscounts.js";
 import SupplierPayables from "views/accounting/SupplierPayables.js";
 import SupplierStatement from "views/accounting/SupplierStatement.js";
 import SupplierPaymentsList from "views/accounting/SupplierPaymentsList.js";
@@ -624,6 +626,17 @@ const routes = [
           create: "PRODUCTOS.BOM_ITEMS.CREAR",
           edit: "PRODUCTOS.BOM_ITEMS.EDITAR",
           delete: "PRODUCTOS.BOM_ITEMS.ELIMINAR",
+        },
+      },
+      {
+        path: "/product-costing",
+        name: "Costeo de productos",
+        mini: "CP",
+        component: <ProductCosting />,
+        layout: "/admin",
+        module: "PRODUCTOS",
+        permissions: {
+          view: "COSTOS.PRODUCTOS.VER",
         },
       },
       {
@@ -1445,6 +1458,18 @@ const routes = [
         permissions: {
           view: "CONTABILIDAD.CALENDARIO.VER",
           edit: "CONTABILIDAD.CALENDARIO.GENERAR",
+        },
+      },
+      {
+        path: "/accounting/discounts",
+        name: "Descuentos",
+        mini: "DE",
+        component: <EmployeeDiscounts />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.DESCUENTOS.VER",
+          edit: "CONTABILIDAD.DESCUENTOS.EDITAR",
         },
       },
       {

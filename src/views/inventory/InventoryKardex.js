@@ -2,15 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Select from "react-select";
 import KardexPanel from "components/kardex/KardexPanel";
 import KardexTransferModal from "components/kardex/KardexTransferModal";
-import {
-  getProductKardexByLocation,
-  getProductKardexByProduct,
-  getProductKardexByProductAndLocation,
-} from "services/productInventoryService";
+import { getProductKardexPage } from "services/productInventoryService";
 import { getProducts } from "services/productService";
 import { getLocations } from "services/locationService";
 import { getInventoryTransferById } from "services/inventoryService";
-import { normalizeKardexRows } from "utils/kardexModel";
 import { showError } from "utils/notificationHelper";
 
 const selectStyles = {
@@ -50,9 +45,6 @@ function InventoryKardex({
   const [locations, setLocations] = useState([]);
   const [product, setProduct] = useState(null);
   const [location, setLocation] = useState(null);
-  const [raw, setRaw] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(null);
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferLoading, setTransferLoading] = useState(false);
@@ -77,32 +69,12 @@ function InventoryKardex({
     })();
   }, [productLocked, locationLocked, narrowToProductOnly]);
 
-  const load = useCallback(async () => {
-    if (!productId && !locationId) {
-      setRaw(null);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      let data = [];
-      if (productId && locationId) data = await getProductKardexByProductAndLocation(productId, locationId);
-      else if (productId) data = await getProductKardexByProduct(productId);
-      else data = await getProductKardexByLocation(locationId);
-      setRaw(data || []);
-    } catch (err) {
-      setRaw(null);
-      setError(err.message || "No se pudo cargar el kardex de producto.");
-    } finally {
-      setLoading(false);
-    }
-  }, [productId, locationId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const rows = useMemo(() => (raw === null ? null : normalizeKardexRows(raw)), [raw]);
+  // El servidor filtra, pagina y valora (costo de la versión vigente en la fecha de cada movimiento).
+  const fetchPage = useCallback(
+    (params, signal) => getProductKardexPage({ ...params, productId, locationId }, signal),
+    [productId, locationId]
+  );
+  const queryKey = productId || locationId ? `p:${productId}|l:${locationId}` : "";
 
   const openTransfer = async (id) => {
     setTransfer(null);
@@ -178,11 +150,9 @@ function InventoryKardex({
     <>
       <KardexPanel
         title={lockedTitle || "Kardex de producto terminado"}
-        subtitle="Cada entrada y salida de producto por ubicación, con el saldo que quedó. Las salidas se valoran por FIFO: se consume primero el lote más antiguo."
-        rows={rows}
-        loading={loading}
-        error={error}
-        onRetry={load}
+        subtitle="Cada entrada y salida de producto por ubicación con su valor y el saldo que quedó, en unidades y en quetzales. Se valora con el costo vigente en la fecha de cada movimiento (Costeo de productos)."
+        fetchPage={fetchPage}
+        queryKey={queryKey}
         toolbar={toolbar}
         start={start}
         showItem

@@ -171,7 +171,7 @@ function buildColumns(amountsOf) {
       render: (s) => {
         const sn = socialOf(s.socialNetwork);
         if (!sn.label) return "";
-        return <span className={`ss-net ${statusKey(s.socialNetwork)}`} title={sn.label} aria-label={sn.label}>{sn.icon || sn.label.charAt(0)}</span>;
+        return <span className={`ss-net ${statusKey(s.socialNetwork)}`} title={sn.label} aria-label={sn.label}>{sn.icon || sn.label.charAt(0)}{sn.tag && <sup className="ss-net-tag">{sn.tag}</sup>}</span>;
       } },
     { id: "salesperson", label: "Vendedor", width: 110, type: "text", tone: true,
       get: (s) => firstName(s.salesperson), text: (s) => firstName(s.salesperson) },

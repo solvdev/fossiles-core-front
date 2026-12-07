@@ -770,3 +770,26 @@ export const registerKioskInventoryOutflow = async (body) => {
   return response.json();
 };
 
+
+// ========== KARDEX DE MATERIALES VALORIZADO (paginado, con costos y totales del servidor) ==========
+
+/**
+ * params: { materialId, movementType, direction, from, to (YYYY-MM-DD), q, sort (asc | desc), page, size, breaksOnly }.
+ */
+export const getMaterialKardexValuedPage = async (params = {}, signal) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '' && value !== false) {
+      qs.set(key, String(value).trim());
+    }
+  });
+  const response = await fetch(`${API_URL}/inventory/materials/kardex/page?${qs.toString()}`, {
+    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+    signal,
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ message: 'Error al obtener el kardex de materiales' }));
+    throw new Error(err.message || 'Error al obtener el kardex de materiales');
+  }
+  return response.json();
+};
