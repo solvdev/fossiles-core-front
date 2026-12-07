@@ -40,6 +40,7 @@ import { canEditTaxInvoiceFel } from "../../utils/taxInvoiceEditHelper";
 import OnlineSalesLedger from "../../components/onlineLedger/OnlineSalesLedger";
 import DayNav from "../../components/onlineLedger/DayNav";
 import SalesSheet, { SheetAction } from "../../components/onlineSales/SalesSheet";
+import BotOrdersPanel from "../../components/onlineSales/BotOrdersPanel";
 import { carrierOf, fold, statusOf } from "../../components/onlineLedger/onlineLedgerHelper";
 import "../../components/onlineLedger/OnlineLedger.css";
 
@@ -2976,6 +2977,10 @@ function OnlineSales() {
       <TabContent activeTab={activeTab}>
         {/* ═══ TAB VENTAS ═══ */}
         <TabPane tabId="ventas">
+          <BotOrdersPanel
+            canConfirm={hasPermission("VENTAS.VENTAS_ONLINE.CREAR")}
+            onCreated={(message) => { setSuccessMsg(message); loadSales(); }}
+          />
           <Card className="os-card">
             <CardHeader>
               <div className="ol-head" style={{ marginBottom: 10 }}>
