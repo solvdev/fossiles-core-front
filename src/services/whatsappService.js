@@ -134,18 +134,6 @@ export const WA_STATUS_LABEL = {
   NOTA: "Nota interna",
 };
 
-export const WA_STATUS_COLOR = {
-  EN_COLA: "warning",
-  ENVIADO: "info",
-  ENTREGADO: "primary",
-  LEIDO: "success",
-  FALLIDO: "danger",
-  OMITIDO: "secondary",
-  CANCELADO: "secondary",
-  RECIBIDO: "dark",
-  NOTA: "warning",
-};
-
 /** Tono de la pastilla de estado (clases wa-pill del módulo). */
 export const WA_STATUS_TONE = {
   EN_COLA: "warn",
