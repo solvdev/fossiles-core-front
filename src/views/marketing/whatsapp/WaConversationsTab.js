@@ -12,6 +12,7 @@ import {
   WA_PURPOSE_LABEL,
   WA_STATUS_LABEL,
 } from "services/whatsappService";
+import WaMenuImage from "./WaMenuImage";
 import { showError, showSuccess } from "utils/notificationHelper";
 
 const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea"];
@@ -190,6 +191,8 @@ function WaConversationsTab({ onChange }) {
                 return (
                   <div key={m.id} className={`wa-bubble ${k.cls} ${skipped ? "skipped" : ""}`}>
                     <span className="who">{k.who}</span>
+                    {m.msg_type === "CATALOGO" && <span className="wa-pill">Catálogo de WhatsApp</span>}
+                    {(m.msg_type === "MENU" || m.msg_type === "CATALOGO") && <WaMenuImage messageId={m.id} />}
                     {m.msg_type === "IMAGE" && m.template_params && (
                       <a className="wa-photo" href={m.template_params} target="_blank" rel="noopener noreferrer">
                         <img src={m.template_params} alt={m.body || "Foto enviada"} loading="lazy" />
