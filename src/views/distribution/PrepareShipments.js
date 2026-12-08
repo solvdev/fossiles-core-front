@@ -1985,6 +1985,9 @@ function PrepareShipments() {
   const opiReferenceFlow = opiInternalFlow || standaloneInternalFlow;
 
   const opcFlow = Boolean(selectedOpcOrderId);
+  // Cinchos de Luis Felipe (Futura): no pasan por el despacho móvil, así que se marcan enviados aquí. Al enviar
+  // nace su cargo en cuentas por cobrar.
+  const lfCinchoSendFlow = opcFlow && luisFelipePrintFlow;
 
   const productionOrderPrintFlow = opcFlow || opckFlow || opkFlow || standaloneKioskFlow;
 
@@ -3645,7 +3648,9 @@ function PrepareShipments() {
     if (!shipment?.id) return;
     if (
       !window.confirm(
-        "¿Regresar este envío a bodega? Se revierte la salida de Bodega PT/Devoluciones y el envío quedará confirmado (sin salir)."
+        lfCinchoSendFlow
+          ? "¿Regresar este envío? Quedará confirmado (sin salir) y se anula su cargo en cuentas por cobrar."
+          : "¿Regresar este envío a bodega? Se revierte la salida de Bodega PT/Devoluciones y el envío quedará confirmado (sin salir)."
       )
     ) {
       return;
@@ -3983,7 +3988,7 @@ function PrepareShipments() {
               {opcFlow && luisFelipePrintFlow && (
                 <Alert color="info">
                   <strong>OPC Luis Felipe:</strong> use <strong>Editar precios</strong> para ajustar por talla
-                  (46/48 vs niño) aunque el envío ya esté creado; luego imprima para ver los totales correctos.
+                  (46/48 vs niño) aunque el envío ya esté creado; luego imprima para ver los totales correctos. Cuando la mercadería salga, use <strong>Listo / Enviar</strong>: ahí se registra el cargo en cuentas por cobrar.
                 </Alert>
               )}
 
@@ -4791,14 +4796,29 @@ function PrepareShipments() {
                             color="success"
                             size="sm"
                             disabled={
-                              luisFelipePrintFlow ||
+                              (luisFelipePrintFlow && !lfCinchoSendFlow) ||
                               opiInternalFlow ||
                               standaloneInternalFlow ||
                               !isShipmentSendable(shipment.status) ||
                               sendingShipmentId === shipment.id
                             }
-                            onClick={() => handleSendShipment(shipment.id)}
+                            onClick={() => {
+                              if (
+                                lfCinchoSendFlow &&
+                                !window.confirm(
+                                  `¿Marcar ${shipment.shipmentNumber || "este envío"} como enviado? Se registra el cargo al cliente en cuentas por cobrar.`
+                                )
+                              ) {
+                                return;
+                              }
+                              handleSendShipment(shipment.id);
+                            }}
                             className="mr-2"
+                            title={
+                              lfCinchoSendFlow
+                                ? "Marca el envío como entregado y registra su cargo en cuentas por cobrar"
+                                : undefined
+                            }
                           >
                             {sendingShipmentId === shipment.id ? (
                               <Spinner size="sm" />
@@ -4815,14 +4835,18 @@ function PrepareShipments() {
                               size="sm"
                               outline
                               disabled={
-                                luisFelipePrintFlow ||
+                                (luisFelipePrintFlow && !lfCinchoSendFlow) ||
                                 opiInternalFlow ||
                                 standaloneInternalFlow ||
                                 revertingShipmentId === shipment.id
                               }
                               onClick={() => handleRevertSentShipment(shipment)}
                               className="mr-2"
-                              title="Devuelve el inventario a Bodega PT/Devoluciones y deja el envío confirmado"
+                              title={
+                                lfCinchoSendFlow
+                                  ? "Deja el envío confirmado y anula su cargo en cuentas por cobrar"
+                                  : "Devuelve el inventario a Bodega PT/Devoluciones y deja el envío confirmado"
+                              }
                             >
                               {revertingShipmentId === shipment.id ? (
                                 <Spinner size="sm" />
