@@ -17,6 +17,8 @@ const money = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFracti
 
 const WARRANTY_STATUS = { ACTIVA: ["Activa", "ok"], PENDIENTE_FACTURA: ["Esperando factura", "warn"], ANULADA: ["Anulada", "bad"] };
 
+const DELAY_UNITS = { SEGUNDOS: "segundos", MINUTOS: "minutos", HORAS: "horas", DIAS: "días" };
+
 const CFG_KEYS = [
   "INVOICE_ENABLED",
   "INVOICE_TEMPLATE",
@@ -136,6 +138,7 @@ function WaKioskTab() {
     sourceProductId: r.source_product_id || null,
     targetProductId: r.target_product_id,
     delayDays: r.delay_days,
+    delayUnit: r.delay_unit,
     offerText: r.offer_text,
     templateName: r.template_name,
     priority: r.priority,
@@ -164,7 +167,7 @@ function WaKioskTab() {
   };
 
   const openNew = () =>
-    setForm({ name: "", sourceType: "CATEGORY", sourceCategoryId: "", sourceProduct: null, targetProduct: null, delayDays: "", offerText: "", templateName: "", priority: 100, active: true });
+    setForm({ name: "", sourceType: "CATEGORY", sourceCategoryId: "", sourceProduct: null, targetProduct: null, delayDays: "", delayUnit: "DIAS", offerText: "", templateName: "", priority: 100, active: true });
 
   const openEdit = (r) =>
     setForm({
@@ -175,6 +178,7 @@ function WaKioskTab() {
       sourceProduct: r.source_product_id ? { id: r.source_product_id, name: r.source_product_name } : null,
       targetProduct: { id: r.target_product_id, name: r.target_product_name, sale_price: r.target_price },
       delayDays: r.delay_days ?? "",
+      delayUnit: r.delay_unit || "DIAS",
       offerText: r.offer_text || "",
       templateName: r.template_name || "",
       priority: r.priority ?? 100,
@@ -193,6 +197,7 @@ function WaKioskTab() {
         sourceProductId: form.sourceType === "PRODUCT" ? form.sourceProduct?.id || null : null,
         targetProductId: form.targetProduct.id,
         delayDays: form.delayDays === "" ? null : form.delayDays,
+        delayUnit: form.delayUnit,
         offerText: form.offerText,
         templateName: form.templateName,
         priority: form.priority,
@@ -228,7 +233,7 @@ function WaKioskTab() {
           <span className="n">1</span>
           <div>
             <div className="t">Venta con celular</div>
-            <div className="d">El cajero escribe el celular en el cobro. No hay casilla que marcar; las ventas de prueba no envían nada.</div>
+            <div className="d">El cajero escribe el celular en el cobro. Para recibir ofertas marca además el permiso del cliente.</div>
           </div>
         </div>
         <div className="wa-step">
@@ -241,7 +246,7 @@ function WaKioskTab() {
         <div className="wa-step">
           <span className="n info">3</span>
           <div>
-            <div className="t">Días después → oferta «combina con»</div>
+            <div className="t">Después → oferta «combina con»</div>
             <div className="d">Según las reglas de abajo. Si se anula la venta, se cancela lo que esté pendiente.</div>
           </div>
         </div>
@@ -370,7 +375,7 @@ function WaKioskTab() {
                     <th>Si compró</th>
                     <th>Ofrecer</th>
                     <th>Texto de la oferta</th>
-                    <th className="num">Días</th>
+                    <th className="num">Espera</th>
                     <th className="num">Prioridad</th>
                     <th>Activa</th>
                     <th />
@@ -391,7 +396,7 @@ function WaKioskTab() {
                         <div className="sub">{r.target_product_code} · {money(r.target_price)}</div>
                       </td>
                       <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || "Se manda el precio"}</td>
-                      <td className="num">{r.delay_days ?? cfg.CROSS_SELL_DELAY_DAYS ?? "—"}</td>
+                      <td className="num text-nowrap">{r.delay_days ?? cfg.CROSS_SELL_DELAY_DAYS ?? "—"} {DELAY_UNITS[r.delay_unit] || "días"}</td>
                       <td className="num">{r.priority}</td>
                       <td>
                         <button type="button" className={`wa-switch ${r.active ? "is-on" : ""}`} aria-pressed={Boolean(r.active)}
@@ -524,8 +529,19 @@ function WaKioskTab() {
               </Col>
               <Col md={4}>
                 <FormGroup>
-                  <Label>Días después de la compra</Label>
-                  <Input type="number" min={0} value={form.delayDays} onChange={set("delayDays")} placeholder="por defecto" />
+                  <Label>Esperar después de la compra</Label>
+                  <div className="d-flex" style={{ gap: 6 }}>
+                    <Input type="number" min={0} value={form.delayDays} onChange={set("delayDays")}
+                      placeholder={form.delayUnit === "DIAS" ? "por defecto" : "cuántos"} aria-label="Cantidad a esperar" />
+                    <Input type="select" value={form.delayUnit} onChange={set("delayUnit")} aria-label="Unidad de espera">
+                      {Object.entries(DELAY_UNITS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </Input>
+                  </div>
+                  <small className="text-muted">
+                    {form.delayUnit === "DIAS"
+                      ? "Sale ese día a la hora de envío."
+                      : "Cuenta desde que se certifica la factura (se revisa cada 30 segundos). Con el envío en vivo no sale de noche."}
+                  </small>
                 </FormGroup>
               </Col>
               <Col md={8}>
