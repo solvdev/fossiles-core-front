@@ -66,8 +66,11 @@ function PosCheckoutModal({
   onCustomerCodeChange,
   onPhoneChange,
   customerCodeInfo = null,
+  /** WhatsApp: qué está activo (factura, ofertas, descuento con código). Null o apagado = cobro de siempre. */
+  wa = null,
 }) {
   const [paymentMethod, setPaymentMethod] = useState("EFECTIVO");
+  const [whatsappOffers, setWhatsappOffers] = useState(false);
   useEffect(() => {
     if (typeof onPaymentMethodChange === "function") {
       onPaymentMethodChange(isOpen ? paymentMethod : null);
@@ -167,6 +170,7 @@ function PosCheckoutModal({
     setInvoiceEmail("");
     setInvoicePhone("");
     setWhatsappName("");
+    setWhatsappOffers(false);
     setInvoiceContactError("");
     setTaxLookupError("");
     setRequestInvoice(false);
@@ -426,6 +430,7 @@ function PosCheckoutModal({
       invoiceEmail: normalizedEmail || null,
       invoicePhone: String(invoicePhone || "").trim() || null,
       whatsappName: String(whatsappName || "").trim() || null,
+      whatsappOffers: Boolean(wa?.active && whatsappOffers && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
     });
@@ -611,7 +616,7 @@ function PosCheckoutModal({
             placeholder="Ej. 50212345678"
             disabled={saving}
           />
-          {String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
+          {wa?.active && String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
             <div
               className="mt-2 rounded"
               style={{ background: "#e3f3ec", border: "1px solid #b5dec9", padding: "12px 14px", color: "#0a4f39" }}
@@ -619,12 +624,23 @@ function PosCheckoutModal({
               <div className="d-flex" style={{ gap: 10 }}>
                 <i className="fa fa-whatsapp" style={{ color: "#0b6e4f", fontSize: 20, marginTop: 1 }} aria-hidden="true" />
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>
-                    Al certificar, el cliente recibe por WhatsApp su factura y su garantía de 3 meses.
-                  </div>
-                  <div className="small" style={{ color: "#245e49" }}>
-                    Unos días después le llega una oferta de algo que combina con lo que compró.
-                  </div>
+                  {wa.invoiceActive && (
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      Al certificar, el cliente recibe por WhatsApp su factura y su garantía de {wa.warrantyMonths} meses.
+                    </div>
+                  )}
+                  <label className="small d-flex align-items-start mb-0 mt-1" style={{ gap: 8, color: "#245e49", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={whatsappOffers}
+                      onChange={(e) => setWhatsappOffers(e.target.checked)}
+                      disabled={saving}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span>
+                      <strong>El cliente quiere recibir ofertas por WhatsApp.</strong> Pregúntale antes de marcar.
+                    </span>
+                  </label>
                 </div>
               </div>
               {normalizeNit(customerTaxId) === "CF" && (
@@ -647,7 +663,7 @@ function PosCheckoutModal({
               )}
             </div>
           )}
-          {String(invoicePhone || "").replace(/\D/g, "").length < 8 && (
+          {wa?.invoiceActive && String(invoicePhone || "").replace(/\D/g, "").length < 8 && (
             <div className="mt-2 small text-muted">
               Con el celular, el cliente recibe su factura y su garantía por WhatsApp. Sin celular, la venta sigue igual.
             </div>

@@ -34,6 +34,7 @@ import {
   getOldestPendingFelSale,
   getPendingDepositSummary,
   updateKioskSaleInvoiceContact,
+  getCustomerCodeRules,
 } from "services/kioskPosService";
 import {
   cancelExtraRequest,
@@ -162,6 +163,10 @@ function KioskSales() {
   const [serverPromoEstimate, setServerPromoEstimate] = useState(null);
   // Código de cliente (el de su garantía): descuento solo con el mismo celular. Lo calcula el back.
   const [customerCode, setCustomerCode] = useState("");
+  const [waPos, setWaPos] = useState(null);
+  useEffect(() => {
+    getCustomerCodeRules().then(setWaPos).catch(() => setWaPos(null));
+  }, []);
   const [checkoutPhone, setCheckoutPhone] = useState("");
   const codeActive = Boolean(String(customerCode || "").trim()) && String(checkoutPhone || "").replace(/\D/g, "").length >= 8;
   useEffect(() => {
@@ -955,6 +960,7 @@ function KioskSales() {
         phone: invoicePhone,
         email: invoiceEmail || null,
         whatsappName: checkoutData.whatsappName || null,
+        whatsappOffers: Boolean(checkoutData.whatsappOffers),
         customerCode: checkoutData.chargeWithoutDiscount ? null : (String(customerCode || "").trim() || null),
         paymentMethod: checkoutData.paymentMethod || "EFECTIVO",
         amountReceived: checkoutData.amountReceived,
@@ -1595,6 +1601,7 @@ function KioskSales() {
                         onCustomerCodeChange={setCustomerCode}
                         onPhoneChange={setCheckoutPhone}
                         customerCodeInfo={cartTotals.customerCode}
+                        wa={waPos}
                       />
                     </>
                   )}
