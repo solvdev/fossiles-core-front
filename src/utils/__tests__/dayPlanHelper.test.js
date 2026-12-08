@@ -13,6 +13,9 @@ import {
   planBlockers,
   splitOverflow,
   suggestGrouping,
+  addItemQuantity,
+  removeItemQuantity,
+  isFixedTask,
   summarizePlan,
   taskBaseHours,
   taskTotalHours,
@@ -298,5 +301,50 @@ describe("capacidad del día", () => {
     const a = order(1, "OPV-1", [item(1, 10, 0.1), item(2, 10, 0.1), item(3, 10, 0.1)]);
     const tasks = suggestGrouping([a], [1], [], { budgetHours: 4, picks: { 2: 3 }, newId });
     expect(tasks.flatMap((t) => t.lines).map((l) => [l.productionOrderItemId, l.quantity])).toEqual([[2, 3]]);
+  });
+});
+
+describe("lo fijo del día y el agregado incremental", () => {
+  const units = (tasks, id) => tasks.flatMap((t) => t.lines)
+    .filter((l) => l.productionOrderItemId === id).reduce((s, l) => s + l.quantity, 0);
+
+  test("una OPCK entra completa aunque el día no tenga cupo y aunque se fije otra cantidad", () => {
+    const opck = order(3, "OPCK-0107", [item(31, 20, 0.5), item(32, 4, 0.5)]);
+    const tasks = suggestGrouping([opck], [3], [], { budgetHours: 1, picks: { 31: 2 }, newId });
+    expect(units(tasks, 31)).toBe(20);
+    expect(units(tasks, 32)).toBe(4);
+  });
+
+  test("agregar llena primero la tarea que la OP ya tiene y el resto va a una nueva", () => {
+    const a = order(1, "OPV-1", [item(1, 20, 0.5), item(2, 20, 0.5)]);
+    let tasks = addItemQuantity([], [a], a, a.items[0], 6);          // 3 h
+    expect(tasks).toHaveLength(1);
+    tasks = addItemQuantity(tasks, [a], a, a.items[1], 4);            // caben 2 (1 h), sobran 2
+    expect(tasks).toHaveLength(2);
+    expect(tasks[0].lines.map((l) => l.quantity)).toEqual([6, 2]);
+    expect(tasks[1].lines.map((l) => l.quantity)).toEqual([2]);
+  });
+
+  test("agregar no toca las tareas de otras OPs ni pasa de lo que queda", () => {
+    const a = order(1, "OPV-1", [item(1, 3, 0.5)]);
+    const b = order(2, "OPV-2", [item(2, 5, 0.5)]);
+    const before = addItemQuantity([], [a, b], a, a.items[0], 3);
+    const after = addItemQuantity(before, [a, b], b, b.items[0], 99);
+    expect(after[0]).toBe(before[0]);
+    expect(units(after, 2)).toBe(5);
+  });
+
+  test("quitar descuenta desde la última tarea y borra las que quedan vacías", () => {
+    const a = order(1, "OPV-1", [item(1, 20, 0.5)]);
+    const tasks = addItemQuantity([], [a], a, a.items[0], 10);       // 8 + 2
+    const less = removeItemQuantity(tasks, 1, 3);
+    expect(less).toHaveLength(1);
+    expect(units(less, 1)).toBe(7);
+  });
+
+  test("OPL y OPCK son tareas fijas", () => {
+    expect(isFixedTask({ onlineSale: true })).toBe(true);
+    expect(isFixedTask({ kioskClient: true })).toBe(true);
+    expect(isFixedTask({ onlineSale: false })).toBe(false);
   });
 });
