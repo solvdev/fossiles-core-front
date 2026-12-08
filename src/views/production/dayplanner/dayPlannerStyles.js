@@ -190,4 +190,33 @@ export const DAY_PLANNER_CSS = `
   .dp-bottom .dp-hint{flex:1 1 100%;order:-1;font-size:14px}
   .dp-bottom .btn{flex:1 1 0;padding-left:10px;padding-right:10px}
 }
+
+/* Pantalla única: lo fijo de hoy + agregar de otras órdenes */
+.dp-card{background:#fff;border:1px solid var(--dp-line);border-radius:10px;margin-bottom:12px;overflow:hidden}
+.dp-card-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 16px;min-height:56px;font-weight:700}
+.dp-card-h.fixed{background:var(--dp-opl);color:#fff}
+.dp-card-h.fixed .dp-tag{background:#fff;color:var(--dp-opl);border-radius:999px;padding:2px 12px;font-size:13px;letter-spacing:.04em;font-weight:800}
+.dp-card-h.others{background:#eceae4}
+.dp-card-h.plain{background:#fff;cursor:pointer;border:0;width:100%;text-align:left}
+.dp-card-h .dp-sp{flex:1}
+.dp-card-t{font-size:18px;font-weight:800}
+.dp-card-sum{font-weight:500}
+.dp-card-h.fixed .dp-card-sum strong{font-weight:800}
+.dp .dp-link.dp-on-dark{color:#fff}
+.dp-card-b{padding:0 16px 14px}
+.dp-card-b>.dp-orow:last-child{border-bottom:0}
+.dp-orow.is-out{opacity:.6}
+.dp-plist{flex:1 1 100%;background:#faf9f6;border:1px solid var(--dp-line);border-radius:8px;padding:6px 12px;margin-top:4px}
+.dp-plist.flat{margin-top:0}
+.dp-pline{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:6px 0;border-bottom:1px dashed var(--dp-line)}
+.dp-pline:last-child{border-bottom:0}
+.dp-pline.is-set{background:#f1faf5;margin:0 -12px;padding:6px 12px}
+.dp-pname{flex:1 1 260px;min-width:0}
+.dp-opchip{font-size:12px!important;padding:1px 8px!important;margin-right:6px}
+.dp-pick{display:inline-flex;align-items:center;gap:8px}
+.dp input.dp-qf{width:88px;min-height:44px;border:2px solid #c9c4bb;border-radius:8px;text-align:center;font-size:18px;font-weight:700;background:#fff}
+.dp input.dp-qf.is-set{border-color:var(--dp-go);background:#f1faf5}
+.dp input.dp-qf:focus{outline:3px solid #1d7fa3;outline-offset:1px}
+.dp-item-filter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:4px 0 8px}
+.dp-item-filter input[type=search]{flex:1 1 220px;min-height:44px;border:1px solid #c9c4bb;border-radius:8px;padding:0 12px}
 `;
