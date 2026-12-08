@@ -65,15 +65,14 @@ function TaskCell({ group, rowSpan, planner, onAdd }) {
 }
 
 /**
- * Paso 2: armar tareas, en tabla. Una fila por tarea × producto y una columna por color
+ * Las tareas del día, en tabla, para ajustar a mano lo que haga falta. Una fila por tarea × producto y una columna por color
  * (Negro, Café, Tostado y Whisky primero; luego los demás que traigan las órdenes). Así se ve
  * en cuántas tareas se reparte cada orden y con qué desglose. El pie compara lo repartido
- * con lo que piden las órdenes; lo que falta queda «Para otro día».
+ * con lo que queda pendiente en esas órdenes.
  */
 export default function StepBuildTasks({ planner }) {
   const {
-    tasks, notice, setNotice, selectedOrders, newTask, leftovers, buildFromLeftovers, rebuildTasks, capacity,
-    orders, addItem, setCellQty, moveLine, removeLine,
+    tasks, selectedOrders, newTask, orders, addItem, setCellQty, moveLine, removeLine,
   } = planner;
   const [addFor, setAddFor] = useState(null);
   const [newOpen, setNewOpen] = useState(false);
@@ -116,12 +115,6 @@ export default function StepBuildTasks({ planner }) {
 
   return (
     <div>
-      {notice && (
-        <div className="dp-note warn" role="alert">
-          <div className="dp-x">{notice}</div>
-          <button type="button" className="dp-link" onClick={() => setNotice(null)}>Entendido</button>
-        </div>
-      )}
       <div className={`dp-note ${blockers.length ? "bad" : "good"}`}>
         <div className="dp-x">
           <strong>{contar(summary.count, "tarea")}</strong> · {fmt(summary.baseHours)} h base · {fmt(summary.oplHours)} h OPL (no cuentan) ·{" "}
@@ -133,7 +126,7 @@ export default function StepBuildTasks({ planner }) {
       {tasks.length === 0 ? (
         <div className="dp-state">
           <h5>Aún no hay tareas</h5>
-          <Button color="primary" onClick={rebuildTasks}>Armar tareas otra vez</Button>
+          <p className="dp-small">Agregue productos de alguna orden con el buscador de arriba.</p>
         </div>
       ) : (
         <div className="dp-tt-wrap">
@@ -226,12 +219,12 @@ export default function StepBuildTasks({ planner }) {
                 <td colSpan={2} />
               </tr>
               <tr className="dp-tt-ask">
-                <td colSpan={2}>Pide la orden</td>
+                <td colSpan={2}>Pendiente en las órdenes</td>
                 {colors.map((c) => {
                   const left = (table.asked[c] || 0) - (table.placed[c] || 0);
                   return (
                     <td key={c} className={`dp-tt-c ${left > 0 ? "left" : "ok"}`}>
-                      {table.asked[c] || 0}{left > 0 ? <><br /><small>faltan {left}</small></> : " ✓"}
+                      {table.asked[c] || 0}{left > 0 ? <><br /><small>quedan {left}</small></> : " ✓"}
                     </td>
                   );
                 })}
@@ -253,31 +246,12 @@ export default function StepBuildTasks({ planner }) {
 
       <div className="dp-tfoot">
         <Button onClick={() => setNewOpen((v) => !v)}>＋ Nueva tarea</Button>
-        {capacity && capacity.hardHours > 0 && (
-          <Button onClick={rebuildTasks} title="Vuelve a repartir según lo que cabe en el día">Llenar el día</Button>
-        )}
       </div>
       {newOpen && (
         <div className="dp-addlist">
           {selectedOrders.map((o) => (
             <Button key={o.id} className="dp-sm" onClick={() => createTask(o.id)}>{o.code}</Button>
           ))}
-        </div>
-      )}
-
-      {leftovers.length > 0 && (
-        <div className="dp-tray">
-          <strong>Para otro día ({leftovers.length})</strong>
-          <p className="dp-small">No caben hoy en las mesas. Siguen pendientes en su OP y no se pierden.</p>
-          <ul>
-            {leftovers.slice(0, 20).map((l) => (
-              <li key={l.item.productionOrderItemId}>
-                <span>{l.order.code}</span><span>{l.item.productCode} · {l.item.colorName || "sin color"}</span><strong>{l.quantity} u</strong>
-              </li>
-            ))}
-          </ul>
-          {leftovers.length > 20 && <p className="dp-small">… y {leftovers.length - 20} productos más.</p>}
-          <Button className="dp-sm" onClick={buildFromLeftovers}>Llenar con esto</Button>
         </div>
       )}
     </div>
