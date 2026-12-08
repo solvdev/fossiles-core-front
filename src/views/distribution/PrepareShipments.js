@@ -4754,14 +4754,18 @@ function PrepareShipments() {
                             disabled={
                               !isShipmentProductsEditable(shipment.status) ||
                               isSyntheticShipmentId(shipment.id) ||
-                              luisFelipePrintFlow ||
+                              (luisFelipePrintFlow && normalizeShipmentStatus(shipment.status) === "SENT") ||
                               opiInternalFlow ||
                               standaloneInternalFlow
                             }
                             title={
                               !isShipmentProductsEditable(shipment.status)
                                 ? "Solo se pueden editar envíos en borrador, confirmado o en tránsito"
-                                : "Corregir productos del envío"
+                                : luisFelipePrintFlow && normalizeShipmentStatus(shipment.status) === "SENT"
+                                  ? "Ya fue enviado: regréselo a confirmado para editarlo"
+                                  : luisFelipePrintFlow
+                                    ? "Cambiar cantidades o agregar productos de la orden antes de enviar"
+                                    : "Corregir productos del envío"
                             }
                           >
                             <i className="nc-icon nc-ruler-pencil mr-1" />
@@ -5061,6 +5065,12 @@ function PrepareShipments() {
         isOpen={Boolean(editProductsShipment)}
         toggle={() => setEditProductsShipment(null)}
         shipment={editProductsShipment}
+        orderItems={
+          luisFelipePrintFlow && editProductsShipment?.locationId == null
+            ? selectedProductionOrder?.items || null
+            : null
+        }
+        orderCode={selectedProductionOrder?.code || ""}
         onSaved={async () => {
           setEditProductsShipment(null);
           await reloadCurrentShipments();
