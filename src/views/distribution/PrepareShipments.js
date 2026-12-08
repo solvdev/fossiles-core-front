@@ -1272,7 +1272,9 @@ function PrepareShipments() {
         setShipments([]);
         setCopiesByShipment({});
         setSelectedRows({});
-      } else if (order.vendorShipmentVoidedAt) {
+      } else if (order.vendorShipmentVoidedAt || canGenerateShipmentForOrder(order)) {
+        // OPV de Luis Felipe: el documento ya no se arma desde la orden. Sale de un envío real («Generar envío»),
+        // así el despacho queda registrado, descarga la reserva y entra a cuentas por cobrar.
         setShipments([]);
         setCopiesByShipment({});
         setSelectedRows({});
@@ -3942,12 +3944,12 @@ function PrepareShipments() {
             <CardBody>
               <p className="text-muted mb-4">
                 {pendingFlow
-                  ? "Órdenes OPC, OPI, OPV, OPCK u OPK sin envío confirmado. Genere el envío de cada una con el formato correspondiente o ábrala para imprimir (OPV)."
+                  ? "Órdenes OPC, OPI, OPV, OPCK u OPK sin envío confirmado. Genere el envío de cada una con el formato correspondiente."
                   : "Selecciona una distribución, orden OP (OPV/OPI/OPC/OPCK/OPK) o prepara envíos por kiosko e imprime con copias."}
               </p>
               {pendingFlow && (
                 <Alert color="primary" className="mb-3">
-                  <strong>Órdenes sin envío:</strong> use <strong>Generar envío</strong> (OPC, OPI, OPCK, OPK) o <strong>Abrir para imprimir</strong> (OPV, documento desde la orden).
+                  <strong>Órdenes sin envío:</strong> use <strong>Generar envío</strong> (OPC, OPI, OPV, OPCK, OPK). El documento se imprime desde el envío generado.
                 </Alert>
               )}
               {luisFelipePrintFlow && (
@@ -4545,9 +4547,25 @@ function PrepareShipments() {
                       ? "Confirme y genere el envío desde liberaciones parciales (arriba), o ajuste el filtro de búsqueda."
                       : partialPendingCount > 0
                         ? "Confirme y genere el envío desde liberaciones parciales (arriba), o ajuste el filtro de búsqueda."
+                        : selectedOpvOrderId && shipments.length === 0 && canGenerateShipmentForOrder(selectedProductionOrder)
+                        ? "Esta orden no tiene envío generado. Use «Generar envío» para toda la orden o cree un envío parcial arriba; el documento se imprime desde el envío."
                         : luisFelipePrintFlow || isEntreCuerosCustomerOpv(selectedProductionOrder)
                         ? "Cree un envío parcial arriba o use el documento de la orden cuando corresponda."
                         : "No hay envíos con el filtro actual."}
+                  {selectedOpvOrderId &&
+                    shipments.length === 0 &&
+                    partialPendingCount === 0 &&
+                    canGenerateShipmentForOrder(selectedProductionOrder) && (
+                      <div className="mt-2">
+                        <Button
+                          color="success"
+                          size="sm"
+                          onClick={() => setGenerateModalOrder(selectedProductionOrder)}
+                        >
+                          Generar envío
+                        </Button>
+                      </div>
+                    )}
                 </Alert>
               ) : (
                 <Table responsive>
