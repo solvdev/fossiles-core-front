@@ -1272,7 +1272,9 @@ function PrepareShipments() {
         setShipments([]);
         setCopiesByShipment({});
         setSelectedRows({});
-      } else if (order.vendorShipmentVoidedAt) {
+      } else if (order.vendorShipmentVoidedAt || canGenerateShipmentForOrder(order)) {
+        // OPV de Luis Felipe: el documento ya no se arma desde la orden. Sale de un envío real («Generar envío»),
+        // así el despacho queda registrado, descarga la reserva y entra a cuentas por cobrar.
         setShipments([]);
         setCopiesByShipment({});
         setSelectedRows({});
@@ -1983,6 +1985,9 @@ function PrepareShipments() {
   const opiReferenceFlow = opiInternalFlow || standaloneInternalFlow;
 
   const opcFlow = Boolean(selectedOpcOrderId);
+  // Cinchos de Luis Felipe (Futura): no pasan por el despacho móvil, así que se marcan enviados aquí. Al enviar
+  // nace su cargo en cuentas por cobrar.
+  const lfCinchoSendFlow = opcFlow && luisFelipePrintFlow;
 
   const productionOrderPrintFlow = opcFlow || opckFlow || opkFlow || standaloneKioskFlow;
 
@@ -3643,7 +3648,9 @@ function PrepareShipments() {
     if (!shipment?.id) return;
     if (
       !window.confirm(
-        "¿Regresar este envío a bodega? Se revierte la salida de Bodega PT/Devoluciones y el envío quedará confirmado (sin salir)."
+        lfCinchoSendFlow
+          ? "¿Regresar este envío? Quedará confirmado (sin salir) y se anula su cargo en cuentas por cobrar."
+          : "¿Regresar este envío a bodega? Se revierte la salida de Bodega PT/Devoluciones y el envío quedará confirmado (sin salir)."
       )
     ) {
       return;
@@ -3942,12 +3949,12 @@ function PrepareShipments() {
             <CardBody>
               <p className="text-muted mb-4">
                 {pendingFlow
-                  ? "Órdenes OPC, OPI, OPV, OPCK u OPK sin envío confirmado. Genere el envío de cada una con el formato correspondiente o ábrala para imprimir (OPV)."
+                  ? "Órdenes OPC, OPI, OPV, OPCK u OPK sin envío confirmado. Genere el envío de cada una con el formato correspondiente."
                   : "Selecciona una distribución, orden OP (OPV/OPI/OPC/OPCK/OPK) o prepara envíos por kiosko e imprime con copias."}
               </p>
               {pendingFlow && (
                 <Alert color="primary" className="mb-3">
-                  <strong>Órdenes sin envío:</strong> use <strong>Generar envío</strong> (OPC, OPI, OPCK, OPK) o <strong>Abrir para imprimir</strong> (OPV, documento desde la orden).
+                  <strong>Órdenes sin envío:</strong> use <strong>Generar envío</strong> (OPC, OPI, OPV, OPCK, OPK). El documento se imprime desde el envío generado.
                 </Alert>
               )}
               {luisFelipePrintFlow && (
@@ -3981,7 +3988,7 @@ function PrepareShipments() {
               {opcFlow && luisFelipePrintFlow && (
                 <Alert color="info">
                   <strong>OPC Luis Felipe:</strong> use <strong>Editar precios</strong> para ajustar por talla
-                  (46/48 vs niño) aunque el envío ya esté creado; luego imprima para ver los totales correctos.
+                  (46/48 vs niño) aunque el envío ya esté creado; luego imprima para ver los totales correctos. Cuando la mercadería salga, use <strong>Listo / Enviar</strong>: ahí se registra el cargo en cuentas por cobrar.
                 </Alert>
               )}
 
@@ -4545,9 +4552,25 @@ function PrepareShipments() {
                       ? "Confirme y genere el envío desde liberaciones parciales (arriba), o ajuste el filtro de búsqueda."
                       : partialPendingCount > 0
                         ? "Confirme y genere el envío desde liberaciones parciales (arriba), o ajuste el filtro de búsqueda."
+                        : selectedOpvOrderId && shipments.length === 0 && canGenerateShipmentForOrder(selectedProductionOrder)
+                        ? "Esta orden no tiene envío generado. Use «Generar envío» para toda la orden o cree un envío parcial arriba; el documento se imprime desde el envío."
                         : luisFelipePrintFlow || isEntreCuerosCustomerOpv(selectedProductionOrder)
                         ? "Cree un envío parcial arriba o use el documento de la orden cuando corresponda."
                         : "No hay envíos con el filtro actual."}
+                  {selectedOpvOrderId &&
+                    shipments.length === 0 &&
+                    partialPendingCount === 0 &&
+                    canGenerateShipmentForOrder(selectedProductionOrder) && (
+                      <div className="mt-2">
+                        <Button
+                          color="success"
+                          size="sm"
+                          onClick={() => setGenerateModalOrder(selectedProductionOrder)}
+                        >
+                          Generar envío
+                        </Button>
+                      </div>
+                    )}
                 </Alert>
               ) : (
                 <Table responsive>
@@ -4773,14 +4796,29 @@ function PrepareShipments() {
                             color="success"
                             size="sm"
                             disabled={
-                              luisFelipePrintFlow ||
+                              (luisFelipePrintFlow && !lfCinchoSendFlow) ||
                               opiInternalFlow ||
                               standaloneInternalFlow ||
                               !isShipmentSendable(shipment.status) ||
                               sendingShipmentId === shipment.id
                             }
-                            onClick={() => handleSendShipment(shipment.id)}
+                            onClick={() => {
+                              if (
+                                lfCinchoSendFlow &&
+                                !window.confirm(
+                                  `¿Marcar ${shipment.shipmentNumber || "este envío"} como enviado? Se registra el cargo al cliente en cuentas por cobrar.`
+                                )
+                              ) {
+                                return;
+                              }
+                              handleSendShipment(shipment.id);
+                            }}
                             className="mr-2"
+                            title={
+                              lfCinchoSendFlow
+                                ? "Marca el envío como entregado y registra su cargo en cuentas por cobrar"
+                                : undefined
+                            }
                           >
                             {sendingShipmentId === shipment.id ? (
                               <Spinner size="sm" />
@@ -4797,14 +4835,18 @@ function PrepareShipments() {
                               size="sm"
                               outline
                               disabled={
-                                luisFelipePrintFlow ||
+                                (luisFelipePrintFlow && !lfCinchoSendFlow) ||
                                 opiInternalFlow ||
                                 standaloneInternalFlow ||
                                 revertingShipmentId === shipment.id
                               }
                               onClick={() => handleRevertSentShipment(shipment)}
                               className="mr-2"
-                              title="Devuelve el inventario a Bodega PT/Devoluciones y deja el envío confirmado"
+                              title={
+                                lfCinchoSendFlow
+                                  ? "Deja el envío confirmado y anula su cargo en cuentas por cobrar"
+                                  : "Devuelve el inventario a Bodega PT/Devoluciones y deja el envío confirmado"
+                              }
                             >
                               {revertingShipmentId === shipment.id ? (
                                 <Spinner size="sm" />
