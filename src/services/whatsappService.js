@@ -97,6 +97,10 @@ export const replyWaThread = (contactId, text) =>
 export const setWaBotPaused = (contactId, paused) =>
   send("POST", `/conversations/${contactId}/bot`, { paused }, "No se pudo cambiar el bot.");
 
+/** Bloquea o desbloquea. La respuesta es la conversación más «metaError» si Meta no lo aceptó. */
+export const setWaContactBlocked = (contactId, blocked) =>
+  send("POST", `/conversations/${contactId}/block`, { blocked }, "No se pudo cambiar el bloqueo.");
+
 // Contactos
 export const getWaContacts = (params) => get("/contacts", params, "No se pudieron cargar los contactos.");
 export const updateWaContact = (id, body) => send("PUT", `/contacts/${id}`, body, "No se pudo guardar el contacto.");
