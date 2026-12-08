@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaThread, replyWaThread, setWaBotPaused, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaThread, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
-import { showError, showSuccess } from "utils/notificationHelper";
+import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
-const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Facebook", "Instagram"];
+const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Facebook", "Instagram", "Bloqueados"];
 
 /** Quién habló en cada burbuja: cliente, asistente de IA, asesor o una plantilla automática. */
 const bubbleKind = (m) => {
@@ -100,7 +100,28 @@ function WaConversationsTab({ onChange }) {
     }
   };
 
+  const toggleBlocked = async () => {
+    const c = thread?.contact;
+    const block = !c?.blocked_at;
+    const who = c?.name || formatWaPhone(c?.phone);
+    if (block && !window.confirm(`¿Bloquear a ${who}? El bot no le contestará y no se le enviará nada.`)) return;
+    try {
+      const result = await setWaContactBlocked(selected, block);
+      setThread(result);
+      const done = block ? "Contacto bloqueado." : "Contacto desbloqueado.";
+      if (result?.metaError) showWarning(`${done} Solo en el sistema. ${result.metaError}`);
+      else showSuccess(done);
+      loadList();
+      if (onChange) onChange();
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+
   const visible = list.filter((c) => {
+    // Los bloqueados salen de la bandeja y solo se ven en su filtro.
+    if (filter === "Bloqueados") return Boolean(c.blocked_at);
+    if (c.blocked_at) return false;
     if (filter === "Kioscos") return c.last_channel === "KIOSCO";
     if (filter === "Venta en línea") return waNetworkOf(c.phone) === "WHATSAPP" && c.last_channel !== "KIOSCO";
     if (filter === "Facebook") return waNetworkOf(c.phone) === "FACEBOOK";
@@ -113,9 +134,12 @@ function WaConversationsTab({ onChange }) {
   const advisorUntil = advisorPauseUntil(contact);
   const paused = Boolean(contact?.bot_paused) || Boolean(advisorUntil);
   const social = contact && waNetworkOf(contact.phone) !== "WHATSAPP";
-  const canWrite = Boolean(thread?.windowOpen || thread?.humanWindowOpen);
+  const blocked = Boolean(contact?.blocked_at);
+  const canWrite = !blocked && Boolean(thread?.windowOpen || thread?.humanWindowOpen);
   const banner = !contact
     ? null
+    : blocked
+      ? { tone: "warn", text: "Contacto bloqueado: el bot no le contesta y no se le envía nada." }
     : thread.sendBlocked
       ? { tone: "warn", text: `${thread.sendBlocked}: el bot no le contesta y desde aquí tampoco se le puede escribir.` }
       : social && !thread.windowOpen && thread.humanWindowOpen
@@ -161,7 +185,7 @@ function WaConversationsTab({ onChange }) {
           {visible.map((c) => {
             const tags = splitWaTags(c.tags);
             const advisor = tags.includes("REQUIERE_ASESOR");
-            const state = advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesora atendiendo" : "Bot";
+            const state = c.blocked_at ? "Bloqueado" : advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesora atendiendo" : "Bot";
             return (
               <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""}`}
                 aria-current={selected === c.id ? "true" : undefined} onClick={() => setSelected(c.id)}>
@@ -193,9 +217,16 @@ function WaConversationsTab({ onChange }) {
                     : contact.last_channel === "KIOSCO" ? "Número kioscos" : "PBX venta en línea"}
                 </div>
               </div>
-              <button type="button" className={`wa-btn ${paused ? "primary" : ""}`} onClick={toggleBot}>
-                {paused ? "Reactivar bot" : "Pausar bot (atiendo yo)"}
-              </button>
+              <div className="d-flex flex-wrap" style={{ gap: 6 }}>
+                {!blocked && (
+                  <button type="button" className={`wa-btn ${paused ? "primary" : ""}`} onClick={toggleBot}>
+                    {paused ? "Reactivar bot" : "Pausar bot (atiendo yo)"}
+                  </button>
+                )}
+                <button type="button" className="wa-btn" onClick={toggleBlocked}>
+                  {blocked ? "Desbloquear" : "Bloquear contacto"}
+                </button>
+              </div>
             </div>
             {banner && <div className={`wa-banner ${banner.tone}`}>{banner.text}</div>}
             <div className="wa-thread-msgs">
