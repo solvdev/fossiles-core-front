@@ -20,6 +20,17 @@ export const createDirectSaleShipment = async (payload) => {
   return response.json();
 };
 
+/** Edita un envío directo que todavía no se ha enviado (mismo cuerpo que al crearlo). Conserva su número. */
+export const updateDirectSaleShipment = async (id, payload) => {
+  const response = await fetch(`${API_URL}/direct-sale-shipments/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) await parseError(response, 'No se pudo guardar el envío directo');
+  return response.json();
+};
+
 export const listDirectSaleShipments = async ({ customerId, days } = {}) => {
   const params = new URLSearchParams();
   if (customerId) params.set('customerId', String(customerId));

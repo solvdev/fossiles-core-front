@@ -30,6 +30,7 @@ import {
   createDirectSaleShipment,
   getDirectSaleShipment,
   listDirectSaleShipments,
+  updateDirectSaleShipment,
 } from "services/directSaleShipmentService";
 import { getProducts } from "services/productService";
 import {
@@ -106,6 +107,8 @@ function DirectSaleShipments() {
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState([emptyLine()]);
   const [saving, setSaving] = useState(false);
+  /** Envío por enviar que se está editando en el formulario de arriba (null = se está creando uno nuevo). */
+  const [editing, setEditing] = useState(null);
 
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -241,6 +244,47 @@ function DirectSaleShipments() {
     setShippingCost("");
     setNotes("");
     setLines([emptyLine()]);
+    setEditing(null);
+  };
+
+  /** Carga un envío por enviar en el formulario de arriba para cambiarlo. */
+  const startEdit = async (row) => {
+    setBusyId(row.id);
+    try {
+      const detail = await getDirectSaleShipment(row.id);
+      if (detail.status !== "CONFIRMED") {
+        showError(`${detail.shipmentNumber} ya no está por enviar; no se puede editar.`);
+        await loadHistory();
+        return;
+      }
+      setEditing({ id: detail.id, shipmentNumber: detail.shipmentNumber });
+      setCustomerId(String(detail.customerId || ""));
+      // El cliente del envío tiene que estar en la lista aunque no sea de Luis Felipe.
+      if (lfCustomerIds.size > 0 && !lfCustomerIds.has(Number(detail.customerId))) setOnlyLf(false);
+      setKind(detail.kind === "OPC" ? "OPC" : "OPV");
+      setKindTouched(true);
+      setSource(detail.source === "RETURNS" ? "RETURNS" : "PT");
+      setShippingCost(Number(detail.shippingCost) > 0 ? String(detail.shippingCost) : "");
+      setNotes(detail.notes || "");
+      const loaded = (detail.lines || []).map((line, index) => ({
+        ...emptyLine(),
+        key: `edit-${detail.id}-${line.detailId || index}`,
+        productId: String(line.productId || ""),
+        colorId: line.colorId != null ? String(line.colorId) : "",
+        size: String(line.size || "").toUpperCase(),
+        quantity: Number(line.quantity) || 1,
+        unitPrice: Number(line.unitPrice) > 0 ? Number(line.unitPrice) : "",
+      }));
+      setLines(loaded.length > 0 ? loaded : [emptyLine()]);
+      loaded.forEach((line) => refreshStock(line));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      const panel = document.querySelector(".main-panel");
+      if (panel) panel.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   /** Envía: si la bodega elegida no alcanza, muestra el desglose para elegir por línea. */
@@ -280,7 +324,10 @@ function DirectSaleShipments() {
     }
     setSaving(true);
     try {
-      const created = await createDirectSaleShipment({
+      const wasEditing = Boolean(editing);
+      const save = (payload) =>
+        editing ? updateDirectSaleShipment(editing.id, payload) : createDirectSaleShipment(payload);
+      const created = await save({
         customerId: Number(customerId),
         kind,
         source,
@@ -306,9 +353,14 @@ function DirectSaleShipments() {
           showError(`${created.shipmentNumber} quedó creado pero no se envió: ${err.message}`);
         }
       } else {
-        showSuccess(`${created.shipmentNumber} creado. Envíelo desde la lista para descargar y cobrar.`);
+        showSuccess(
+          wasEditing
+            ? `${created.shipmentNumber} actualizado. Sigue por enviar.`
+            : `${created.shipmentNumber} creado. Envíelo desde la lista para descargar y cobrar.`
+        );
       }
       await loadHistory();
+      if (expanded?.id === created.id) setExpanded(created);
       if (offerPrint) await openPrint(created);
     } catch (err) {
       showError(err.message);
@@ -458,7 +510,9 @@ function DirectSaleShipments() {
     <div className="content">
       <Card>
         <CardHeader>
-          <CardTitle tag="h4">Envío directo Luis Felipe</CardTitle>
+          <CardTitle tag="h4">
+            {editing ? `Editar ${editing.shipmentNumber}` : "Envío directo Luis Felipe"}
+          </CardTitle>
           <p className="text-muted mb-0">
             Para mandar a un cliente de Luis Felipe lo que ya hay en bodega, sin OPV/OPC, sin recepción ni cajas. Al
             enviarlo sale de la bodega elegida y el total entra a la cuenta por cobrar del cliente.
@@ -471,6 +525,18 @@ function DirectSaleShipments() {
             </div>
           ) : (
             <>
+              {editing ? (
+                <Alert color="warning" className="py-2 d-flex justify-content-between align-items-center flex-wrap">
+                  <span>
+                    Está editando <strong>{editing.shipmentNumber}</strong>, que todavía no se ha enviado. Cambie
+                    cantidades, quite o agregue productos y guarde: conserva su número y no mueve bodega ni cobra
+                    hasta que lo envíe.
+                  </span>
+                  <Button size="sm" color="secondary" outline disabled={saving} onClick={resetForm}>
+                    Cancelar edición
+                  </Button>
+                </Alert>
+              ) : null}
               <Row>
                 <Col md="5">
                   <FormGroup>
@@ -648,10 +714,10 @@ function DirectSaleShipments() {
                     </div>
                   </div>
                   <Button color="secondary" outline disabled={saving} onClick={() => handleCreate(false)}>
-                    Solo crear
+                    {editing ? "Guardar cambios" : "Solo crear"}
                   </Button>{" "}
                   <Button color="primary" disabled={saving} onClick={() => handleCreate(true)}>
-                    {saving ? <Spinner size="sm" /> : "Crear y enviar"}
+                    {saving ? <Spinner size="sm" /> : editing ? "Guardar y enviar" : "Crear y enviar"}
                   </Button>
                 </Col>
               </Row>
@@ -740,7 +806,25 @@ function DirectSaleShipments() {
                             </Button>
                           ) : null}{" "}
                           {row.status === "CONFIRMED" ? (
-                            <Button size="sm" color="primary" disabled={busy} onClick={() => handleSend(row)}>
+                            <Button
+                              size="sm"
+                              color="warning"
+                              outline
+                              disabled={busy || saving}
+                              onClick={() => startEdit(row)}
+                              title="Cambiar productos, cantidades, precios o valor del envío antes de enviarlo"
+                            >
+                              Editar
+                            </Button>
+                          ) : null}{" "}
+                          {row.status === "CONFIRMED" ? (
+                            <Button
+                              size="sm"
+                              color="primary"
+                              disabled={busy || editing?.id === row.id}
+                              onClick={() => handleSend(row)}
+                              title={editing?.id === row.id ? "Guarde o cancele la edición antes de enviar" : undefined}
+                            >
                               Enviar
                             </Button>
                           ) : null}{" "}
