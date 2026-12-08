@@ -30,6 +30,7 @@ const CFG_KEYS = [
   "INVOICE_TEMPLATE",
   "INVOICE_TEMPLATE_LANG",
   "WARRANTY_MONTHS",
+  "KIOSK_HOURS",
   "CROSS_SELL_ENABLED",
   "CROSS_SELL_DELAY_DAYS",
   "CROSS_SELL_SEND_HOUR",
@@ -385,6 +386,11 @@ function WaKioskTab() {
                 <Input id="wa-k-m" type="number" min={0} {...kv("WARRANTY_MONTHS")} />
               </div>
               <div className="wa-field">
+                <label htmlFor="wa-k-hrs">Horario de las encargadas</label>
+                <Input id="wa-k-hrs" maxLength={60} {...kv("KIOSK_HOURS")} />
+                <span className="wa-hint">El chatbot atiende 24/7 y le dice este horario al cliente.</span>
+              </div>
+              <div className="wa-field">
                 <label htmlFor="wa-k-d">Oferta a los (días)</label>
                 <Input id="wa-k-d" type="number" min={0} {...kv("CROSS_SELL_DELAY_DAYS")} />
               </div>
@@ -688,8 +694,11 @@ function WaKioskTab() {
               <Col md={8}>
                 <FormGroup>
                   <Label>Texto de la oferta ({"{{4}}"}, opcional)</Label>
-                  <Input value={form.offerText} onChange={set("offerText")} placeholder="15% de descuento esta semana en kioscos" />
-                  <small className="text-muted">Vacío = se manda el precio.</small>
+                  <Input value={form.offerText} onChange={set("offerText")} placeholder="El cincho que hace juego con tu billetera" />
+                  <small className="text-muted">
+                    Vacío = se manda el precio. No escribas el descuento: se cobra en kiosco con el código del cliente y el
+                    mensaje lo agrega solo cuando el descuento por código está encendido.
+                  </small>
                 </FormGroup>
               </Col>
               <Col md={4}>
