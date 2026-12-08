@@ -18,6 +18,12 @@ const money = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFracti
 const WARRANTY_STATUS = { ACTIVA: ["Activa", "ok"], PENDIENTE_FACTURA: ["Esperando factura", "warn"], ANULADA: ["Anulada", "bad"] };
 
 const DELAY_UNITS = { SEGUNDOS: "segundos", MINUTOS: "minutos", HORAS: "horas", DIAS: "días" };
+/** Esperas por calendario: la oferta sale el próximo día 15 / 30 del mes (días de pago). */
+const MONTH_DAY_UNITS = { QUINCENA: "El 15 o el 30 (el que llegue primero)", DIA_15: "El día 15 del mes", DIA_30: "El día 30 del mes" };
+const delayText = (r, defaultDays) =>
+  MONTH_DAY_UNITS[r.delay_unit]
+    ? `${MONTH_DAY_UNITS[r.delay_unit]}${r.delay_days != null ? ` · mín. ${r.delay_days} d` : ""}`
+    : `${r.delay_days ?? defaultDays ?? "—"} ${DELAY_UNITS[r.delay_unit] || "días"}`;
 
 const CFG_KEYS = [
   "INVOICE_ENABLED",
@@ -513,7 +519,7 @@ function WaKioskTab() {
                         )}
                       </td>
                       <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || "Se manda el precio"}</td>
-                      <td className="num text-nowrap">{r.delay_days ?? cfg.CROSS_SELL_DELAY_DAYS ?? "—"} {DELAY_UNITS[r.delay_unit] || "días"}</td>
+                      <td className="num">{delayText(r, cfg.CROSS_SELL_DELAY_DAYS)}</td>
                       <td className="num">{r.priority}</td>
                       <td>
                         <button type="button" className={`wa-switch ${r.active ? "is-on" : ""}`} aria-pressed={Boolean(r.active)}
@@ -688,18 +694,25 @@ function WaKioskTab() {
               </Col>
               <Col md={4}>
                 <FormGroup>
-                  <Label>Esperar después de la compra</Label>
-                  <div className="d-flex" style={{ gap: 6 }}>
-                    <Input type="number" min={0} value={form.delayDays} onChange={set("delayDays")}
-                      placeholder={form.delayUnit === "DIAS" ? "por defecto" : "cuántos"} aria-label="Cantidad a esperar" />
-                    <Input type="select" value={form.delayUnit} onChange={set("delayUnit")} aria-label="Unidad de espera">
-                      {Object.entries(DELAY_UNITS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                    </Input>
-                  </div>
+                  <Label>Cuándo mandar la oferta</Label>
+                  <Input type="select" value={form.delayUnit} aria-label="Cuándo mandar la oferta" className="mb-1"
+                    onChange={(e) => setForm({ ...form, delayUnit: e.target.value, delayDays: "" })}>
+                    <optgroup label="Un tiempo después de la compra">
+                      {Object.entries(DELAY_UNITS).map(([key, label]) => <option key={key} value={key}>Después de… {label}</option>)}
+                    </optgroup>
+                    <optgroup label="Un día del mes (días de pago)">
+                      {Object.entries(MONTH_DAY_UNITS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </optgroup>
+                  </Input>
+                  <Input type="number" min={0} value={form.delayDays} onChange={set("delayDays")}
+                    placeholder={MONTH_DAY_UNITS[form.delayUnit] ? "días mínimos desde la compra (1)" : form.delayUnit === "DIAS" ? "cuántos días (por defecto)" : `cuántos ${DELAY_UNITS[form.delayUnit]}`}
+                    aria-label={MONTH_DAY_UNITS[form.delayUnit] ? "Días mínimos desde la compra" : "Cantidad a esperar"} />
                   <small className="text-muted">
-                    {form.delayUnit === "DIAS"
-                      ? "Sale ese día a la hora de envío."
-                      : "Cuenta desde que se certifica la factura (se revisa cada 30 segundos). Con el envío en vivo no sale de noche."}
+                    {MONTH_DAY_UNITS[form.delayUnit]
+                      ? "Sale el próximo de esos días a la hora de envío, si ya pasaron los días mínimos. En febrero el 30 es el último día."
+                      : form.delayUnit === "DIAS"
+                        ? "Sale ese día a la hora de envío."
+                        : "Cuenta desde que se certifica la factura (se revisa cada 30 segundos). Con el envío en vivo no sale de noche."}
                   </small>
                 </FormGroup>
               </Col>
