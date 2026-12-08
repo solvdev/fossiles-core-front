@@ -36,6 +36,33 @@ const CFG_KEYS = [
   "CODE_PREFIX",
 ];
 
+const AUDIENCE_NAME = { DAMA: "Dama", CABALLERO: "Caballero", NIÑO: "Niño", NIÑA: "Niña", NIÑOS: "Niños", UNISEX: "Unisex" };
+
+/** Público efectivo del producto, igual que el back: el cincho de niño cuenta como niño (caballero) o niña (dama). */
+export function productAudience(p) {
+  const a = String(p?.audience_category || "").toUpperCase();
+  if (p?.cincho_for_kids) return a === "CABALLERO" ? "NIÑO" : a === "DAMA" ? "NIÑA" : "NIÑOS";
+  return a || null;
+}
+const isKids = (a) => a === "NIÑO" || a === "NIÑA" || a === "NIÑOS";
+const audienceText = (p) => {
+  const a = productAudience(p);
+  return a ? AUDIENCE_NAME[a] || a : "";
+};
+const audienceCompatible = (a, b) => {
+  if (!a || !b || a === "UNISEX" || b === "UNISEX") return true;
+  if (isKids(a) !== isKids(b)) return false; // lo de niño no se cruza con lo de adulto
+  return a === b || a === "NIÑOS" || b === "NIÑOS";
+};
+
+/** Público de origen de la regla: el elegido en pantalla, o el del producto que compró. */
+function sourceAudienceOf(f) {
+  if (f.sourceType === "PRODUCT") return productAudience(f.sourceProduct);
+  if (f.sourceType === "CATEGORY" || f.sourceType === "ANY") return f.sourceAudience || null;
+  return null;
+}
+const audienceConflict = (f) => !audienceCompatible(sourceAudienceOf(f), productAudience(f.targetProduct));
+
 /** Buscador simple de productos (por nombre o código). */
 export function ProductPicker({ value, label, onChange }) {
   const [q, setQ] = useState("");
@@ -73,7 +100,7 @@ export function ProductPicker({ value, label, onChange }) {
                   style={{ cursor: "pointer" }}
                   onClick={() => { onChange(p); setQ(""); setOptions([]); }}
                 >
-                  {p.code} · {p.name} · {money(p.sale_price)}
+                  {p.code} · {p.name} · {money(p.sale_price)}{audienceText(p) ? ` · ${audienceText(p)}` : ""}
                 </div>
               ))}
             </div>
@@ -133,6 +160,7 @@ function WaKioskTab() {
   const ruleBody = (r, overrides) => ({
     name: r.name,
     sourceCategoryId: r.source_category_id || null,
+    sourceAudience: r.source_audience || null,
     sourceProductId: r.source_product_id || null,
     targetProductId: r.target_product_id,
     delayDays: r.delay_days,
@@ -164,7 +192,7 @@ function WaKioskTab() {
   };
 
   const openNew = () =>
-    setForm({ name: "", sourceType: "CATEGORY", sourceCategoryId: "", sourceProduct: null, targetProduct: null, delayDays: "", offerText: "", templateName: "", priority: 100, active: true });
+    setForm({ name: "", sourceType: "CATEGORY", sourceCategoryId: "", sourceAudience: "", sourceProduct: null, targetProduct: null, delayDays: "", offerText: "", templateName: "", priority: 100, active: true });
 
   const openEdit = (r) =>
     setForm({
@@ -172,8 +200,12 @@ function WaKioskTab() {
       name: r.name || "",
       sourceType: r.source_product_id ? "PRODUCT" : r.source_category_id ? "CATEGORY" : "ANY",
       sourceCategoryId: r.source_category_id || "",
+      sourceAudience: r.source_audience || "",
       sourceProduct: r.source_product_id ? { id: r.source_product_id, name: r.source_product_name } : null,
-      targetProduct: { id: r.target_product_id, name: r.target_product_name, sale_price: r.target_price },
+      targetProduct: {
+        id: r.target_product_id, name: r.target_product_name, sale_price: r.target_price,
+        audience_category: r.target_audience, cincho_for_kids: r.target_kids,
+      },
       delayDays: r.delay_days ?? "",
       offerText: r.offer_text || "",
       templateName: r.template_name || "",
@@ -186,10 +218,15 @@ function WaKioskTab() {
       showError("Elija el producto a ofrecer.");
       return;
     }
+    if (audienceConflict(form)) {
+      showError("Ese producto no combina con el público de la regla. Elige otro o cambia «Para quién».");
+      return;
+    }
     try {
       const list = await saveWaRule(form.id, {
         name: form.name,
         sourceCategoryId: form.sourceType === "CATEGORY" ? form.sourceCategoryId || null : null,
+        sourceAudience: form.sourceType === "PRODUCT" ? null : form.sourceAudience || null,
         sourceProductId: form.sourceType === "PRODUCT" ? form.sourceProduct?.id || null : null,
         targetProductId: form.targetProduct.id,
         delayDays: form.delayDays === "" ? null : form.delayDays,
@@ -385,10 +422,11 @@ function WaKioskTab() {
                       <td>
                         {r.name && <div className="sub">{r.name}</div>}
                         {r.source_product_name || (r.source_category_name ? `${r.source_category_name} (categoría)` : "Cualquier producto")}
+                        {r.source_audience && <div className="sub">Para {AUDIENCE_NAME[r.source_audience] || r.source_audience}</div>}
                       </td>
                       <td>
                         <strong>{r.target_product_name}</strong>
-                        <div className="sub">{r.target_product_code} · {money(r.target_price)}</div>
+                        <div className="sub">{r.target_product_code} · {money(r.target_price)}{audienceText({ audience_category: r.target_audience, cincho_for_kids: r.target_kids }) ? ` · ${audienceText({ audience_category: r.target_audience, cincho_for_kids: r.target_kids })}` : ""}</div>
                       </td>
                       <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || "Se manda el precio"}</td>
                       <td className="num">{r.delay_days ?? cfg.CROSS_SELL_DELAY_DAYS ?? "—"}</td>
@@ -492,27 +530,51 @@ function WaKioskTab() {
                   </Input>
                 </FormGroup>
               </Col>
-              <Col md={8}>
-                <FormGroup>
-                  <Label>&nbsp;</Label>
-                  {form.sourceType === "CATEGORY" && (
+              {form.sourceType === "CATEGORY" && (
+                <Col md={4}>
+                  <FormGroup>
+                    <Label>&nbsp;</Label>
                     <Input type="select" value={form.sourceCategoryId} onChange={set("sourceCategoryId")}>
                       <option value="">Elegir categoría…</option>
                       {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </Input>
-                  )}
-                  {form.sourceType === "PRODUCT" && (
-                    <ProductPicker value={form.sourceProduct} label={form.sourceProduct?.name}
+                  </FormGroup>
+                </Col>
+              )}
+              {form.sourceType === "PRODUCT" && (
+                <Col md={8}>
+                  <FormGroup>
+                    <Label>&nbsp;</Label>
+                    <ProductPicker value={form.sourceProduct} label={[form.sourceProduct?.name, audienceText(form.sourceProduct)].filter(Boolean).join(" · ")}
                       onChange={(p) => setForm({ ...form, sourceProduct: p })} />
-                  )}
-                </FormGroup>
-              </Col>
+                  </FormGroup>
+                </Col>
+              )}
+              {form.sourceType !== "PRODUCT" && (
+                <Col md={form.sourceType === "ANY" ? 8 : 4}>
+                  <FormGroup>
+                    <Label>Para quién</Label>
+                    <Input type="select" value={form.sourceAudience} onChange={set("sourceAudience")}>
+                      <option value="">Cualquiera (según lo que compró)</option>
+                      <option value="DAMA">Dama</option>
+                      <option value="CABALLERO">Caballero</option>
+                      <option value="NIÑO">Niño</option>
+                      <option value="NIÑA">Niña</option>
+                    </Input>
+                  </FormGroup>
+                </Col>
+              )}
               <Col md={12}>
                 <FormGroup>
                   <Label>Ofrecer este producto</Label>
                   <ProductPicker value={form.targetProduct}
-                    label={form.targetProduct ? `${form.targetProduct.name} · ${money(form.targetProduct.sale_price)}` : ""}
+                    label={form.targetProduct ? [form.targetProduct.name, money(form.targetProduct.sale_price), audienceText(form.targetProduct)].filter(Boolean).join(" · ") : ""}
                     onChange={(p) => setForm({ ...form, targetProduct: p })} />
+                  {form.targetProduct && audienceConflict(form) && (
+                    <small className="text-danger">
+                      No combina: la regla es para {AUDIENCE_NAME[sourceAudienceOf(form)] || "todos"} y este producto es de {audienceText(form.targetProduct)}.
+                    </small>
+                  )}
                 </FormGroup>
               </Col>
               <Col md={8}>
