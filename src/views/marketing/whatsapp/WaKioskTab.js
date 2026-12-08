@@ -26,10 +26,18 @@ const CFG_KEYS = [
   "CROSS_SELL_DELAY_DAYS",
   "CROSS_SELL_SEND_HOUR",
   "CROSS_SELL_TEMPLATE",
+  "CODE_DISCOUNT_ENABLED",
+  "CODE_DISCOUNT_TYPE",
+  "CODE_DISCOUNT_VALUE",
+  "CODE_MIN_PURCHASE",
+  "CODE_VALID_DAYS",
+  "CODE_MAX_USES",
+  "CODE_COMBINES_PROMOS",
+  "CODE_PREFIX",
 ];
 
 /** Buscador simple de productos (por nombre o código). */
-function ProductPicker({ value, label, onChange }) {
+export function ProductPicker({ value, label, onChange }) {
   const [q, setQ] = useState("");
   const [options, setOptions] = useState([]);
   useEffect(() => {
@@ -280,8 +288,68 @@ function WaKioskTab() {
               </div>
             </div>
             <div className="wa-template-hint">
-              Factura: 1 nombre · 2 serie-número · 3 total · 4 garantía hasta · 5 enlace a factura y garantía.{"\n"}
+              Factura: 1 nombre · 2 serie-número · 3 total · 4 garantía hasta · 5 código de cliente · botón: enlace a factura y garantía.{"\n"}
               Oferta: 1 nombre · 2 lo que compró · 3 producto sugerido · 4 oferta (texto de la regla o precio).
+            </div>
+            <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
+              {savingCfg ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+
+          <div className="wa-card wa-stack mt-3">
+            <h2 className="wa-card-title">Código de cliente</h2>
+            <div className="wa-hint">
+              Cada venta con celular recibe un código (ej. {cfg.CODE_PREFIX || "FOS"}-7K3P) con su factura. Con él reclama la
+              garantía y, si lo activas, tiene descuento en su siguiente compra en kioscos. Solo vale con el mismo celular.
+            </div>
+            <div className="wa-switch-row">
+              <span>Descuento con el código</span>
+              <button type="button" className={`wa-switch ${on("CODE_DISCOUNT_ENABLED") ? "is-on" : ""}`}
+                aria-pressed={on("CODE_DISCOUNT_ENABLED")} aria-label="Descuento con el código"
+                onClick={() => flip("CODE_DISCOUNT_ENABLED")} />
+            </div>
+            <div className="wa-grid">
+              <div className="wa-field">
+                <label htmlFor="wa-c-t">Tipo</label>
+                <Input id="wa-c-t" type="select" {...kv("CODE_DISCOUNT_TYPE")}>
+                  <option value="PERCENT">Porcentaje</option>
+                  <option value="AMOUNT">Monto fijo (Q)</option>
+                </Input>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-c-v">{cfg.CODE_DISCOUNT_TYPE === "AMOUNT" ? "Monto (Q)" : "Porcentaje (%)"}</label>
+                <Input id="wa-c-v" inputMode="decimal" {...kv("CODE_DISCOUNT_VALUE")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-c-m">Compra mínima (Q)</label>
+                <Input id="wa-c-m" inputMode="decimal" {...kv("CODE_MIN_PURCHASE")} />
+                <span className="wa-hint">0 = sin mínimo.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-c-d">Vale por (días)</label>
+                <Input id="wa-c-d" type="number" min={0} {...kv("CODE_VALID_DAYS")} />
+                <span className="wa-hint">Desde la compra. 0 = no vence.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-c-u">Usos por código</label>
+                <Input id="wa-c-u" type="number" min={0} {...kv("CODE_MAX_USES")} />
+                <span className="wa-hint">0 = sin límite.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-c-p">Prefijo</label>
+                <Input id="wa-c-p" maxLength={6} {...kv("CODE_PREFIX")} />
+                <span className="wa-hint">Solo para códigos nuevos.</span>
+              </div>
+            </div>
+            <div className="wa-switch-row">
+              <span>Se suma a las promociones del POS</span>
+              <button type="button" className={`wa-switch ${on("CODE_COMBINES_PROMOS") ? "is-on" : ""}`}
+                aria-pressed={on("CODE_COMBINES_PROMOS")} aria-label="Se suma a las promociones"
+                onClick={() => flip("CODE_COMBINES_PROMOS")} />
+            </div>
+            <div className="wa-hint">
+              Apagado: se aplica lo que dé más descuento (la promoción o el código). El descuento sale por línea en la factura.
+              Por ahora solo se aplica en kioscos; en ventas en línea el bot lo reconoce pero no lo descuenta.
             </div>
             <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
               {savingCfg ? "Guardando…" : "Guardar"}
@@ -350,7 +418,7 @@ function WaKioskTab() {
           </div>
           <div className="d-flex" style={{ gap: 6 }}>
             <label htmlFor="wa-w-q" className="wa-sr">Buscar garantía</label>
-            <Input id="wa-w-q" placeholder="Cliente, teléfono o factura" value={search} onChange={(e) => setSearch(e.target.value)}
+            <Input id="wa-w-q" placeholder="Código, cliente, teléfono o factura" value={search} onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && searchWarranties()} />
             <button type="button" className="wa-btn" onClick={searchWarranties}>Buscar</button>
           </div>
@@ -360,6 +428,7 @@ function WaKioskTab() {
             <thead>
               <tr>
                 <th>Factura</th>
+                <th>Código</th>
                 <th>Cliente</th>
                 <th>Kiosco</th>
                 <th>Vigencia</th>
@@ -369,12 +438,16 @@ function WaKioskTab() {
               </tr>
             </thead>
             <tbody>
-              {warranties.length === 0 && <tr><td colSpan={7} className="empty">Sin garantías todavía.</td></tr>}
+              {warranties.length === 0 && <tr><td colSpan={8} className="empty">Sin garantías todavía.</td></tr>}
               {warranties.map((w) => {
                 const st = WARRANTY_STATUS[w.status] || [w.status, ""];
                 return (
                   <tr key={w.id}>
                     <td>{w.invoice_label || "—"}<div className="sub">venta {w.sale_number}</div></td>
+                    <td>
+                      <strong>{w.code || "—"}</strong>
+                      {Number(w.code_uses) > 0 && <div className="sub">usado {w.code_uses} {Number(w.code_uses) === 1 ? "vez" : "veces"}</div>}
+                    </td>
                     <td>{w.customer_name || "—"}<div className="sub">{formatWaPhone(w.phone)}</div></td>
                     <td>{w.kiosk_name}</td>
                     <td>{w.starts_on ? `${w.starts_on} → ${w.ends_on}` : "—"}</td>

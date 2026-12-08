@@ -50,7 +50,7 @@ function WaOverviewTab({ data, onReload, onGo }) {
   if (!data.tablesReady) {
     return (
       <div className="wa-banner warn">
-        Falta correr <code>scripts/migration-whatsapp-remarketing-chatbot.sql</code> en la base de datos. Mientras tanto el
+        Falta correr <code>scripts/produccion-whatsapp-chatbot/01-antes-del-back-tablas-y-permisos.sql</code> en la base de datos. Mientras tanto el
         módulo está apagado y el POS funciona igual que siempre.
       </div>
     );

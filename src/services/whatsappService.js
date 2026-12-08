@@ -41,6 +41,8 @@ const send = async (method, path, body, message) => {
 };
 
 export const getWaOverview = () => get("/overview", {}, "No se pudo cargar el resumen.");
+/** Ventas generadas por los mensajes (embudo por tipo y campañas) y costo de la IA. params: from, to, days, includeTest. */
+export const getWaResults = (params) => get("/results", params, "No se pudieron cargar los resultados.");
 
 // Configuración
 export const getWaSettings = () => get("/settings", {}, "No se pudo cargar la configuración.");
@@ -48,10 +50,42 @@ export const saveWaSettings = (values) => send("PUT", "/settings", values, "No s
 export const clearWaSecret = (key) => send("DELETE", `/settings/secret/${key}`, undefined, "No se pudo quitar el secreto.");
 export const waTestSend = (body) => send("POST", "/test-send", body, "No se pudo enviar la prueba.");
 export const waTestBot = (body) => send("POST", "/bot/test", body, "No se pudo probar el bot.");
+export const syncWaCatalog = () => send("POST", "/catalog/sync", undefined, "No se pudo sincronizar el catálogo.");
+export const getWaCatalogStatus = () => get("/catalog/status", {}, "No se pudo consultar el catálogo en Meta.");
+
+/** Imagen (JPEG) como URL de objeto; quien la usa la libera con URL.revokeObjectURL. */
+const imageUrl = async (response, message) => {
+  if (!response.ok) throw new Error(message);
+  return URL.createObjectURL(await response.blob());
+};
+export const previewWaMenuImage = async (spec) =>
+  imageUrl(
+    await fetch(`${BASE}/menu/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeader() },
+      body: JSON.stringify(spec),
+    }),
+    "No se pudo dibujar el menú."
+  );
+export const getWaMessageMenuImage = async (id) =>
+  imageUrl(await fetch(`${BASE}/messages/${id}/menu`, { headers: getAuthHeader() }), "No se pudo cargar el menú.");
+export const getWaInfoTopics = () => get("/info-topics", {}, "No se pudieron cargar los temas de la tienda.");
+export const saveWaInfoTopic = (body) => send("PUT", "/info-topics", body, "No se pudo guardar el tema.");
+export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, undefined, "No se pudo borrar el tema.");
+
+// Facebook e Instagram
+export const checkWaSocial = () => get("/social/check", {}, "No se pudo probar la conexión con la página.");
+
+// Reglas del bot
+export const getWaBotRules = () => get("/bot-rules", {}, "No se pudieron cargar las reglas del bot.");
+export const saveWaBotRule = (body) => send("PUT", "/bot-rules", body, "No se pudo guardar la regla.");
+export const deleteWaBotRule = (id) => send("DELETE", `/bot-rules/${id}`, undefined, "No se pudo borrar la regla.");
+export const previewWaBotRule = (body) => send("POST", "/bot-rules/preview", body, "No se pudo calcular qué toca la regla.");
 
 // Bitácora / cola
 export const getWaMessages = (params) => get("/messages", params, "No se pudo cargar la bitácora.");
 export const retryWaMessage = (id) => send("POST", `/messages/${id}/retry`, undefined, "No se pudo reintentar.");
+export const sendWaMessageNow = (id) => send("POST", `/messages/${id}/send-now`, undefined, "No se pudo enviar el mensaje.");
 export const cancelWaMessage = (id) => send("POST", `/messages/${id}/cancel`, undefined, "No se pudo cancelar.");
 export const processWaQueue = () => send("POST", "/queue/process", undefined, "No se pudo procesar la cola.");
 
@@ -76,6 +110,11 @@ export const saveWaRule = (id, body) =>
   id ? send("PUT", `/rules/${id}`, body, "No se pudo guardar la regla.") : send("POST", "/rules", body, "No se pudo crear la regla.");
 export const deleteWaRule = (id) => send("DELETE", `/rules/${id}`, undefined, "No se pudo borrar la regla.");
 export const getWaWarranties = (search) => get("/warranties", { search }, "No se pudieron cargar las garantías.");
+// Fotos por color
+export const getWaPhotoSummary = () => get("/product-photos", {}, "No se pudo cargar el avance de fotos.");
+export const getWaProductPhotos = (productId) => get(`/product-photos/${productId}`, {}, "No se pudieron cargar las fotos.");
+export const addWaProductPhoto = (body) => send("POST", "/product-photos", body, "No se pudo guardar la foto.");
+export const deleteWaProductPhoto = (id) => send("DELETE", `/product-photos/photo/${id}`, undefined, "No se pudo borrar la foto.");
 export const lookupWaProducts = (q) => get("/lookup/products", { q }, "No se pudieron buscar productos.");
 export const lookupWaCategories = () => get("/lookup/categories", {}, "No se pudieron cargar las categorías.");
 
@@ -101,17 +140,7 @@ export const WA_STATUS_LABEL = {
   OMITIDO: "Omitido",
   CANCELADO: "Cancelado",
   RECIBIDO: "Recibido",
-};
-
-export const WA_STATUS_COLOR = {
-  EN_COLA: "warning",
-  ENVIADO: "info",
-  ENTREGADO: "primary",
-  LEIDO: "success",
-  FALLIDO: "danger",
-  OMITIDO: "secondary",
-  CANCELADO: "secondary",
-  RECIBIDO: "dark",
+  NOTA: "Nota interna",
 };
 
 /** Tono de la pastilla de estado (clases wa-pill del módulo). */
@@ -124,6 +153,7 @@ export const WA_STATUS_TONE = {
   OMITIDO: "",
   CANCELADO: "",
   RECIBIDO: "auto",
+  NOTA: "warn",
 };
 
 /** Hora si es de hoy; si no, día y mes. Para listas compactas. */
@@ -144,11 +174,30 @@ export const WA_PURPOSE_LABEL = {
   CAMPANA: "Campaña",
   CHATBOT: "Chatbot",
   MANUAL: "Asesor",
+  ASESORA_APP: "Asesora (app)",
   ENTRANTE: "Cliente",
 };
 
+/** Por dónde escribe el contacto: WhatsApp, Facebook Messenger o Instagram (por el prefijo fb: / ig: de su dirección). */
+export const waNetworkOf = (phone) => {
+  const p = String(phone || "");
+  if (p.startsWith("fb:")) return "FACEBOOK";
+  if (p.startsWith("ig:")) return "INSTAGRAM";
+  return "WHATSAPP";
+};
+
+export const WA_NETWORK_LABEL = { WHATSAPP: "WhatsApp", FACEBOOK: "Facebook", INSTAGRAM: "Instagram" };
+
+/** Etiqueta del canal de un mensaje o contacto (last_channel). */
+export const waChannelLabel = (channel) =>
+  ({ KIOSCO: "Kioscos", VENTA_LINEA: "Venta en línea", MESSENGER: "Facebook", INSTAGRAM: "Instagram" }[channel] || "Venta en línea");
+
 export const formatWaPhone = (phone) => {
   const p = String(phone || "");
+  if (p.startsWith("fb:") || p.startsWith("ig:")) {
+    const id = p.slice(3);
+    return `${p.startsWith("ig:") ? "Instagram" : "Facebook"} · id ${id}`;
+  }
   if (p.startsWith("502") && p.length === 11) return `+502 ${p.slice(3, 7)} ${p.slice(7)}`;
   return p ? `+${p}` : "";
 };
@@ -165,3 +214,21 @@ export const splitWaTags = (tags) =>
     .split(",")
     .map((t) => t.trim())
     .filter(Boolean);
+
+/** Cola de «esperan asesor» para el aviso con sonido. El error lleva status para dejar de consultar con 401/403. */
+export const getWaAdvisorQueue = async () => {
+  const response = await fetch(`${BASE}/advisor-queue`, { headers: getAuthHeader() });
+  if (!response.ok) {
+    const error = new Error("No se pudo leer la cola de asesor.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
+};
+
+// Pruebas del bot: preguntas guardadas que se vuelven a correr contra la configuración guardada.
+export const getWaBotTests = () => get("/bot/tests", {}, "No se pudieron cargar las pruebas del bot.");
+export const saveWaBotTest = (test) => send("POST", "/bot/tests", test, "No se pudo guardar la prueba.");
+export const deleteWaBotTest = (id) => send("DELETE", `/bot/tests/${encodeURIComponent(id)}`, undefined, "No se pudo borrar la prueba.");
+export const runWaBotTest = (id) => send("POST", `/bot/tests/${encodeURIComponent(id)}/run`, undefined, "No se pudo correr la prueba.");
+export const resetWaBotTests = () => send("POST", "/bot/tests/reset", undefined, "No se pudieron restaurar las pruebas.");
