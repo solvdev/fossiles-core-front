@@ -1,4 +1,5 @@
 import { getAuthHeader } from "./authService";
+import { encrypt } from "./encryptionService";
 
 /**
  * Planilla quincenal y cargos a colaboradores. Base: /api/payroll.
@@ -25,6 +26,7 @@ const toQuery = (params) => {
 
 /** Nombre de los campos que puede rechazar la validación del backend. */
 const FIELD_LABELS = {
+  encryptedPassword: "Contraseña",
   salary: "Salario",
   bonification: "Bonificación",
   bankAccount: "Cuenta",
@@ -50,19 +52,26 @@ const parseJson = async (response, fallbackMessage) => {
   const details = errorData.errors && typeof errorData.errors === "object"
     ? Object.entries(errorData.errors).map(([field, message]) => `${FIELD_LABELS[field] || field}: ${message}`)
     : [];
-  throw new Error(details.length > 0 ? details.join(". ") : errorData.message || fallbackMessage);
+  const error = new Error(details.length > 0 ? details.join(". ") : errorData.message || fallbackMessage);
+  error.status = response.status;
+  throw error;
 };
 
-const post = async (path, body, fallbackMessage) => {
+const post = async (path, body, fallbackMessage, draftAccessToken) => {
   const response = await fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: jsonHeaders(),
+    headers: { ...jsonHeaders(), ...(draftAccessToken && { "X-Payroll-Draft-Access": draftAccessToken }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return parseJson(response, fallbackMessage);
 };
 
 /* ------------------------------ Planillas ------------------------------ */
+
+export const getPayrollAccess = async (signal) => {
+  const response = await fetch(`${BASE}/access`, { headers: jsonHeaders(), signal });
+  return parseJson(response, "No se pudo comprobar el acceso a planillas.");
+};
 
 /**
  * Días de pago desde el mes anterior, con la planilla que ya tengan.
@@ -83,23 +92,26 @@ export const getPayrollRun = async (id) => {
   return parseJson(response, "No se pudo cargar la planilla.");
 };
 
-/** body: { payGroup, scheduledDate, bankName?, notes? } */
-export const createPayrollRun = (body) => post("/runs", body, "No se pudo preparar la planilla.");
+export const createPayrollRun = (body, password) =>
+  post("/runs", { ...body, encryptedPassword: encrypt(password) }, "No se pudo preparar la planilla.");
 
-export const recalculatePayrollRun = (id) => post(`/runs/${id}/recalculate`, undefined, "No se pudo recalcular la planilla.");
+export const openPayrollDraft = (id, password) =>
+  post(`/runs/${id}/open`, { encryptedPassword: encrypt(password) }, "No se pudo abrir el borrador.");
 
-export const approvePayrollRun = (id) => post(`/runs/${id}/approve`, undefined, "No se pudo aprobar la planilla.");
+export const recalculatePayrollRun = (id, token) => post(`/runs/${id}/recalculate`, undefined, "No se pudo recalcular la planilla.", token);
+
+export const approvePayrollRun = (id, token) => post(`/runs/${id}/approve`, undefined, "No se pudo aprobar la planilla.", token);
 
 /** body: { firstChequeNumber, bankName? } */
 export const assignPayrollCheques = (id, body) => post(`/runs/${id}/cheques`, body, "No se pudieron numerar los cheques.");
 
 export const payPayrollRun = (id) => post(`/runs/${id}/pay`, undefined, "No se pudo registrar el pago.");
 
-export const annulPayrollRun = (id, reason) => post(`/runs/${id}/annul`, { reason }, "No se pudo anular la planilla.");
+export const annulPayrollRun = (id, reason, token) => post(`/runs/${id}/annul`, { reason }, "No se pudo anular la planilla.", token);
 
 /** Fecha real de pago (no después de la programada ni más de 10 días antes). En borrador recalcula. */
-export const changePayrollPayDate = (id, payDate) =>
-  post(`/runs/${id}/pay-date`, { payDate }, "No se pudo cambiar la fecha de pago.");
+export const changePayrollPayDate = (id, payDate, token) =>
+  post(`/runs/${id}/pay-date`, { payDate }, "No se pudo cambiar la fecha de pago.", token);
 
 /* ------------------------------ Fichas ------------------------------ */
 
@@ -129,6 +141,11 @@ export const getPayrollParameters = async () => {
 export const addPayrollParameter = (body) => post("/parameters", body, "No se pudo registrar el parámetro.");
 
 /* ------------------------------ Cargos a colaboradores ------------------------------ */
+
+export const getChargeEmployeeOptions = async () => {
+  const response = await fetch(`${BASE}/charges/employee-options`, { headers: jsonHeaders() });
+  return parseJson(response, "No se pudieron cargar los colaboradores para registrar un cargo.");
+};
 
 export const getEmployeeCharges = async (filters = {}) => {
   const response = await fetch(`${BASE}/charges${toQuery(filters)}`, { headers: jsonHeaders() });
