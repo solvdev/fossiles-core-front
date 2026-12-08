@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Button, Card, CardBody } from "reactstrap";
-import { downloadTaxInvoiceCertifiedXml, openFelInvoiceReport } from "services/taxInvoiceService";
+import { downloadTaxInvoiceCertifiedXml, isDemoFelUuid, openFelInvoiceReport } from "services/taxInvoiceService";
 import { showError } from "utils/notificationHelper";
 import { formatCurrency, getSaleInternalNumber } from "./posUtils";
 
@@ -19,6 +19,7 @@ function PosSuccessScreen({ sale, onNewSale }) {
   const felError = invoice?.felError || sale.felError;
   const canDownloadXml = felStatus === "CERTIFIED" && invoice?.hasCertifiedXml && invoice?.id;
   const canDownloadFelReport = felStatus === "CERTIFIED" && felUuid;
+  const demoInvoice = isDemoFelUuid(felUuid);
 
   const handleDownloadFelReport = () => {
     try {
@@ -73,7 +74,11 @@ function PosSuccessScreen({ sale, onNewSale }) {
         {(felStatus === "CERTIFIED" || felUuid) && (
           <div className="mb-3 p-3 bg-light rounded text-left">
             <div className="text-success font-weight-bold mb-2">Factura electrónica (FEL)</div>
-            {String(felSerie || "").toUpperCase().includes("PRUEBAS") && (
+            {demoInvoice ? (
+              <p className="text-warning small mb-2">
+                Kiosco de <strong>prueba</strong>: factura de ejemplo, no se envió a la SAT ni a INFILE.
+              </p>
+            ) : String(felSerie || "").toUpperCase().includes("PRUEBAS") && (
               <p className="text-warning small mb-2">
                 Ambiente de <strong>pruebas</strong> INFILE — documento sin validez fiscal.
               </p>
@@ -83,7 +88,7 @@ function PosSuccessScreen({ sale, onNewSale }) {
                 <strong>Autorización:</strong> {felUuid}
               </p>
             )}
-            {sale.email && (
+            {sale.email && !demoInvoice && (
               <p className="mb-1 small text-muted">
                 Factura enviada a: <strong>{sale.email}</strong>
               </p>
@@ -102,7 +107,7 @@ function PosSuccessScreen({ sale, onNewSale }) {
               <div className="d-flex flex-wrap" style={{ gap: "0.5rem" }}>
                 {canDownloadFelReport && (
                   <Button color="primary" size="sm" outline onClick={handleDownloadFelReport}>
-                    Descargar factura
+                    {demoInvoice ? "Ver factura de prueba" : "Descargar factura"}
                   </Button>
                 )}
                 {canDownloadXml && (
