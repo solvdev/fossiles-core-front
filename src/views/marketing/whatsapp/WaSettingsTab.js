@@ -9,8 +9,8 @@ import WaBotTests from "./WaBotTests";
 import WaBotRules from "./WaBotRules";
 
 const MODES = [
-  ["OFF", "Apagado", "No sale ningún mensaje: todo queda esperando en la cola."],
-  ["TEST", "Prueba", "Solo a los números de prueba. Úsalo en fosstest: ahí hay clientes reales copiados de producción."],
+  ["OFF", "Apagado", "No sale ningún mensaje; las ventas no dejan factura ni oferta pendientes."],
+  ["TEST", "Prueba", "Solo a los números de prueba. Úsalo para validar: la base de pruebas tiene clientes reales."],
   ["LIVE", "En vivo", "A todos los clientes con permiso. Solo en producción."],
 ];
 
@@ -335,7 +335,7 @@ function WaSettingsTab({ onSaved }) {
 
           {current === "meta" && (
             <Panel title="Conexión con Meta" help="developers.facebook.com → tu app → WhatsApp → Configuración de la API. Cada número tiene su Phone Number ID.">
-              <Block title="Cuenta" help="La cuenta de WhatsApp Business y las llaves de acceso.">
+              <Block title="Cuenta" help="La cuenta de WhatsApp Business y las llaves de acceso. Sin el App Secret se rechazan los mensajes que llegan.">
                 <div className="wa-grid">
                   <div className="wa-field">
                     <label htmlFor="wa-s-waba">ID de la cuenta (WABA)</label>
