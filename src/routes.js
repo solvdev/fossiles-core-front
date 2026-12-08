@@ -43,6 +43,7 @@ import MaterialsInventory from "views/materials/MaterialsInventory.js";
 import MaterialsKardex from "views/materials/MaterialsKardex.js";
 import MaterialColorsList from "views/materials/MaterialColorsList.js";
 import LeatherInventory from "views/materials/LeatherInventory.js";
+import ProductCosting from "views/costing/ProductCosting.js";
 
 // Productos
 import ProductsList from "views/products/ProductsList.js";
@@ -122,11 +123,13 @@ import AccountingInvoiceForm from "views/accounting/AccountingInvoiceForm.js";
 import AccountingInvoiceDetail from "views/accounting/AccountingInvoiceDetail.js";
 import KioskMovementsAccounting from "views/accounting/KioskMovementsAccounting.js";
 import KioskCountCalendar from "views/accounting/KioskCountCalendar.js";
+import EmployeeDiscounts from "views/accounting/EmployeeDiscounts.js";
 import SupplierPayables from "views/accounting/SupplierPayables.js";
 import SupplierStatement from "views/accounting/SupplierStatement.js";
 import SupplierPaymentsList from "views/accounting/SupplierPaymentsList.js";
 import PaymentSettings from "views/accounting/PaymentSettings.js";
 import KioskRents from "views/accounting/KioskRents.js";
+import ManualJournal from "views/accounting/ManualJournal.js";
 import PayrollRuns from "views/payroll/PayrollRuns.js";
 import EmployeeCharges from "views/payroll/EmployeeCharges.js";
 import PayrollIncidents from "views/payroll/PayrollIncidents.js";
@@ -143,6 +146,7 @@ import { KIOSK_SALES_BY_CATEGORY_ROLE_NAME_TOKENS } from "config/kioskSalesByCat
 import PurchaseReports from "views/reports/PurchaseReports.js";
 import PhaseGeneralReports from "views/reports/PhaseGeneralReports.js";
 import KioskFinancialsReports from "views/kiosks/finance/KioskFinancialsReports.js";
+import WhatsAppCenter from "views/marketing/whatsapp/WhatsAppCenter.js";
 import KioskImportWizard from "views/kiosks/finance/KioskImportWizard.js";
 
 // Configuración General
@@ -623,6 +627,17 @@ const routes = [
           create: "PRODUCTOS.BOM_ITEMS.CREAR",
           edit: "PRODUCTOS.BOM_ITEMS.EDITAR",
           delete: "PRODUCTOS.BOM_ITEMS.ELIMINAR",
+        },
+      },
+      {
+        path: "/product-costing",
+        name: "Costeo de productos",
+        mini: "CP",
+        component: <ProductCosting />,
+        layout: "/admin",
+        module: "PRODUCTOS",
+        permissions: {
+          view: "COSTOS.PRODUCTOS.VER",
         },
       },
       {
@@ -1447,6 +1462,18 @@ const routes = [
         },
       },
       {
+        path: "/accounting/discounts",
+        name: "Descuentos",
+        mini: "DE",
+        component: <EmployeeDiscounts />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.DESCUENTOS.VER",
+          edit: "CONTABILIDAD.DESCUENTOS.EDITAR",
+        },
+      },
+      {
         path: "/accounting/payables",
         name: "Cuentas por pagar",
         mini: "CP",
@@ -1456,6 +1483,20 @@ const routes = [
         permissions: {
           view: "CONTABILIDAD.PAGOS_PROVEEDORES.VER",
           edit: "CONTABILIDAD.PAGOS_PROVEEDORES.PAGAR",
+        },
+      },
+      {
+        // Misma pantalla que Catálogos > Proveedores, para que el contador cree y corrija proveedores sin salir de Contabilidad.
+        path: "/accounting/suppliers",
+        name: "Proveedores",
+        mini: "PR",
+        component: <SuppliersList />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.PROVEEDORES.VER",
+          create: "CONTABILIDAD.PROVEEDORES.EDITAR",
+          edit: "CONTABILIDAD.PROVEEDORES.EDITAR",
         },
       },
       {
@@ -1492,6 +1533,20 @@ const routes = [
         permissions: {
           view: "CONTABILIDAD.PAGOS_PROVEEDORES.CONFIGURAR",
           edit: "CONTABILIDAD.PAGOS_PROVEEDORES.CONFIGURAR",
+        },
+      },
+      {
+        path: "/accounting/journal-entries",
+        name: "Partidas contables",
+        mini: "PC",
+        component: <ManualJournal />,
+        layout: "/admin",
+        module: "CONTABILIDAD",
+        permissions: {
+          view: "CONTABILIDAD.PARTIDAS.VER",
+          create: "CONTABILIDAD.PARTIDAS.CREAR",
+          edit: "CONTABILIDAD.PARTIDAS.CREAR",
+          delete: "CONTABILIDAD.PARTIDAS.ANULAR",
         },
       },
       {
@@ -1689,6 +1744,28 @@ const routes = [
         module: "KIOSCOS",
         permissions: {
           view: "KIOSCOS.FINANZAS.IMPORTAR",
+        },
+      },
+    ],
+  },
+  // 13b. MARKETING (WhatsApp: factura + garantía kioscos, remarketing, campañas y chatbot)
+  {
+    collapse: true,
+    name: "Marketing",
+    icon: "nc-icon nc-send",
+    state: "marketingCollapse",
+    module: "MARKETING",
+    views: [
+      {
+        path: "/whatsapp",
+        name: "WhatsApp y Chatbot",
+        mini: "WA",
+        component: <WhatsAppCenter />,
+        layout: "/admin",
+        module: "MARKETING",
+        permissions: {
+          view: "MARKETING.WHATSAPP.VER",
+          edit: "MARKETING.WHATSAPP.EDITAR",
         },
       },
     ],

@@ -69,18 +69,48 @@ export const ratesBySiteFromConfig = (config, month) => {
  * @param {object} args.config respuesta de /config (para tasas)
  * @param {{code:string,name:string}[]} args.categories categorías fijas ordenadas
  * @param {Object<string,string>} [args.siteCategories] siteId -> "A" | "B" | "C" (categoría de ventas manual)
+ * @param {object} [args.prevMatrix] /daily-matrix del mismo mes del año anterior (mismos kioscos del filtro); con él
+ *   se agregan las columnas de comparativo por día y el comparativo del total.
+ * @param {string} [args.today] "YYYY-MM-DD" de hoy: sólo se comparan los días ya cerrados (antes de hoy).
  * @returns {{aoa: any[][], rows: {kind:string, fmt:string}[], colCount:number, siteCount:number,
- *   totalCol:number, cumCol:number, headerRow:number, sheetName:string}}
+ *   totalCol:number, cumCol:number, prevCol:number|null, headerRow:number, sheetName:string}}
  */
-export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, categories = [], siteCategories = {} }) => {
-  const sites = (matrix?.sites && matrix.sites.length ? matrix.sites : pnl?.sites || []).map((s) => ({
-    siteId: s.siteId,
-    name: s.name,
-  }));
+export const buildOriginalSheetLayout = ({
+  year,
+  month,
+  matrix,
+  pnl,
+  config,
+  categories = [],
+  siteCategories = {},
+  prevMatrix = null,
+  today = null,
+}) => {
+  // Categoría de ventas (A, B o C) de cada kiosco: dato manual de Costos por kiosco > Sitios
+  const categoryOfId = (siteId) => {
+    const c = String(siteCategories[siteId] ?? siteCategories[String(siteId)] ?? "").toUpperCase();
+    return SALES_CATEGORIES.includes(c) ? c : "";
+  };
+  const categoryRank = (siteId) => {
+    const i = SALES_CATEGORIES.indexOf(categoryOfId(siteId));
+    return i === -1 ? SALES_CATEGORIES.length : i;
+  };
+  // Columnas agrupadas por categoría (A, B, C y al final sin categoría); dentro de cada una, el orden original
+  const sites = (matrix?.sites && matrix.sites.length ? matrix.sites : pnl?.sites || [])
+    .map((s, i) => ({ siteId: s.siteId, name: s.name, i }))
+    .sort((a, b) => categoryRank(a.siteId) - categoryRank(b.siteId) || a.i - b.i)
+    .map(({ siteId, name }) => ({ siteId, name }));
   const siteCount = sites.length;
   const totalCol = FIRST_SITE_COL + siteCount;
   const cumCol = totalCol + 1;
-  const colCount = Math.max(cumCol + 1, CATEGORY_LAST_COL + 1);
+  // Comparativo contra el año anterior: mismo día, diferencia y % (a la derecha del acumulado)
+  const hasCompare = !!prevMatrix;
+  const prevYear = year - 1;
+  const prevCol = hasCompare ? cumCol + 1 : null;
+  const diffCol = hasCompare ? cumCol + 2 : null;
+  const varCol = hasCompare ? cumCol + 3 : null;
+  const lastMainCol = hasCompare ? varCol : cumCol;
+  const colCount = Math.max(lastMainCol + 1, CATEGORY_LAST_COL + 1);
 
   const pnlBySite = {};
   (pnl?.sites || []).forEach((s) => {
@@ -109,15 +139,39 @@ export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, cat
   push("blank", "text", {});
   push("subtitle", "text", { 1: `MES: ${monthName} ${year}` });
   push("note", "text", { 1: "Montos en quetzales (Q), IVA incluido. Celda vacía = sin dato; 0 = venta cero." });
-  push("blank", "text", {});
+  push(
+    "note",
+    "text",
+    hasCompare
+      ? {
+          1: `Comparativo: cada día contra la misma fecha de ${prevYear} (mismos kioscos del filtro). El total compara sólo los días ya cerrados. Kioscos ordenados por categoría A, B, C.`,
+        }
+      : {}
+  );
   push("blank", "text", {});
 
   // Fila 8: encabezado.
   const header = { 1: "Fecha", [totalCol]: "Total por día", [cumCol]: "Acumulado" };
+  if (hasCompare) {
+    header[prevCol] = `Mismo día ${prevYear}`;
+    header[diffCol] = `Diferencia vs ${prevYear}`;
+    header[varCol] = `% vs ${prevYear}`;
+  }
   sites.forEach((s, i) => {
     header[FIRST_SITE_COL + i] = s.name;
   });
-  push("header", "text", header);
+  push("header", "text", header, { cmp: hasCompare });
+
+  // Ventas del año anterior por "MM-DD" (el 29 de febrero no tiene par).
+  const prevByMonthDay = {};
+  (prevMatrix?.days || []).forEach((d) => {
+    if (d && d.date) prevByMonthDay[String(d.date).slice(5, 10)] = numOrZero(d.total);
+  });
+  // Un día cuenta para el comparativo si ya cerró (antes de hoy) y existe en el año anterior.
+  const isClosed = (iso) => !today || String(iso || "").slice(0, 10) < today;
+  let compareCur = 0;
+  let comparePrev = 0;
+  const growth = (cur, prev) => (prev > 0 ? (cur - prev) / prev : null);
 
   // Filas de días.
   (matrix?.days || []).forEach((day) => {
@@ -126,7 +180,18 @@ export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, cat
       const v = day.values ? day.values[s.siteId] ?? day.values[String(s.siteId)] : null;
       cells[FIRST_SITE_COL + i] = numOrZero(v);
     });
-    push("date", "money", cells);
+    if (hasCompare) {
+      const prev = prevByMonthDay[String(day.date || "").slice(5, 10)];
+      if (prev !== undefined && isClosed(day.date)) {
+        const cur = numOrZero(day.total);
+        compareCur += cur;
+        comparePrev += prev;
+        cells[prevCol] = prev;
+        cells[diffCol] = cur - prev;
+        cells[varCol] = growth(cur, prev);
+      }
+    }
+    push("date", "money", cells, { cmp: hasCompare, cellFmt: hasCompare ? { [varCol]: "pct" } : undefined });
   });
 
   const perSite = (label, kind, fmt, getSite, totalValue, cumValue) => {
@@ -150,14 +215,18 @@ export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, cat
     (s) => siteTotals[s.siteId] ?? siteTotals[String(s.siteId)] ?? P(s).sales,
     numOrNull(matrix?.grandTotal ?? totals.sales)
   );
+  if (hasCompare) {
+    // Total del mes (días cerrados) contra las mismas fechas del año anterior
+    const totalRow = aoa[aoa.length - 1];
+    totalRow[prevCol] = comparePrev;
+    totalRow[diffCol] = compareCur - comparePrev;
+    totalRow[varCol] = growth(compareCur, comparePrev);
+    Object.assign(rows[rows.length - 1], { cmp: true, cellFmt: { [varCol]: "pct" } });
+  }
   perSite("% Participación", "pct", "pct", (s) => P(s).participationPct, numOrNull(totals.participationPct));
   perSite("METAS", "money", "money", (s) => P(s).goal, numOrNull(totals.goal));
   perSite("% DE META", "pct", "pct", (s) => P(s).goalPct, numOrNull(totals.goalPct));
-  // Categoría de ventas (A, B o C) de cada kiosco: dato manual de Costos por kiosco > Sitios
-  const categoryOf = (s) => {
-    const c = String(siteCategories[s.siteId] ?? siteCategories[String(s.siteId)] ?? "").toUpperCase();
-    return SALES_CATEGORIES.includes(c) ? c : "";
-  };
+  const categoryOf = (s) => categoryOfId(s.siteId);
   const categoryCells = { 1: "CATEGORÍA VENTAS" };
   sites.forEach((s, i) => {
     categoryCells[FIRST_SITE_COL + i] = categoryOf(s);
@@ -167,8 +236,18 @@ export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, cat
   push("blank", "text", {});
   push("section", "text", { 1: "COSTOS" });
   push("section", "text", { 1: "Costos Variables" });
+  // El costo del producto usa el % efectivo del P&L: costo real de lo vendido (versión de costos vigente en
+  // la fecha de cada venta) más el % estimado solo en lo que no tiene costo. Sin versiones, es el % configurado.
+  const effectiveRate = (b, s) =>
+    b.rate === "productCostPct" && P(s).variable?.productCostPct != null ? P(s).variable.productCostPct : R(s)[b.rate];
   VARIABLE_BLOCKS.forEach((b) => {
-    perSite(b.label, "rate", "pct", (s) => R(s)[b.rate], null);
+    perSite(
+      b.label,
+      "rate",
+      "pct",
+      (s) => effectiveRate(b, s),
+      b.rate === "productCostPct" ? numOrNull(totals.variable?.productCostPct) : null
+    );
     perSite("", "calc", "money", (s) => P(s).variable?.[b.calc], numOrNull(totals.variable?.[b.calc]));
   });
   // Bono por meta de la encargada (Q500 desde 90 % de la meta, Q800 desde 100 %; desde septiembre 2026)
@@ -219,6 +298,11 @@ export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, cat
   const summary = (label, value, fmt) => push("summary", fmt, { 1: label, [FIRST_SITE_COL]: value });
   summary("Costo total de operación", numOrNull(totals.totalCost), "money");
   summary("Ventas totales", numOrNull(matrix?.grandTotal ?? totals.sales), "money");
+  if (hasCompare) {
+    summary(`Ventas ${prevYear} (mismas fechas)`, comparePrev, "money");
+    summary(`Diferencia vs ${prevYear}`, compareCur - comparePrev, "money");
+    summary(`% vs ${prevYear}`, growth(compareCur, comparePrev), "pct");
+  }
   push("blank", "text", {});
   summary("Utilidad total", numOrNull(totals.difference), "money");
   summary("% de utilidad", numOrNull(totals.margin), "pct");
@@ -288,6 +372,8 @@ export const buildOriginalSheetLayout = ({ year, month, matrix, pnl, config, cat
     siteCount,
     totalCol,
     cumCol,
+    prevCol,
+    lastMainCol,
     headerRow: HEADER_ROW_INDEX,
     sheetName: `Reporte de Vtas ${String(month).padStart(2, "0")}-${year}`,
   };
@@ -302,13 +388,15 @@ const countFmt = "0";
 /** Escribe y descarga el .xlsx con el layout original. */
 export const exportOriginalSheetExcel = (args) => {
   const layout = buildOriginalSheetLayout(args);
-  const { aoa, rows, colCount, totalCol, cumCol, headerRow, sheetName } = layout;
+  const { aoa, rows, colCount, totalCol, cumCol, prevCol, lastMainCol, headerRow, sheetName } = layout;
   const ws = XLSX.utils.aoa_to_sheet(aoa);
 
   rows.forEach((row, r) => {
     for (let c = 1; c < colCount; c += 1) {
-      // Con pocos kioscos las columnas extra sólo se usan en el resumen por categoría
-      if (c > cumCol && !row.wide) continue;
+      // Con pocos kioscos las columnas extra sólo se usan en el resumen por categoría;
+      // las del comparativo con el año anterior, sólo en el encabezado, los días y el total.
+      if (c > cumCol && !row.wide && !(row.cmp && c <= lastMainCol)) continue;
+      const isCompareCol = prevCol !== null && c >= prevCol && c <= lastMainCol && !!row.cmp;
       const addr = XLSX.utils.encode_cell({ r, c });
       if (!ws[addr]) ws[addr] = { t: "s", v: "" };
       const cell = ws[addr];
@@ -370,6 +458,12 @@ export const exportOriginalSheetExcel = (args) => {
       if (isLabel && row.kind === "date") style.alignment = { horizontal: "left" };
       // Diferencias negativas en rojo (sin depender sólo del color: el signo '-' del número se conserva).
       if (isNumeric && row.kind === "grand" && cell.v < 0) style.font = { ...boldFont, color: { rgb: "C00000" } };
+      if (isCompareCol) {
+        style.border = thinBorder;
+        if (row.kind === "header") style.fill = { fgColor: { rgb: "FCE4D6" } };
+        // Caída contra el año anterior en rojo (el signo '-' se conserva)
+        if (isNumeric && c > prevCol && cell.v < 0) style.font = { ...style.font, color: { rgb: "C00000" } };
+      }
       cell.s = style;
     }
   });
@@ -380,6 +474,7 @@ export const exportOriginalSheetExcel = (args) => {
     ...Array.from({ length: totalCol - FIRST_SITE_COL }, () => ({ wch: 14 })),
     { wch: 16 },
     { wch: 16 },
+    ...(prevCol !== null ? [{ wch: 16 }, { wch: 16 }, { wch: 12 }] : []),
   ];
   ws["!rows"] = [];
   ws["!rows"][headerRow] = { hpt: 32 };

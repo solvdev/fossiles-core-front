@@ -197,6 +197,9 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
   const [editingIndex, setEditingIndex] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
   const [leatherOnly, setLeatherOnly] = useState(false);
+  // Herraje que cambia según el color del producto: fila abierta y lo que se está agregando.
+  const [variantIndex, setVariantIndex] = useState(null);
+  const [variantForm, setVariantForm] = useState({ colorId: "", materialId: "", quantity: "" });
 
   useEffect(() => {
     if (isOpen) {
@@ -294,6 +297,8 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
     setEditingIndex(null);
     setEditingItem(null);
     setLeatherOnly(false);
+    setVariantIndex(null);
+    setVariantForm({ colorId: "", materialId: "", quantity: "" });
   };
 
   const syncProductLeatherOnlyFlag = async (productId, onlyLeather) => {
@@ -421,6 +426,7 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
 
   const handleRemoveItem = (index) => {
     const newItems = formData.items.filter((_, i) => i !== index);
+    setVariantIndex(null);
     setFormData({
       ...formData,
       items: newItems,
@@ -466,6 +472,47 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
 
     setEditingIndex(null);
     setEditingItem(null);
+  };
+
+  const getColorName = (colorId) => {
+    const color = availableColors.find((c) => String(c.id) === String(colorId));
+    return color ? color.name : `Color ${colorId}`;
+  };
+
+  const handleToggleVariants = (index) => {
+    setVariantIndex(variantIndex === index ? null : index);
+    setVariantForm({ colorId: "", materialId: "", quantity: "" });
+  };
+
+  const handleAddVariant = (index) => {
+    const colorId = variantForm.colorId ? parseInt(variantForm.colorId) : null;
+    const materialId = variantForm.materialId ? parseInt(variantForm.materialId) : null;
+    if (!colorId || !materialId) {
+      alert("Elija el color del producto y el material que lleva ese color");
+      return;
+    }
+    const quantity = variantForm.quantity !== "" && parseFloat(variantForm.quantity) > 0
+      ? parseFloat(variantForm.quantity)
+      : null;
+    const newItems = [...formData.items];
+    const current = newItems[index];
+    const others = (current.colorVariants || []).filter((v) => String(v.colorId) !== String(colorId));
+    newItems[index] = {
+      ...current,
+      colorVariants: [...others, { colorId, materialId, quantity }]
+        .sort((a, b) => getColorName(a.colorId).localeCompare(getColorName(b.colorId))),
+    };
+    setFormData({ ...formData, items: newItems });
+    setVariantForm({ colorId: "", materialId: "", quantity: "" });
+  };
+
+  const handleRemoveVariant = (index, colorId) => {
+    const newItems = [...formData.items];
+    newItems[index] = {
+      ...newItems[index],
+      colorVariants: (newItems[index].colorVariants || []).filter((v) => String(v.colorId) !== String(colorId)),
+    };
+    setFormData({ ...formData, items: newItems });
   };
 
   const getMaterialName = (materialId) => {
@@ -551,6 +598,11 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
           measurement: item.measurement || null,
           measurementUnit: item.measurementUnit || null,
           lossPercentage: item.lossPercentage || 0,
+          colorVariants: (item.colorVariants || []).map((v) => ({
+            colorId: v.colorId,
+            materialId: v.materialId,
+            quantity: v.quantity != null && v.quantity !== "" ? parseFloat(v.quantity) : null,
+          })),
         })),
       };
       if (bomId) {
@@ -752,6 +804,11 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
           {!leatherOnly && (
           <>
           <h5>Items de BOM</h5>
+          <p className="text-muted small">
+            Si un herraje cambia según el color del producto (p. ej. la plaquita en níquel para NEGRO y en oro
+            para CAFE), deje aquí el de siempre y use <strong>Por color</strong> en esa línea para indicar el de
+            cada color. En la entrega de materiales sale el herraje del color que se produce.
+          </p>
           {errors.items && <div className="text-danger small mb-2">{errors.items}</div>}
 
           <Row className="mb-3">
@@ -871,9 +928,19 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
                     const realMeasurement = item.measurement ? parseFloat(item.measurement) * (1 + loss) : null;
 
 
+                    const variants = item.colorVariants || [];
+                    const showVariants = variants.length > 0 || variantIndex === index;
                     return (
-                      <tr key={index}>
-                        <td>{getMaterialName(item.materialId)}</td>
+                      <React.Fragment key={index}>
+                      <tr>
+                        <td>
+                          {getMaterialName(item.materialId)}
+                          {variants.length > 0 && (
+                            <span className="badge badge-warning ml-2" title="Cambia según el color del producto">
+                              {variants.length} por color
+                            </span>
+                          )}
+                        </td>
                         <td>
                           {isEditing && !isUnitType ? (
                             <Input
@@ -959,6 +1026,16 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
                             <div style={{ display: "flex", gap: "5px", justifyContent: "flex-end" }}>
                               <Button
                                 type="button"
+                                color={variantIndex === index ? "warning" : "default"}
+                                size="sm"
+                                onClick={() => handleToggleVariants(index)}
+                                className="btn-round"
+                                title="Por color: otro material según el color del producto"
+                              >
+                                <i className="nc-icon nc-palette" /> Por color
+                              </Button>
+                              <Button
+                                type="button"
                                 color="info"
                                 size="sm"
                                 onClick={() => handleEditItem(index)}
@@ -981,6 +1058,82 @@ function BomForm({ bomId, isOpen, toggle, onSuccess }) {
                           )}
                         </td>
                       </tr>
+                      {showVariants && (
+                        <tr className="bg-light">
+                          <td colSpan={6} style={{ borderTop: "none", paddingTop: 0 }}>
+                            <div className="small text-muted mb-1">
+                              Por color del producto (los demás colores llevan {getMaterialName(item.materialId)}):
+                            </div>
+                            {variants.length === 0 && (
+                              <div className="small text-muted mb-2">Todavía no hay colores con otro material.</div>
+                            )}
+                            <div className="d-flex flex-wrap mb-2" style={{ gap: "6px" }}>
+                              {variants.map((v) => (
+                                <span key={v.colorId} className="badge badge-warning p-2" style={{ fontSize: "0.85em" }}>
+                                  {getColorName(v.colorId)} → {getMaterialName(v.materialId)}
+                                  {v.quantity != null && v.quantity !== "" ? ` × ${v.quantity}` : ""}
+                                  <button
+                                    type="button"
+                                    className="close ml-2"
+                                    style={{ fontSize: "1em", lineHeight: 1, float: "none" }}
+                                    onClick={() => handleRemoveVariant(index, v.colorId)}
+                                    title="Quitar"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                            {variantIndex === index && (
+                              <Row className="align-items-end">
+                                <Col md="4">
+                                  <Label className="small mb-0">Color del producto</Label>
+                                  <SearchableSelect
+                                    value={variantForm.colorId}
+                                    onChange={(id) => setVariantForm({ ...variantForm, colorId: id })}
+                                    options={availableColors}
+                                    placeholder="Buscar color..."
+                                    getOptionLabel={(opt) => opt.name}
+                                  />
+                                </Col>
+                                <Col md="4">
+                                  <Label className="small mb-0">Material para ese color</Label>
+                                  <SearchableSelect
+                                    value={variantForm.materialId}
+                                    onChange={(id) => setVariantForm({ ...variantForm, materialId: id })}
+                                    options={availableMaterials}
+                                    placeholder="Buscar material..."
+                                    getOptionLabel={(opt) => `${opt.sku || opt.code || ""} - ${opt.name || ""}`}
+                                  />
+                                </Col>
+                                <Col md="2">
+                                  <Label className="small mb-0">Cantidad (opcional)</Label>
+                                  <Input
+                                    type="number"
+                                    step="1"
+                                    min="1"
+                                    value={variantForm.quantity}
+                                    onChange={(e) => setVariantForm({ ...variantForm, quantity: e.target.value })}
+                                    placeholder={String(parseFloat(item.quantity) || "")}
+                                  />
+                                </Col>
+                                <Col md="2">
+                                  <Button
+                                    type="button"
+                                    color="warning"
+                                    size="sm"
+                                    className="w-100 mb-0"
+                                    onClick={() => handleAddVariant(index)}
+                                  >
+                                    Agregar
+                                  </Button>
+                                </Col>
+                              </Row>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

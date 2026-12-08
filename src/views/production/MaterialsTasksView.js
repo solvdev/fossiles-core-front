@@ -19,6 +19,7 @@ import {
 import { formatDateTimeGt } from "utils/dateTimeHelper";
 import { formatProductionOrderCodeDate } from "utils/productionOrderDisplayHelper";
 import { openMaterialsDayRecipesPrintWindow } from "utils/materialsDayRecipesPrintHtml";
+import LeatherRequisitionTab from "./LeatherRequisitionTab";
 
 const STATUS_LABELS = {
   PENDING: "Pendiente",
@@ -126,7 +127,10 @@ const matchesOrderSearch = (order, query) => {
 
 const MaterialsTasksView = () => {
   // Default: day view (pendientes hoy). Orders tab is OP drill-down.
-  const [activeTab, setActiveTab] = useState("day");
+  // ?tab=leather&q=TK-… abre directo «Cuero por entregar» filtrado (enlace desde Tareas por mesa).
+  const urlParams = new URLSearchParams(window.location.search);
+  const [activeTab, setActiveTab] = useState(urlParams.get("tab") === "leather" ? "leather" : "day");
+  const [leatherSearch] = useState(urlParams.get("q") || "");
 
   // === Orders tab state ===
   const [orders, setOrders] = useState([]);
@@ -696,7 +700,9 @@ const MaterialsTasksView = () => {
                   <i className="nc-icon nc-bag-16 mr-1" />
                   {product.productName || product.productCode}
                   {product.colorName && (
-                    <span className="text-muted"> - {product.colorName}</span>
+                    <Badge color="dark" className="ml-2" style={{ fontSize: "0.85em" }} title="Color del producto">
+                      Color: {product.colorName}
+                    </Badge>
                   )}
                   <Badge color="primary" className="ml-2">x{product.quantity}</Badge>
                 </h6>
@@ -745,7 +751,18 @@ const MaterialsTasksView = () => {
                             />
                           </td>
                           <td><code>{mat.materialSku}</code></td>
-                          <td>{mat.materialName}</td>
+                          <td>
+                            {mat.materialName}
+                            {mat.colorVariant && (
+                              <Badge
+                                color="warning"
+                                className="ml-1"
+                                title={mat.baseMaterialName ? `En otros colores: ${mat.baseMaterialName}` : "Material del color del producto"}
+                              >
+                                del color
+                              </Badge>
+                            )}
+                          </td>
                           <td className="text-right">{mat.quantityPerUnit}</td>
                           <td className="text-right font-weight-bold">{mat.totalQuantity}</td>
                           <td className="text-right">{mat.availableStock ?? "-"}</td>
@@ -815,11 +832,21 @@ const MaterialsTasksView = () => {
                     Vista de Materiales
                   </CardTitle>
                   <p className="text-muted mb-0">
-                    Despacho del día (pendientes por defecto) y consulta por orden de producción
+                    Cuero por requisición, despacho del día y consulta por orden de producción
                   </p>
                 </Col>
                 <Col md="6" className="text-right">
                   <Nav pills className="justify-content-end">
+                    <NavItem>
+                      <NavLink
+                        className={activeTab === "leather" ? "active" : ""}
+                        onClick={() => setActiveTab("leather")}
+                        style={{ cursor: "pointer" }}
+                      >
+                        <i className="nc-icon nc-ruler-pencil mr-1" />
+                        Cuero por entregar
+                      </NavLink>
+                    </NavItem>
                     <NavItem>
                       <NavLink
                         className={activeTab === "day" ? "active" : ""}
@@ -849,6 +876,11 @@ const MaterialsTasksView = () => {
               {error && <Alert color="danger">{error}</Alert>}
 
               <TabContent activeTab={activeTab}>
+                {/* ═══════ TAB: CUERO POR REQUISICIÓN ═══════ */}
+                <TabPane tabId="leather">
+                  {activeTab === "leather" && <LeatherRequisitionTab initialSearch={leatherSearch} />}
+                </TabPane>
+
                 {/* ═══════ TAB: DAY (default) ═══════ */}
                 <TabPane tabId="day">
                   <Row className="mb-3 align-items-center">
@@ -1120,7 +1152,7 @@ const MaterialsTasksView = () => {
                                         <strong>{(block.productCode || "").trim() || "—"}</strong>
                                         <span className="ml-2">{block.productName || "Producto"}</span>
                                         {block.colorName ? (
-                                          <span className="text-muted ml-1">— {block.colorName}</span>
+                                          <Badge color="dark" className="ml-1">Color: {block.colorName}</Badge>
                                         ) : null}
                                       </div>
                                       <Badge color="info">Piezas {block.pieceQty}</Badge>
@@ -1146,7 +1178,15 @@ const MaterialsTasksView = () => {
                                           {block.recipe.map((m) => (
                                             <tr key={m.materialId}>
                                               <td><code>{m.materialSku || "—"}</code></td>
-                                              <td>{m.materialName || "—"}</td>
+                                              <td>
+                                                {m.materialName || "—"}
+                                                {m.colorVariant && (
+                                                  <Badge color="warning" className="ml-1"
+                                                    title={m.baseMaterialName ? `En otros colores: ${m.baseMaterialName}` : "Material del color del producto"}>
+                                                    del color
+                                                  </Badge>
+                                                )}
+                                              </td>
                                               <td className="text-right">{m.quantityPerUnit}</td>
                                               <td className="text-right font-weight-bold">{m.totalQuantity}</td>
                                               <td className="text-right">{m.availableStock}</td>

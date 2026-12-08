@@ -60,7 +60,7 @@ export function DeltaChip({ delta, absDelta, type = "pct", goodWhen = "up", suff
 
 /* ----------------------------------- KPI ----------------------------------- */
 
-export function KpiCard({ kpi, year, baseYear }) {
+export function KpiCard({ kpi, year, baseYear, onClick, actionLabel }) {
   const isPct = kpi.kind === "pct";
   const valueText = isPct ? fmtPct(kpi.value) : fmtCompactMoney(kpi.value);
   const baseText = isPct ? fmtPct(kpi.base) : fmtCompactMoney(kpi.base);
@@ -70,9 +70,27 @@ export function KpiCard({ kpi, year, baseYear }) {
       ? "Ventas / meta, sólo de kioscos con meta definida en el periodo."
       : kpi.key === "cost"
         ? "Costos variables + costos fijos del periodo (fijos prorrateados por días)."
-        : null;
+        : kpi.key === "productCost" || kpi.key === "productCostPct"
+          ? "Lo que costó producir lo vendido: unidades del POS × costo del producto vigente en la fecha (Costeo de productos). Histórico sin detalle y productos sin costo se estiman con el % de costo del kiosco."
+          : null;
   return (
-    <div className="kfin-kpi" role="group" aria-label={`${kpi.label}: ${fullValue}`}>
+    <div
+      className={`kfin-kpi${onClick ? " kfin-kpi--action" : ""}`}
+      role={onClick ? "button" : "group"}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={`${kpi.label}: ${fullValue}${onClick && actionLabel ? `. ${actionLabel}` : ""}`}
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+    >
       <div className="kfin-kpi-label" title={help || undefined}>
         {kpi.label}
       </div>
@@ -92,6 +110,7 @@ export function KpiCard({ kpi, year, baseYear }) {
         {baseYear}: {baseText === EMPTY_VALUE ? "sin dato" : baseText}
         <span className="sr-only"> (año {year} comparado contra {baseYear})</span>
       </div>
+      {onClick && actionLabel ? <div className="kfin-kpi-action" aria-hidden="true">{actionLabel} ›</div> : null}
     </div>
   );
 }

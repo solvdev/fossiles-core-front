@@ -75,6 +75,10 @@ const docRequest = async (path, { method = "GET", body } = {}, fallback) => {
 export const createPayableDocument = (body) =>
   docRequest("", { method: "POST", body }, "No se pudo guardar el documento por pagar.");
 
+/** Corrige un documento por pagar que todavía no tiene pagos. */
+export const updatePayableDocument = (id, body) =>
+  docRequest(`/${id}`, { method: "PUT", body }, "No se pudo corregir el documento.");
+
 export const voidPayableDocument = (id, reason) =>
   docRequest(`/${id}/void`, { method: "POST", body: { reason } }, "No se pudo anular el documento.");
 

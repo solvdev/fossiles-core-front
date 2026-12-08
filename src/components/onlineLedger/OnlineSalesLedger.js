@@ -46,7 +46,7 @@ const CarrierChip = ({ carrier }) => {
   return <span className={`ol-chip ${c.key}`}>{c.label}</span>;
 };
 
-/** Red social con su nombre: «💬 WhatsApp». */
+/** Red social con su nombre: «💬 WhatsApp 1». */
 const Social = ({ value }) => {
   const s = socialOf(value);
   if (!s.label) return null;

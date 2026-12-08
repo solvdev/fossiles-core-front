@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   Badge,
@@ -11,6 +12,10 @@ import {
   FormGroup,
   Input,
   Label,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   Row,
   Spinner,
   Table,
@@ -32,9 +37,12 @@ import {
   checkShipmentDispatchStock,
   previewDispatchStock,
   sendShipment,
+  updateShipmentObservations,
+  updateShipmentShippingCost,
 } from "services/productDistributionService";
 import { isCinchoInventoryProductByCodeAndName } from "utils/cinchoProductionHelper";
 import { formatDateTimeGt } from "utils/dateTimeHelper";
+import { buildDirectSalePrintHtml, writeDirectSalePrintWindow } from "utils/directSaleShipmentPrint";
 import { showError, showSuccess } from "utils/notificationHelper";
 
 const money = (value) =>
@@ -57,6 +65,18 @@ const STATUS_META = {
   DELIVERED: { color: "success", label: "Entregado" },
   CANCELLED: { color: "secondary", label: "Anulado" },
 };
+
+const currentUserName = () => {
+  try {
+    const user = JSON.parse(localStorage.getItem("user") || "null");
+    return user?.fullName || user?.name || user?.username || user?.email || "";
+  } catch (_e) {
+    return "";
+  }
+};
+
+/** Se puede cambiar el valor del envío mientras está por enviar o en tránsito (en tránsito ajusta el cargo CxC). */
+const shippingEditable = (status) => status === "CONFIRMED" || status === "SENT";
 
 const defaultPrice = (product) => {
   const seller = Number(product?.sellerPrice);
@@ -95,6 +115,14 @@ function DirectSaleShipments() {
 
   const [dispatchCheck, setDispatchCheck] = useState(null);
   const [sendingWithFallback, setSendingWithFallback] = useState(false);
+
+  // Impresión con el formato de los envíos OPV/OPC de Luis Felipe.
+  const [printTarget, setPrintTarget] = useState(null);
+  const [printShipping, setPrintShipping] = useState("");
+  const [printObservations, setPrintObservations] = useState("");
+  const [printCopies, setPrintCopies] = useState(1);
+  const [printing, setPrinting] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     setLoadingCatalog(true);
@@ -267,10 +295,13 @@ function DirectSaleShipments() {
         })),
       });
       resetForm();
+      let offerPrint = true;
       if (andSend) {
         try {
           const sent = await sendCreated(created.id);
           if (sent) showSuccess(`${created.shipmentNumber} enviado y cargado a cuentas por cobrar.`);
+          // Si falta stock se abre el desglose por bodega; la impresión queda para después desde la lista.
+          offerPrint = sent;
         } catch (err) {
           showError(`${created.shipmentNumber} quedó creado pero no se envió: ${err.message}`);
         }
@@ -278,6 +309,7 @@ function DirectSaleShipments() {
         showSuccess(`${created.shipmentNumber} creado. Envíelo desde la lista para descargar y cobrar.`);
       }
       await loadHistory();
+      if (offerPrint) await openPrint(created);
     } catch (err) {
       showError(err.message);
     } finally {
@@ -332,6 +364,83 @@ function DirectSaleShipments() {
       setBusyId(null);
     }
   };
+
+  const openPrint = async (row) => {
+    try {
+      // Siempre se pide el detalle fresco: trae datos del cliente y el estado actual.
+      const detail = await getDirectSaleShipment(row.id);
+      setPrintTarget(detail);
+      setPrintShipping(Number(detail.shippingCost) > 0 ? String(detail.shippingCost) : "");
+      setPrintObservations(detail.notes || "");
+      setPrintCopies(1);
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+
+  const closePrint = () => {
+    if (printing) return;
+    setPrintTarget(null);
+  };
+
+  const printProductsTotal = (printTarget?.lines || []).reduce((sum, line) => sum + Number(line.subtotal || 0), 0);
+  const printShippingValue = Number(printShipping) > 0 ? Number(printShipping) : 0;
+  const printShippingLocked = printTarget ? !shippingEditable(printTarget.status) : true;
+
+  const handlePrint = async () => {
+    if (!printTarget) return;
+    const raw = String(printShipping ?? "").trim();
+    const value = raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(value) || value < 0) {
+      showError("El valor del envío no es válido");
+      return;
+    }
+    // Se abre en el clic: después de los await el navegador bloquea la ventana emergente.
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      showError("Permita ventanas emergentes para imprimir.");
+      return;
+    }
+    setPrinting(true);
+    try {
+      const currentShipping = Number(printTarget.shippingCost || 0);
+      if (!printShippingLocked && Math.abs(currentShipping - value) > 0.004) {
+        await updateShipmentShippingCost(printTarget.id, value > 0 ? value : null);
+      }
+      const obs = String(printObservations || "").trim();
+      if (obs !== String(printTarget.notes || "").trim()) {
+        await updateShipmentObservations(printTarget.id, obs);
+      }
+      const fresh = await getDirectSaleShipment(printTarget.id);
+      writeDirectSalePrintWindow(
+        printWindow,
+        buildDirectSalePrintHtml(fresh, {
+          copies: printCopies,
+          observations: fresh.notes || "",
+          printedByName: currentUserName(),
+        })
+      );
+      setPrintTarget(null);
+      if (expanded?.id === fresh.id) setExpanded(fresh);
+      await loadHistory();
+    } catch (err) {
+      printWindow.close();
+      showError(err.message);
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  // Desde Preparar envíos (buscar ENVP) llega ?print=<id>: abre directo la impresión con el formato LF.
+  const printParam = searchParams.get("print");
+  useEffect(() => {
+    if (!printParam) return;
+    const id = Number(printParam);
+    const next = new URLSearchParams(searchParams);
+    next.delete("print");
+    setSearchParams(next, { replace: true });
+    if (Number.isFinite(id) && id > 0) openPrint({ id });
+  }, [printParam]);
 
   const toggleDetail = async (row) => {
     if (expanded?.id === row.id) {
@@ -409,7 +518,7 @@ function DirectSaleShipments() {
                 </Col>
                 <Col md="3">
                   <FormGroup>
-                    <Label>Costo de envío (opcional)</Label>
+                    <Label>Valor del envío (Q)</Label>
                     <Input
                       type="number"
                       min={0}
@@ -418,6 +527,7 @@ function DirectSaleShipments() {
                       onChange={(e) => setShippingCost(e.target.value)}
                       placeholder="0.00"
                     />
+                    <small className="text-muted">Se imprime en el envío y se suma al cargo del cliente.</small>
                   </FormGroup>
                 </Col>
               </Row>
@@ -590,6 +700,7 @@ function DirectSaleShipments() {
                   <th>Sale de</th>
                   <th className="text-right">Unid.</th>
                   <th className="text-right">Productos</th>
+                  <th className="text-right">Envío</th>
                   <th className="text-right">Cargo CxC</th>
                   <th>Estado</th>
                   <th>Creado</th>
@@ -613,6 +724,7 @@ function DirectSaleShipments() {
                         <td>{row.sourceLabel}</td>
                         <td className="text-right">{row.units}</td>
                         <td className="text-right">{money(row.productsTotal)}</td>
+                        <td className="text-right">{Number(row.shippingCost) > 0 ? money(row.shippingCost) : "—"}</td>
                         <td className="text-right">{row.chargeAmount != null ? money(row.chargeAmount) : "—"}</td>
                         <td>
                           <Badge color={meta.color}>{meta.label}</Badge>
@@ -622,6 +734,11 @@ function DirectSaleShipments() {
                           {row.createdByName ? <div className="text-muted">{row.createdByName}</div> : null}
                         </td>
                         <td className="text-nowrap">
+                          {row.status !== "CANCELLED" ? (
+                            <Button size="sm" color="info" outline disabled={busy} onClick={() => openPrint(row)}>
+                              Imprimir
+                            </Button>
+                          ) : null}{" "}
                           {row.status === "CONFIRMED" ? (
                             <Button size="sm" color="primary" disabled={busy} onClick={() => handleSend(row)}>
                               Enviar
@@ -636,7 +753,7 @@ function DirectSaleShipments() {
                       </tr>
                       {expanded?.id === row.id ? (
                         <tr>
-                          <td colSpan={10} className="bg-light">
+                          <td colSpan={11} className="bg-light">
                             <Table size="sm" className="mb-1">
                               <thead>
                                 <tr>
@@ -678,6 +795,78 @@ function DirectSaleShipments() {
           )}
         </CardBody>
       </Card>
+
+      <Modal isOpen={Boolean(printTarget)} toggle={closePrint} centered>
+        <ModalHeader toggle={closePrint}>Imprimir {printTarget?.shipmentNumber}</ModalHeader>
+        <ModalBody>
+          <p className="text-muted small mb-3">
+            {printTarget?.customerName} · mismo formato que los envíos de OPV/OPC de Luis Felipe.
+          </p>
+          <FormGroup>
+            <Label for="direct-print-shipping">Valor del envío (Q)</Label>
+            <Input
+              id="direct-print-shipping"
+              type="number"
+              min={0}
+              step="0.01"
+              value={printShipping}
+              disabled={printShippingLocked || printing}
+              onChange={(e) => setPrintShipping(e.target.value)}
+              placeholder="0.00"
+            />
+            <small className="text-muted">
+              {printShippingLocked
+                ? "Este envío ya no permite cambiar el valor."
+                : printTarget?.status === "SENT"
+                  ? "Si lo cambia, también se ajusta el cargo en cuentas por cobrar."
+                  : "Se guarda en el envío y se suma al cargo cuando se envíe."}
+            </small>
+          </FormGroup>
+          <FormGroup>
+            <Label for="direct-print-observations">Observaciones</Label>
+            <Input
+              id="direct-print-observations"
+              type="textarea"
+              rows={3}
+              value={printObservations}
+              disabled={printing}
+              onChange={(e) => setPrintObservations(e.target.value)}
+              placeholder="Se imprimen en el documento"
+            />
+          </FormGroup>
+          <Row className="align-items-end">
+            <Col xs="4">
+              <FormGroup className="mb-0">
+                <Label for="direct-print-copies">Copias</Label>
+                <Input
+                  id="direct-print-copies"
+                  type="number"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={printCopies}
+                  disabled={printing}
+                  onChange={(e) => setPrintCopies(e.target.value)}
+                />
+              </FormGroup>
+            </Col>
+            <Col xs="8" className="text-right small">
+              <div className="text-muted">
+                Productos {money(printProductsTotal)} · envío {money(printShippingValue)}
+              </div>
+              <strong>Total {money(printProductsTotal + printShippingValue)}</strong>
+            </Col>
+          </Row>
+        </ModalBody>
+        <ModalFooter>
+          <Button color="secondary" outline onClick={closePrint} disabled={printing}>
+            Cancelar
+          </Button>
+          <Button color="primary" onClick={() => void handlePrint()} disabled={printing}>
+            {printing ? <Spinner size="sm" /> : "Imprimir"}
+          </Button>
+        </ModalFooter>
+      </Modal>
 
       <ShipmentDispatchStockModal
         isOpen={Boolean(dispatchCheck)}

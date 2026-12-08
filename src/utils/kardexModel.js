@@ -38,6 +38,15 @@ export const MOVEMENT_TYPES = {
   SHIPMENT: { label: "Envío", dir: "OUT" },
   SHIPMENT_REVERSAL: { label: "Anulación de envío", dir: "IN" },
   RESERVE_RELEASE: { label: "Entrega desde la reserva", dir: "OUT" },
+  RESERVE_TRANSFER_IN: { label: "Reserva: entra", dir: "IN" },
+  RESERVE_TRANSFER_OUT: { label: "Reserva: sale", dir: "OUT" },
+  TRANSIT_IN: { label: "Tránsito: entra", dir: "IN" },
+  TRANSIT_OUT: { label: "Tránsito: sale", dir: "OUT" },
+  KIOSK_SALE: { label: "Venta en kiosco", dir: "OUT" },
+  ADJUSTMENT_IN: { label: "Ajuste: entra", dir: "IN" },
+  ADJUSTMENT_OUT: { label: "Ajuste: sale", dir: "OUT" },
+  ORIGIN_FIX_IN: { label: "Corrección de origen: entra", dir: "IN" },
+  ORIGIN_FIX_OUT: { label: "Corrección de origen: sale", dir: "OUT" },
   // Línea que arma el servidor al juntar el kardex archivado: la limpieza dejó la bodega en 0.
   CORTE_INVENTARIO: { label: "Corte de inventario", dir: "ADJUST" },
 };
@@ -82,10 +91,25 @@ export function normalizeKardexRow(r, index = 0) {
     else change = rawQty;
   }
 
-  const dir = known?.dir || (change > 0 ? "IN" : change < 0 ? "OUT" : "ADJUST");
+  // El kardex valorizado ya trae la dirección calculada en el servidor (con el signo verificado por tipo).
+  const dir = DIRECTIONS[r.direction] ? r.direction : known?.dir || (change > 0 ? "IN" : change < 0 ? "OUT" : "ADJUST");
   const entering = change > 0;
-  const value = entering ? num(r.totalEntrada) || num(r.totalCost) : num(r.totalSalida) || num(r.totalCost);
-  const unitCost = entering ? num(r.costoUnitarioEntrada) || num(r.unitCost) : num(r.costoUnitarioSalida) || num(r.unitCost);
+  const valued = Object.prototype.hasOwnProperty.call(r, "movementValue");
+  let unitCost;
+  let value;
+  let balanceValue = null;
+  let costSource = null;
+  if (valued) {
+    unitCost = numOrNull(r.unitCost);
+    value = numOrNull(r.movementValue);
+    balanceValue = numOrNull(r.balanceValue);
+    costSource = r.costSource || null;
+  } else {
+    // Kardex viejo: costo FIFO guardado en el movimiento, si lo hay.
+    value = entering ? num(r.totalEntrada) || num(r.totalCost) : num(r.totalSalida) || num(r.totalCost);
+    unitCost = entering ? num(r.costoUnitarioEntrada) || num(r.unitCost) : num(r.costoUnitarioSalida) || num(r.unitCost);
+    if (value) costSource = "FIFO";
+  }
   const note = splitFifoNote(r.description);
 
   return {
@@ -103,15 +127,21 @@ export function normalizeKardexRow(r, index = 0) {
     after: numOrNull(r.quantityAfter),
     unitCost,
     value,
+    balanceValue,
+    costSource,
+    costFrom: r.costFrom || "",
+    hasCost: costSource !== null && costSource !== "PACKAGING",
+    balanceBreak: !!r.balanceBreak,
+    previousBalance: numOrNull(r.previousBalance),
     reference: r.referenceNumber || r.referenceType || "",
     referenceType: r.referenceType || "",
     referenceId: r.referenceId ?? null,
     description: note.text,
     fifo: note.fifo,
     // Ítem
-    itemId: r.materialId ?? r.productId ?? null,
-    name: r.materialName || r.productName || "",
-    code: r.materialSku || r.productCode || "",
+    itemId: r.itemId ?? r.materialId ?? r.productId ?? null,
+    name: r.itemName || r.materialName || r.productName || "",
+    code: r.itemCode || r.materialSku || r.productCode || "",
     unit: r.uomCode || r.uomName || "",
     color: r.colorName || "",
     size: r.sizeLabel || "",
@@ -125,6 +155,52 @@ export function normalizeKardexRow(r, index = 0) {
       unitCost: num(l.costoUnitario),
       total: num(l.total),
     })),
+  };
+}
+
+/** De dónde sale el costo de la fila, en pocas palabras. */
+export function costSourceLabel(row) {
+  switch (row.costSource) {
+    case "VERSION":
+      return row.costFrom ? `Costo vigente desde ${fmtDay(row.costFrom)}` : "Versión de costos";
+    case "MATERIAL":
+      return "Costo del material";
+    case "PACKAGING":
+      return "Empaque: sin costo";
+    case "FIFO":
+      return "Costo FIFO";
+    default:
+      return "Sin costo";
+  }
+}
+
+/** Totales que calcula el servidor sobre todo lo filtrado (no solo la página), con la forma de summarizeKardex. */
+export function summaryFromServer(page, itemKind = "product") {
+  const s = page?.summary || {};
+  const totalIn = num(s.totalIn);
+  const totalOut = num(s.totalOut);
+  const series = num(s.series);
+  return {
+    count: num(s.count),
+    totalIn,
+    totalOut,
+    net: totalIn - totalOut,
+    valueIn: numOrNull(s.valueIn),
+    valueOut: numOrNull(s.valueOut),
+    from: s.from || "",
+    to: s.to || "",
+    series,
+    // Sumar unidades de producto de varias series sí tiene sentido; de materiales distintos (unidades distintas), no.
+    single: series === 1,
+    qtyMeaningful: series <= 1 || itemKind !== "material",
+    opening: series ? num(s.opening) : null,
+    closing: series ? num(s.closing) : null,
+    openingValue: numOrNull(s.openingValue),
+    closingValue: numOrNull(s.closingValue),
+    closingWithoutCost: num(s.closingWithoutCost),
+    withoutCost: num(s.withoutCost),
+    balanceBreaks: num(s.balanceBreaks),
+    costsVisible: page ? page.costsVisible !== false : true,
   };
 }
 
@@ -180,29 +256,59 @@ export function typesPresent(rows) {
   return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, "es"));
 }
 
-const seriesKey = (r) => `${r.itemId}|${r.color}|${r.size}|${r.locationId ?? r.location}`;
+// El saldo se lleva por ítem + ubicación + color (la talla no tiene saldo propio).
+const seriesKey = (r) => `${r.itemId}|${r.color}|${r.locationId ?? r.location}`;
 
 /**
  * Totales del kardex. Con un solo ítem (y ubicación) hay saldo inicial y final; con varios solo el neto,
  * porque sumar saldos de cosas distintas no significa nada.
  */
 export function summarizeKardex(rows) {
-  const out = { count: rows.length, totalIn: 0, totalOut: 0, net: 0, valueIn: 0, valueOut: 0, single: false, opening: null, closing: null, from: "", to: "" };
+  const out = {
+    count: rows.length, totalIn: 0, totalOut: 0, net: 0, valueIn: 0, valueOut: 0, single: false, opening: null, closing: null,
+    openingValue: null, closingValue: null, withoutCost: 0, balanceBreaks: 0, series: 0, from: "", to: "",
+  };
   if (!rows.length) return out;
   rows.forEach((r) => {
     out.totalIn += r.qtyIn;
     out.totalOut += r.qtyOut;
-    if (r.change > 0) out.valueIn += r.value;
-    else if (r.change < 0) out.valueOut += r.value;
+    if (r.change > 0) out.valueIn += r.value || 0;
+    else if (r.change < 0) out.valueOut += r.value || 0;
+    if (r.change !== 0 && !r.hasCost && r.costSource !== "PACKAGING") out.withoutCost += 1;
+    if (r.balanceBreak) out.balanceBreaks += 1;
   });
   out.net = out.totalIn - out.totalOut;
   const asc = sortKardexRows(rows, "asc");
   out.from = asc[0].date;
   out.to = asc[asc.length - 1].date;
-  out.single = new Set(rows.map(seriesKey)).size === 1;
+  const first = new Map();
+  const last = new Map();
+  asc.forEach((r) => {
+    const k = seriesKey(r);
+    if (!first.has(k)) first.set(k, r);
+    last.set(k, r);
+  });
+  out.series = last.size;
+  out.single = out.series === 1;
   if (out.single) {
     out.opening = asc[0].before;
     out.closing = asc[asc.length - 1].after;
+  }
+  let openingValue = 0;
+  let closingValue = 0;
+  let valued = false;
+  first.forEach((r) => {
+    if (r.unitCost !== null && r.unitCost !== undefined && r.before !== null) openingValue += r.before * r.unitCost;
+  });
+  last.forEach((r) => {
+    if (r.balanceValue !== null && r.balanceValue !== undefined) {
+      closingValue += r.balanceValue;
+      valued = true;
+    }
+  });
+  if (valued) {
+    out.openingValue = openingValue;
+    out.closingValue = closingValue;
   }
   return out;
 }
@@ -214,8 +320,11 @@ export const fmtNum = (v) => {
   return n.toLocaleString("es-GT", { maximumFractionDigits: 3 });
 };
 
-export const fmtMoney = (v) =>
-  `Q${num(v).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const fmtMoney = (v) => {
+  const n = num(v);
+  const text = Math.abs(n).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n < 0 ? `−Q${text}` : `Q${text}`;
+};
 
 export const fmtDay = (v) => {
   if (!v) return "—";

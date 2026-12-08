@@ -180,9 +180,15 @@ export const updateTaxInvoiceFelMetadata = async (id, payload) => {
 const FEL_INVOICE_REPORT_BASE_URL =
   "https://report.feel.com.gt/ingfacereport/ingfacereport_documento";
 
+/** Facturas de ejemplo del kiosco de prueba: nunca pasaron por INFILE (UUID DEMO-…). */
+export const isDemoFelUuid = (felUuid) => String(felUuid || "").trim().startsWith("DEMO-");
+
 export const getFelInvoiceReportUrl = (felUuid) => {
   const uuid = String(felUuid || "").trim();
   if (!uuid) return null;
+  if (isDemoFelUuid(uuid)) {
+    return `${API_URL}/public/whatsapp/factura-prueba/${encodeURIComponent(uuid)}`;
+  }
   return `${FEL_INVOICE_REPORT_BASE_URL}?uuid=${encodeURIComponent(uuid)}`;
 };
 

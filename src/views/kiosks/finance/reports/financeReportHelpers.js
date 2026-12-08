@@ -128,6 +128,11 @@ export const buildKpis = (compare) => {
   const cost = sales !== null && diff !== null ? sales - diff : null;
   const baseCost = baseSales !== null && baseDiff !== null ? baseSales - baseDiff : null;
   const goal = aggregateGoalPct(compare.sites);
+  // Costo de lo vendido: real (POS × costo vigente a la fecha) + % estimado solo donde no hay detalle.
+  const productCost = num(t.productCost);
+  const baseProductCost = num(t.baseProductCost);
+  const productCostPct = productCost !== null && sales ? productCost / sales : null;
+  const baseProductCostPct = baseProductCost !== null && baseSales ? baseProductCost / baseSales : null;
   const baseGoal = aggregateGoalPct(compare.sites, { salesKey: "baseSales", pctKey: "baseGoalPct" });
 
   return [
@@ -149,6 +154,26 @@ export const buildKpis = (compare) => {
       base: baseCost,
       delta: pctDelta(cost, baseCost),
       deltaType: "pct",
+      goodWhen: "down",
+    },
+    {
+      key: "productCost",
+      label: "Costo de lo vendido",
+      kind: "money",
+      value: productCost,
+      base: baseProductCost,
+      delta: pctDelta(productCost, baseProductCost),
+      deltaType: "pct",
+      goodWhen: "down",
+    },
+    {
+      key: "productCostPct",
+      label: "% costo del producto",
+      kind: "pct",
+      value: productCostPct,
+      base: baseProductCostPct,
+      delta: ppDelta(productCostPct, baseProductCostPct),
+      deltaType: "pp",
       goodWhen: "down",
     },
     {
