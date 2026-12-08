@@ -63,7 +63,64 @@ function sourceAudienceOf(f) {
   if (f.sourceType === "CATEGORY" || f.sourceType === "ANY") return f.sourceAudience || null;
   return null;
 }
-const audienceConflict = (f) => !audienceCompatible(sourceAudienceOf(f), productAudience(f.targetProduct));
+const audienceConflict = (f) =>
+  f.targetType === "PRODUCT" && !audienceCompatible(sourceAudienceOf(f), productAudience(f.targetProduct));
+
+/**
+ * Producto elegido con dos listas: primero la categoría y luego sus productos. Con {@code audience} solo salen los que
+ * combinan con ese público (dama, caballero, niño…), para no armar una regla que cruce públicos.
+ */
+function CategoryProductSelect({ categories, categoryId, onCategory, value, onChange, audience, idPrefix }) {
+  const [options, setOptions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!categoryId) {
+      setOptions([]);
+      return undefined;
+    }
+    let alive = true;
+    setLoading(true);
+    lookupWaProducts("", categoryId)
+      .then((list) => alive && setOptions(list || []))
+      .catch(() => alive && setOptions([]))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [categoryId]);
+  const list = options.filter((p) => p.id === value?.id || audienceCompatible(audience, productAudience(p)));
+  const hidden = options.length - list.length;
+  const missing = value && !list.some((p) => p.id === value.id);
+  return (
+    <>
+      <Col md={4}>
+        <FormGroup>
+          <Label for={`${idPrefix}-cat`}>Categoría</Label>
+          <Input id={`${idPrefix}-cat`} type="select" value={categoryId || ""} onChange={(e) => onCategory(e.target.value)}>
+            <option value="">Elegir categoría…</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Input>
+        </FormGroup>
+      </Col>
+      <Col md={4}>
+        <FormGroup>
+          <Label for={`${idPrefix}-prod`}>Producto</Label>
+          <Input id={`${idPrefix}-prod`} type="select" value={value?.id || ""} disabled={!categoryId && !value}
+            onChange={(e) => onChange(options.find((p) => String(p.id) === e.target.value) || null)}>
+            <option value="">{!categoryId ? "Primero la categoría" : loading ? "Cargando…" : list.length ? "Elegir producto…" : "Sin productos que combinen"}</option>
+            {missing && <option value={value.id}>{value.name}</option>}
+            {list.map((p) => (
+              <option key={p.id} value={p.id}>
+                {[p.name, money(p.sale_price), audienceText(p)].filter(Boolean).join(" · ")}
+              </option>
+            ))}
+          </Input>
+          {hidden > 0 && <small className="text-muted">{hidden} de otro público no se muestran.</small>}
+        </FormGroup>
+      </Col>
+    </>
+  );
+}
 
 /** Buscador simple de productos (por nombre o código). */
 export function ProductPicker({ value, label, onChange }) {
@@ -164,7 +221,8 @@ function WaKioskTab() {
     sourceCategoryId: r.source_category_id || null,
     sourceAudience: r.source_audience || null,
     sourceProductId: r.source_product_id || null,
-    targetProductId: r.target_product_id,
+    targetProductId: r.target_product_id || null,
+    targetCategoryId: r.target_product_id ? null : r.target_category_id || null,
     delayDays: r.delay_days,
     delayUnit: r.delay_unit,
     offerText: r.offer_text,
@@ -195,7 +253,7 @@ function WaKioskTab() {
   };
 
   const openNew = () =>
-    setForm({ name: "", sourceType: "CATEGORY", sourceCategoryId: "", sourceAudience: "", sourceProduct: null, targetProduct: null, delayDays: "", delayUnit: "DIAS", offerText: "", templateName: "", priority: 100, active: true });
+    setForm({ name: "", sourceType: "CATEGORY", sourceCategoryId: "", sourceAudience: "", sourceProduct: null, sourceProductCategoryId: "", targetType: "CATEGORY", targetCategoryId: "", targetProduct: null, delayDays: "", delayUnit: "DIAS", offerText: "", templateName: "", priority: 100, active: true });
 
   const openEdit = (r) =>
     setForm({
@@ -205,10 +263,13 @@ function WaKioskTab() {
       sourceCategoryId: r.source_category_id || "",
       sourceAudience: r.source_audience || "",
       sourceProduct: r.source_product_id ? { id: r.source_product_id, name: r.source_product_name } : null,
-      targetProduct: {
+      sourceProductCategoryId: r.source_product_category_id || "",
+      targetType: r.target_product_id ? "PRODUCT" : "CATEGORY",
+      targetCategoryId: r.target_category_id || r.target_product_category_id || "",
+      targetProduct: r.target_product_id ? {
         id: r.target_product_id, name: r.target_product_name, sale_price: r.target_price,
         audience_category: r.target_audience, cincho_for_kids: r.target_kids,
-      },
+      } : null,
       delayDays: r.delay_days ?? "",
       delayUnit: r.delay_unit || "DIAS",
       offerText: r.offer_text || "",
@@ -218,8 +279,16 @@ function WaKioskTab() {
     });
 
   const save = async () => {
-    if (!form.targetProduct) {
-      showError("Elija el producto a ofrecer.");
+    if (form.sourceType === "CATEGORY" && !form.sourceCategoryId) {
+      showError("Elija la categoría de lo que compró.");
+      return;
+    }
+    if (form.sourceType === "PRODUCT" && !form.sourceProduct) {
+      showError("Elija el producto que compró.");
+      return;
+    }
+    if (form.targetType === "PRODUCT" ? !form.targetProduct : !form.targetCategoryId) {
+      showError(form.targetType === "PRODUCT" ? "Elija el producto a ofrecer." : "Elija la categoría a ofrecer.");
       return;
     }
     if (audienceConflict(form)) {
@@ -232,7 +301,8 @@ function WaKioskTab() {
         sourceCategoryId: form.sourceType === "CATEGORY" ? form.sourceCategoryId || null : null,
         sourceAudience: form.sourceType === "PRODUCT" ? null : form.sourceAudience || null,
         sourceProductId: form.sourceType === "PRODUCT" ? form.sourceProduct?.id || null : null,
-        targetProductId: form.targetProduct.id,
+        targetProductId: form.targetType === "PRODUCT" ? form.targetProduct.id : null,
+        targetCategoryId: form.targetType === "CATEGORY" ? form.targetCategoryId : null,
         delayDays: form.delayDays === "" ? null : form.delayDays,
         delayUnit: form.delayUnit,
         offerText: form.offerText,
@@ -430,15 +500,24 @@ function WaKioskTab() {
                         {r.source_audience && <div className="sub">Para {AUDIENCE_NAME[r.source_audience] || r.source_audience}</div>}
                       </td>
                       <td>
-                        <strong>{r.target_product_name}</strong>
-                        <div className="sub">{r.target_product_code} · {money(r.target_price)}{audienceText({ audience_category: r.target_audience, cincho_for_kids: r.target_kids }) ? ` · ${audienceText({ audience_category: r.target_audience, cincho_for_kids: r.target_kids })}` : ""}</div>
+                        {r.target_product_id ? (
+                          <>
+                            <strong>{r.target_product_name}</strong>
+                            <div className="sub">{[r.target_product_code, money(r.target_price), audienceText({ audience_category: r.target_audience, cincho_for_kids: r.target_kids })].filter(Boolean).join(" · ")}</div>
+                          </>
+                        ) : (
+                          <>
+                            <strong>{r.target_category_name || "Categoría"}</strong>
+                            <div className="sub">El más vendido que combine con lo que compró</div>
+                          </>
+                        )}
                       </td>
                       <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || "Se manda el precio"}</td>
                       <td className="num text-nowrap">{r.delay_days ?? cfg.CROSS_SELL_DELAY_DAYS ?? "—"} {DELAY_UNITS[r.delay_unit] || "días"}</td>
                       <td className="num">{r.priority}</td>
                       <td>
                         <button type="button" className={`wa-switch ${r.active ? "is-on" : ""}`} aria-pressed={Boolean(r.active)}
-                          aria-label={`Regla ${r.target_product_name} activa`} onClick={() => toggleRule(r)} />
+                          aria-label={`Regla ${r.target_product_name || r.target_category_name} activa`} onClick={() => toggleRule(r)} />
                       </td>
                       <td className="text-nowrap">
                         <button type="button" className="wa-link mr-3" onClick={() => openEdit(r)}>Editar</button>
@@ -538,7 +617,7 @@ function WaKioskTab() {
               {form.sourceType === "CATEGORY" && (
                 <Col md={4}>
                   <FormGroup>
-                    <Label>&nbsp;</Label>
+                    <Label>Categoría</Label>
                     <Input type="select" value={form.sourceCategoryId} onChange={set("sourceCategoryId")}>
                       <option value="">Elegir categoría…</option>
                       {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -547,13 +626,9 @@ function WaKioskTab() {
                 </Col>
               )}
               {form.sourceType === "PRODUCT" && (
-                <Col md={8}>
-                  <FormGroup>
-                    <Label>&nbsp;</Label>
-                    <ProductPicker value={form.sourceProduct} label={[form.sourceProduct?.name, audienceText(form.sourceProduct)].filter(Boolean).join(" · ")}
-                      onChange={(p) => setForm({ ...form, sourceProduct: p })} />
-                  </FormGroup>
-                </Col>
+                <CategoryProductSelect idPrefix="wa-rule-src" categories={categories} categoryId={form.sourceProductCategoryId}
+                  onCategory={(id) => setForm({ ...form, sourceProductCategoryId: id, sourceProduct: null })}
+                  value={form.sourceProduct} onChange={(p) => setForm({ ...form, sourceProduct: p })} />
               )}
               {form.sourceType !== "PRODUCT" && (
                 <Col md={form.sourceType === "ANY" ? 8 : 4}>
@@ -569,19 +644,41 @@ function WaKioskTab() {
                   </FormGroup>
                 </Col>
               )}
-              <Col md={12}>
+              <Col md={4}>
                 <FormGroup>
-                  <Label>Ofrecer este producto</Label>
-                  <ProductPicker value={form.targetProduct}
-                    label={form.targetProduct ? [form.targetProduct.name, money(form.targetProduct.sale_price), audienceText(form.targetProduct)].filter(Boolean).join(" · ") : ""}
-                    onChange={(p) => setForm({ ...form, targetProduct: p })} />
-                  {form.targetProduct && audienceConflict(form) && (
-                    <small className="text-danger">
-                      No combina: la regla es para {AUDIENCE_NAME[sourceAudienceOf(form)] || "todos"} y este producto es de {audienceText(form.targetProduct)}.
-                    </small>
-                  )}
+                  <Label for="wa-rule-target-type">Ofrecer</Label>
+                  <Input id="wa-rule-target-type" type="select" value={form.targetType} onChange={set("targetType")}>
+                    <option value="CATEGORY">Lo más vendido de una categoría</option>
+                    <option value="PRODUCT">Un producto específico</option>
+                  </Input>
                 </FormGroup>
               </Col>
+              {form.targetType === "CATEGORY" ? (
+                <Col md={8}>
+                  <FormGroup>
+                    <Label for="wa-rule-target-cat">Categoría</Label>
+                    <Input id="wa-rule-target-cat" type="select" value={form.targetCategoryId} onChange={set("targetCategoryId")}>
+                      <option value="">Elegir categoría…</option>
+                      {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </Input>
+                    <small className="text-muted">
+                      El sistema elige el más vendido que combine con lo que compró: a dama lo de dama, a caballero lo de caballero, a niño lo de niño.
+                    </small>
+                  </FormGroup>
+                </Col>
+              ) : (
+                <CategoryProductSelect idPrefix="wa-rule-target" categories={categories} categoryId={form.targetCategoryId}
+                  onCategory={(id) => setForm({ ...form, targetCategoryId: id, targetProduct: null })}
+                  value={form.targetProduct} onChange={(p) => setForm({ ...form, targetProduct: p })}
+                  audience={sourceAudienceOf(form)} />
+              )}
+              {audienceConflict(form) && form.targetProduct && (
+                <Col md={12}>
+                  <small className="text-danger">
+                    No combina: la regla es para {AUDIENCE_NAME[sourceAudienceOf(form)] || "todos"} y este producto es de {audienceText(form.targetProduct)}.
+                  </small>
+                </Col>
+              )}
               <Col md={8}>
                 <FormGroup>
                   <Label>Texto de la oferta ({"{{4}}"}, opcional)</Label>
