@@ -13,6 +13,9 @@ import {
   FormGroup,
   Label,
   Input,
+  Modal,
+  ModalHeader,
+  ModalBody,
 } from "reactstrap";
 import { getProducts, deleteProduct } from "services/productService";
 import { getProductCategories } from "services/productCategoryService";
@@ -20,6 +23,7 @@ import { getProductAudienceLabel, PRODUCT_AUDIENCE_OPTIONS } from "utils/product
 import { formatCinchoClassification } from "utils/productCinchoHelper";
 import ProductsForm from "./ProductsForm";
 import ProductRecipeModal from "./ProductRecipeModal";
+import ProductWebPanel from "./ProductWebPanel";
 import ConfirmModal from "components/ConfirmModal/ConfirmModal";
 import { showSuccess, showError } from "utils/notificationHelper";
 
@@ -38,6 +42,7 @@ function ProductsList() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
+  const [webProduct, setWebProduct] = useState(null);
 
   useEffect(() => {
     loadCategories();
@@ -325,6 +330,15 @@ function ProductsList() {
                             <i className="fa fa-eye" />
                           </Button>
                           <Button
+                            onClick={() => setWebProduct(product)}
+                            color="success"
+                            size="sm"
+                            className="btn-icon btn-link mr-1"
+                            title="Tienda en línea"
+                          >
+                            <i className="fa fa-shopping-cart" />
+                          </Button>
+                          <Button
                             onClick={() => handleEdit(product.id)}
                             color="warning"
                             size="sm"
@@ -370,6 +384,20 @@ function ProductsList() {
           setSelectedProduct(null);
         }}
       />
+      <Modal isOpen={Boolean(webProduct)} toggle={() => setWebProduct(null)} size="xl">
+        <ModalHeader toggle={() => setWebProduct(null)}>
+          Tienda en línea{webProduct ? ` · ${webProduct.code || ""} ${webProduct.name || ""}` : ""}
+        </ModalHeader>
+        <ModalBody>
+          {webProduct && (
+            <ProductWebPanel
+              key={webProduct.id}
+              productId={webProduct.id}
+              productName={webProduct.name}
+            />
+          )}
+        </ModalBody>
+      </Modal>
       <ConfirmModal
         isOpen={showDeleteModal}
         toggle={() => {
