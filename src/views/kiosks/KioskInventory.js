@@ -498,6 +498,12 @@ function KioskInventory() {
         colorCandidate == null ? row.colorId == null : Number(row.colorId) === colorCandidate;
       return sameProduct && sameColor;
     });
+    // Con herraje (Nuevo/Viejo) el selector siempre muestra un valor y eso es lo que se envía:
+    // no mostrar el disponible de la otra fila (p. ej. Viejo) cuando la línea está en Nuevo,
+    // porque el egreso se rechazaba con «Disponible: 0» aunque la pantalla decía Disp: 1.
+    const locationId = form.operation === "TRASLADO" ? form.locationOriginId : form.locationId;
+    const product = (products || []).find((item) => Number(item.id) === Number(productId)) || null;
+    if (stockDimensionKind(locationId, product) === STOCK_DIMENSION_KIND.HERRAJE) return null;
     return sameColorRows.length === 1 ? sameColorRows[0] : null;
   };
 
@@ -921,7 +927,15 @@ function KioskInventory() {
       } catch (err) {
         const pending = activeLines.slice(i);
         setLineItems(pending.length ? pending : [createEmptyLineItem()]);
-        const detail = err?.message || "Error desconocido.";
+        const failedProduct = findCatalogProduct(line.productId);
+        const failedLabel = [failedProduct?.code, failedProduct?.name].filter(Boolean).join(" ");
+        const failedKind =
+          form.operation === "AJUSTE"
+            ? ` (${String(line.direction || "INGRESO").toUpperCase() === "INGRESO" ? "ingreso" : "egreso"})`
+            : "";
+        const detail = `${failedLabel || `Producto #${line.productId}`}${failedKind}: ${
+          err?.message || "Error desconocido."
+        }`;
         const error = new Error(
           successCount > 0
             ? `Se registraron ${successCount} de ${activeLines.length} movimiento(s). Falló el siguiente: ${detail}. Las líneas pendientes quedaron en el formulario; no vuelvas a enviar las ya registradas.`
