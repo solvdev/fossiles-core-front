@@ -475,3 +475,17 @@ export const listInternalCountHistory = async (kioskLocationId) => {
   );
   return parseJson(response, "No se pudo cargar el historial de conteos internos.");
 };
+
+/** Garantía por código de cliente (FOS-7K3P), celular o número de venta/factura. */
+export const searchCustomerCodes = async (q) => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/search?q=${encodeURIComponent(q || "")}`, {
+    headers: headers(),
+  });
+  return parseJson(response, "No se pudo buscar la garantía.");
+};
+
+/** Reglas vigentes del descuento con código de cliente. */
+export const getCustomerCodeRules = async () => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/rules`, { headers: headers() });
+  return parseJson(response, "No se pudieron cargar las reglas del código.");
+};
