@@ -723,7 +723,9 @@ function PosCheckoutModal({
                 </div>
               </div>
               <div className="small mt-1" style={{ color: "#245e49" }}>
-                Opcionales. Sirven para mandarle ofertas que sí le interesen y saludarle en su cumpleaños.
+                {wa.birthdayEnabled
+                  ? `Opcionales. En su cumpleaños recibe un saludo y ${wa.birthdayBenefit} con su código.`
+                  : "Opcionales. Sirven para mandarle ofertas que sí le interesen y saludarle en su cumpleaños."}
               </div>
               {normalizeNit(customerTaxId) === "CF" && (
                 <>
