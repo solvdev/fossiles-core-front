@@ -32,9 +32,9 @@ const KINDS = [
     value: { label: "Códigos de ubicación", placeholder: "TST, ETRC", hint: "Separados por coma." },
   },
   {
-    k: "PASAR_ASESORA", t: "Pasar a asesora", d: "Si el cliente escribe alguna de estas palabras, el chat pasa a una asesora sin preguntarle a la IA.",
+    k: "PASAR_ASESORA", t: "Pasar a asesor", d: "Si el cliente escribe alguna de estas palabras, el chat pasa a un asesor sin preguntarle a la IA.",
     keywords: { label: "Palabras del cliente", placeholder: "mayorista, por docena", hint: "Separadas por coma. Sin importar tildes ni mayúsculas." },
-    value: { label: "Mensaje al cliente (opcional)", placeholder: "Te paso con una asesora para darte el precio por mayor 😊", textarea: true, raw: true },
+    value: { label: "Mensaje al cliente (opcional)", placeholder: "Te paso con un asesor para darte el precio por mayor 😊", textarea: true, raw: true },
   },
   {
     k: "INSTRUCCION", t: "Instrucción al bot", d: "Texto que se le agrega a las instrucciones del bot. Con palabras clave, solo cuando el cliente las menciona.",
@@ -309,7 +309,7 @@ function RuleEditor({ initial, meta, onSaved, onCancel }) {
   );
 }
 
-/** Configuración > Reglas del bot: qué ofrece, cómo nombra los productos, colores, kioscos, asesora e instrucciones. */
+/** Configuración > Reglas del bot: qué ofrece, cómo nombra los productos, colores, kioscos, asesor e instrucciones. */
 export default function WaBotRules() {
   const [data, setData] = useState(null);
   const [editing, setEditing] = useState(null);

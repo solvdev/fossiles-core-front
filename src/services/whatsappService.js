@@ -94,6 +94,20 @@ export const getWaConversations = (params) => get("/conversations", params, "No 
 export const getWaThread = (contactId) => get(`/conversations/${contactId}`, {}, "No se pudo cargar la conversación.");
 export const replyWaThread = (contactId, text) =>
   send("POST", `/conversations/${contactId}/reply`, { text }, "No se pudo enviar el mensaje.");
+/** Foto del asesor (JPG o PNG) con texto opcional como pie. Devuelve la conversación actualizada. */
+export const replyWaImage = async (contactId, file, text) => {
+  const form = new FormData();
+  form.append("file", file, file.name || "foto.jpg");
+  if (text) form.append("text", text);
+  const response = await fetch(`${BASE}/conversations/${contactId}/reply-image`, {
+    method: "POST",
+    headers: getAuthHeader(),
+    body: form,
+  });
+  return parseJson(response, "No se pudo enviar la foto.");
+};
+/** Chat en vivo: id del último mensaje guardado. Si cambia, hay algo nuevo que cargar. */
+export const getWaConversationsPulse = () => get("/conversations/pulse", {}, "No se pudo consultar si hay mensajes nuevos.");
 export const setWaBotPaused = (contactId, paused) =>
   send("POST", `/conversations/${contactId}/bot`, { paused }, "No se pudo cambiar el bot.");
 
@@ -179,7 +193,7 @@ export const WA_PURPOSE_LABEL = {
   CAMPANA: "Campaña",
   CHATBOT: "Chatbot",
   MANUAL: "Asesor",
-  ASESORA_APP: "Asesora (app)",
+  ASESORA_APP: "Asesor (app)",
   ENTRANTE: "Cliente",
 };
 

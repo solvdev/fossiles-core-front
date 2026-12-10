@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaThread, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
@@ -12,15 +12,48 @@ const bubbleKind = (m) => {
   if (m.msg_type === "NOTE") return { cls: "note", who: "Nota interna · el cliente no la ve" };
   if (m.purpose === "CHATBOT") return { cls: "bot", who: "Asistente IA" };
   if (m.purpose === "MANUAL") return { cls: "agent", who: "Asesor" };
-  if (m.purpose === "ASESORA_APP") return { cls: "agent", who: "Asesora · desde la app de WhatsApp" };
+  if (m.purpose === "ASESORA_APP") return { cls: "agent", who: "Asesor · desde la app de WhatsApp" };
   return { cls: "auto", who: `Plantilla automática · ${WA_PURPOSE_LABEL[m.purpose] || m.purpose}` };
 };
 
-/** ¿Una asesora contestó hace poco y el bot está callado en ese chat? Devuelve la hora hasta la que calla. */
+/** ¿Un asesor contestó hace poco y el bot está callado en ese chat? Devuelve la hora hasta la que calla. */
 const advisorPauseUntil = (c) => {
   if (!c || c.bot_paused || !c.bot_paused_until) return null;
   const until = new Date(c.bot_paused_until);
   return until > new Date() ? until : null;
+};
+
+/** El sistema guarda «[El cliente envió una foto] pie»: con la foto a la vista solo hace falta el pie. */
+const withoutMediaNote = (body) => String(body || "").replace(/^\[[^\]]*envió[^\]]*\]\s*/, "");
+
+/** Vista corta del último mensaje en la bandeja. */
+const lastPreview = (c) => {
+  if (c.last_type !== "IMAGE") return c.last_body;
+  const caption = withoutMediaNote(c.last_body);
+  return `📷 Foto${caption ? ` · ${caption}` : ""}`;
+};
+
+const MAX_SIDE = 2000;
+
+/**
+ * WhatsApp solo acepta JPG y PNG de hasta 5 MB. Lo que ya cumple va tal cual; lo demás (WEBP, fotos muy pesadas) se
+ * convierte a JPG en el navegador.
+ */
+const prepareImage = async (file) => {
+  const ok = file.type === "image/jpeg" || file.type === "image/png";
+  if (ok && file.size <= 4 * 1024 * 1024) return file;
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  if (!blob) throw new Error("No se pudo preparar la foto.");
+  return new File([blob], "foto.jpg", { type: "image/jpeg" });
 };
 
 const hhmm = (d) => d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
@@ -37,26 +70,65 @@ function WaConversationsTab({ onChange }) {
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [photo, setPhoto] = useState(null);
   const bottomRef = useRef(null);
+  const fileRef = useRef(null);
+  const liveRef = useRef({});
 
-  const loadList = async () => {
-    setLoading(true);
+  // silent: recarga de fondo del chat en vivo (sin girar el botón ni mostrar error si falla una vuelta).
+  const loadList = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       setList((await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined })) || []);
     } catch (err) {
-      showError(err.message);
+      if (!silent) showError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
-  const loadThread = async (contactId) => {
+  const loadThread = async (contactId, silent = false) => {
     try {
-      setThread(await getWaThread(contactId));
+      const data = await getWaThread(contactId);
+      // Si mientras tanto se abrió otro chat, esta respuesta ya no va.
+      if (liveRef.current.selected === contactId) setThread(data);
     } catch (err) {
-      showError(err.message);
+      if (!silent) showError(err.message);
     }
   };
+
+  liveRef.current = { selected, loadList, loadThread };
+
+  // Chat en vivo: cada 2 s se pregunta por el id del último mensaje; solo si cambió se recargan la bandeja y el chat
+  // abierto. Con la pestaña del navegador oculta no se consulta.
+  useEffect(() => {
+    let lastId = null;
+    let busy = false;
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const pulse = await getWaConversationsPulse();
+        const id = Number(pulse?.lastId || 0);
+        if (lastId !== null && id !== lastId) {
+          const live = liveRef.current;
+          live.loadList(true);
+          if (live.selected) live.loadThread(live.selected, true);
+        }
+        lastId = id;
+      } catch (err) {
+        // una vuelta fallida no importa: la siguiente lo intenta de nuevo
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(tick, 2000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
 
   useEffect(() => {
     loadList();
@@ -64,21 +136,51 @@ function WaConversationsTab({ onChange }) {
 
   useEffect(() => {
     if (!selected) return undefined;
+    setThread(null);
+    setPhoto(null);
     loadThread(selected);
-    const timer = setInterval(() => loadThread(selected), 10000);
+    // Los cambios de estado (entregado, leído) no crean mensaje: se refrescan aparte, más despacio.
+    const timer = setInterval(() => loadThread(selected, true), 10000);
     return () => clearInterval(timer);
   }, [selected]);
+
+  useEffect(() => () => {
+    if (photo?.preview) URL.revokeObjectURL(photo.preview);
+  }, [photo]);
+
+  const attach = async (file) => {
+    if (!file) return;
+    if (!String(file.type).startsWith("image/")) {
+      showWarning("Solo se pueden mandar fotos (JPG o PNG).");
+      return;
+    }
+    try {
+      const ready = await prepareImage(file);
+      setPhoto({ file: ready, preview: URL.createObjectURL(ready) });
+    } catch (err) {
+      showError("No se pudo leer esa foto. Prueba con un JPG o PNG.");
+    }
+  };
+
+  // Pegar una captura o una foto copiada (Ctrl+V) la adjunta, como en WhatsApp Web.
+  const onPaste = (e) => {
+    const item = Array.from(e.clipboardData?.items || []).find((i) => i.kind === "file" && i.type.startsWith("image/"));
+    if (!item) return;
+    e.preventDefault();
+    attach(item.getAsFile());
+  };
 
   useEffect(() => {
     if (bottomRef.current) bottomRef.current.scrollIntoView({ block: "end" });
   }, [thread?.messages?.length]);
 
   const send = async () => {
-    if (!text.trim() || !selected) return;
+    if ((!text.trim() && !photo) || !selected || sending) return;
     setSending(true);
     try {
-      setThread(await replyWaThread(selected, text.trim()));
+      setThread(photo ? await replyWaImage(selected, photo.file, text.trim()) : await replyWaThread(selected, text.trim()));
       setText("");
+      setPhoto(null);
       loadList();
     } catch (err) {
       showError(err.message);
@@ -143,13 +245,13 @@ function WaConversationsTab({ onChange }) {
     : thread.sendBlocked
       ? { tone: "warn", text: `${thread.sendBlocked}: el bot no le contesta y desde aquí tampoco se le puede escribir.` }
       : social && !thread.windowOpen && thread.humanWindowOpen
-      ? { tone: "warn", text: "Pasaron más de 24 h: el bot ya no puede contestar. Como asesora puedes escribirle hasta 7 días después de su último mensaje (si Meta aprobó el permiso Human Agent)." }
+      ? { tone: "warn", text: "Pasaron más de 24 h: el bot ya no puede contestar. Como asesor puedes escribirle hasta 7 días después de su último mensaje (si Meta aprobó el permiso Human Agent)." }
       : social && !thread.windowOpen
       ? { tone: "", text: "Pasaron más de 7 días desde el último mensaje del cliente: Meta ya no deja escribirle por esta red." }
       : !thread.windowOpen
       ? { tone: "", text: "Pasaron más de 24 h desde el último mensaje del cliente: Meta solo deja escribirle con una plantilla (campaña)." }
       : advisorUntil
-        ? { tone: "warn", text: `Una asesora contestó: el bot no responde en este chat hasta las ${hhmm(advisorUntil)}. Ventana de 24 h abierta.` }
+        ? { tone: "warn", text: `Un asesor contestó: el bot no responde en este chat hasta las ${hhmm(advisorUntil)}. Ventana de 24 h abierta.` }
       : paused
         ? { tone: "warn", text: "Bot pausado: solo responde el asesor. Ventana de 24 h abierta." }
         : { tone: "ok", text: "El asistente responde solo. Ventana de 24 h abierta: también puedes escribir como asesor." };
@@ -185,7 +287,7 @@ function WaConversationsTab({ onChange }) {
           {visible.map((c) => {
             const tags = splitWaTags(c.tags);
             const advisor = tags.includes("REQUIERE_ASESOR");
-            const state = c.blocked_at ? "Bloqueado" : advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesora atendiendo" : "Bot";
+            const state = c.blocked_at ? "Bloqueado" : advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesor atendiendo" : "Bot";
             return (
               <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""}`}
                 aria-current={selected === c.id ? "true" : undefined} onClick={() => setSelected(c.id)}>
@@ -193,7 +295,7 @@ function WaConversationsTab({ onChange }) {
                   <span className="n">{c.name || formatWaPhone(c.phone)}</span>
                   <span className="time">{formatWaShort(c.last_at)}</span>
                 </span>
-                <span className="p">{c.last_direction === "OUT" ? "Tú: " : ""}{c.last_body}</span>
+                <span className="p">{c.last_direction === "OUT" ? "Tú: " : ""}{lastPreview(c)}</span>
                 <span className="pills">
                   <span className={`wa-pill ${waNetworkOf(c.phone) === "WHATSAPP" ? "" : "info"}`}>{waChannelLabel(c.last_channel)}</span>
                   <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
@@ -239,11 +341,16 @@ function WaConversationsTab({ onChange }) {
                     {m.msg_type === "CATALOGO" && <span className="wa-pill">Catálogo de WhatsApp</span>}
                     {(m.msg_type === "MENU" || m.msg_type === "CATALOGO") && <WaMenuImage messageId={m.id} />}
                     {m.msg_type === "IMAGE" && m.template_params && (
-                      <a className="wa-photo" href={m.template_params} target="_blank" rel="noopener noreferrer">
-                        <img src={m.template_params} alt={m.body || "Foto enviada"} loading="lazy" />
+                      <a className={`wa-photo ${m.purpose === "CHATBOT" ? "" : "full"}`} href={m.template_params} target="_blank"
+                        rel="noopener noreferrer" title="Abrir la foto en grande">
+                        <img src={m.template_params} alt={withoutMediaNote(m.body) || (m.direction === "IN" ? "Foto del cliente" : "Foto enviada")} loading="lazy" />
                       </a>
                     )}
-                    <span className="txt">{m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}</span>
+                    <span className="txt">
+                      {m.msg_type === "IMAGE" && m.template_params
+                        ? withoutMediaNote(m.body)
+                        : m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}
+                    </span>
                     <span className="meta">
                       {formatWaDate(m.sent_at || m.scheduled_at || m.created_at)}
                       {m.direction === "OUT" ? ` · ${WA_STATUS_LABEL[m.status] || m.status}` : ""}
@@ -256,13 +363,30 @@ function WaConversationsTab({ onChange }) {
             </div>
             {canWrite && (
               <div className="wa-thread-input">
+                {photo && (
+                  <div className="wa-attach">
+                    <img src={photo.preview} alt="Foto por enviar" />
+                    <span>Foto lista para enviar. Lo que escribas va como pie de foto.</span>
+                    <button type="button" className="wa-btn" onClick={() => setPhoto(null)} disabled={sending}>Quitar</button>
+                  </div>
+                )}
+                <input ref={fileRef} type="file" accept="image/*" hidden
+                  onChange={(e) => {
+                    attach(e.target.files?.[0]);
+                    e.target.value = "";
+                  }} />
+                <button type="button" className="wa-btn" onClick={() => fileRef.current?.click()} disabled={sending}
+                  title="Adjuntar una foto (también puedes pegarla con Ctrl+V)">
+                  📷 Foto
+                </button>
                 <label htmlFor="wa-reply" className="wa-sr">Responder</label>
                 <Input
                   id="wa-reply"
                   type="textarea"
                   rows={2}
                   value={text}
-                  placeholder="Escribe como asesor… (Enter envía, Shift+Enter nueva línea)"
+                  placeholder={photo ? "Pie de foto (opcional)… Enter envía" : "Escribe como asesor… (Enter envía, Shift+Enter nueva línea)"}
+                  onPaste={onPaste}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
@@ -271,7 +395,7 @@ function WaConversationsTab({ onChange }) {
                     }
                   }}
                 />
-                <button type="button" className="wa-btn primary" onClick={send} disabled={sending || !text.trim()}>
+                <button type="button" className="wa-btn primary" onClick={send} disabled={sending || (!text.trim() && !photo)}>
                   {sending ? <Spinner size="sm" /> : "Enviar"}
                 </button>
               </div>
