@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
 import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
+import WaEmojiPicker from "./WaEmojiPicker";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
 const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Facebook", "Instagram", "Bloqueados"];
@@ -82,6 +83,7 @@ function WaConversationsTab({ onChange }) {
   const photosRef = useRef([]);
   const bottomRef = useRef(null);
   const fileRef = useRef(null);
+  const replyRef = useRef(null);
   const liveRef = useRef({});
 
   // silent: recarga de fondo del chat en vivo (sin girar el botón ni mostrar error si falla una vuelta).
@@ -189,6 +191,21 @@ function WaConversationsTab({ onChange }) {
     }
     if (failed) showError(failed === 1 ? "No se pudo leer una foto. Prueba con un JPG o PNG." : `No se pudieron leer ${failed} fotos. Prueba con JPG o PNG.`);
     if (added.length) setPhotos((list) => [...list, ...added]);
+  };
+
+  // El emoji entra donde está el cursor (o reemplaza lo seleccionado) y el cursor queda después de él.
+  const addEmoji = (emoji) => {
+    const box = replyRef.current;
+    const start = box ? box.selectionStart : text.length;
+    const end = box ? box.selectionEnd : text.length;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    if (box) {
+      const at = start + emoji.length;
+      requestAnimationFrame(() => {
+        box.focus();
+        box.setSelectionRange(at, at);
+      });
+    }
   };
 
   // Pegar capturas o fotos copiadas (Ctrl+V) las adjunta, como en WhatsApp Web.
@@ -437,9 +454,11 @@ function WaConversationsTab({ onChange }) {
                   title="Adjuntar una o varias fotos (también puedes pegarlas con Ctrl+V)">
                   📷 Fotos
                 </button>
+                <WaEmojiPicker onPick={addEmoji} disabled={sending} />
                 <label htmlFor="wa-reply" className="wa-sr">Responder</label>
                 <Input
                   id="wa-reply"
+                  innerRef={replyRef}
                   type="textarea"
                   rows={2}
                   value={text}

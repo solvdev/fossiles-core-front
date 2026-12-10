@@ -184,6 +184,12 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-attach { flex: 1 1 100%; display: flex; align-items: center; gap: 10px; background: var(--wa-line-soft); border: 1px solid var(--wa-line); border-radius: 10px; padding: 8px; font-size: 13px; color: var(--wa-muted); }
 .wa-attach img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--wa-line); background: #fff; }
 .wa-attach span { flex: 1; }
+.wa-emoji { position: relative; }
+.wa-emoji-pop { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; width: 320px; max-width: 80vw; max-height: 300px; overflow: auto; background: #fff; border: 1px solid var(--wa-line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); padding: 10px; }
+.wa-emoji-title { font-size: 11px; font-weight: 600; color: var(--wa-muted); margin: 6px 0 4px; }
+.wa-emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.wa-emoji-grid button { border: 0; background: none; font-size: 22px; line-height: 1; padding: 5px 0; border-radius: 8px; cursor: pointer; }
+.wa-emoji-grid button:hover, .wa-emoji-grid button:focus-visible { background: var(--wa-line-soft); outline: none; }
 .wa-attach-list { display: flex; flex-wrap: wrap; gap: 6px; max-width: 60%; }
 .wa-attach-item { position: relative; }
 .wa-attach-item button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--wa-line); background: #fff; color: var(--wa-ink); font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
