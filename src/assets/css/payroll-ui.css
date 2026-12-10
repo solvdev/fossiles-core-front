@@ -277,3 +277,20 @@
 .pl-quincena__grid strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 .pl-quincena__grid small { font-size: 11px; color: #8a9099; }
 .pl-quincena__empty { color: #6c757d; font-size: 13px; }
+
+/* Edición rápida de empleados (autoguardado por casilla) */
+.pl-qe__hint { padding: 8px 14px; font-size: 13px; color: #5b6470; background: #f7f9fa; border-bottom: 1px solid #e3e6e8; }
+.pl-qe td { padding: 4px 6px; }
+.pl-qe th { white-space: nowrap; }
+.pl-qe .c { text-align: center; }
+.pl-qe__in { width: 100%; border: 1px solid transparent; border-radius: 4px; padding: 5px 7px; background: transparent; font: inherit; color: inherit; }
+.pl-qe__in.r { text-align: right; font-variant-numeric: tabular-nums; }
+.pl-qe__in:hover { border-color: #d5dadf; background: #fff; }
+.pl-qe__in:focus { border-color: #2c7be5; background: #fff; outline: 2px solid rgba(44, 123, 229, .2); }
+.pl-qe__calc { white-space: nowrap; color: #5b6470; background: #fafbfc; }
+.pl-qe__off { opacity: .6; }
+.pl-qe__st { min-width: 96px; font-size: 12px; white-space: nowrap; }
+.pl-qe__st small { display: block; white-space: normal; max-width: 180px; }
+.pl-qe__st--saving { color: #8a9099; }
+.pl-qe__st--saved { color: #1d7a3b; }
+.pl-qe__st--error { color: #c0392b; }
