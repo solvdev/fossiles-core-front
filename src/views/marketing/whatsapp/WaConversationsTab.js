@@ -34,6 +34,8 @@ const lastPreview = (c) => {
 };
 
 const MAX_SIDE = 2000;
+/** Fotos por envío: cada una sale como un mensaje aparte. */
+const MAX_PHOTOS = 10;
 
 /**
  * WhatsApp solo acepta JPG y PNG de hasta 5 MB. Lo que ya cumple va tal cual; lo demás (WEBP, fotos muy pesadas) se
@@ -70,7 +72,9 @@ function WaConversationsTab({ onChange }) {
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [photo, setPhoto] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [progress, setProgress] = useState("");
+  const photosRef = useRef([]);
   const bottomRef = useRef(null);
   const fileRef = useRef(null);
   const liveRef = useRef({});
@@ -137,37 +141,59 @@ function WaConversationsTab({ onChange }) {
   useEffect(() => {
     if (!selected) return undefined;
     setThread(null);
-    setPhoto(null);
+    clearPhotos();
     loadThread(selected);
     // Los cambios de estado (entregado, leído) no crean mensaje: se refrescan aparte, más despacio.
     const timer = setInterval(() => loadThread(selected, true), 10000);
     return () => clearInterval(timer);
   }, [selected]);
 
-  useEffect(() => () => {
-    if (photo?.preview) URL.revokeObjectURL(photo.preview);
-  }, [photo]);
+  photosRef.current = photos;
 
-  const attach = async (file) => {
-    if (!file) return;
-    if (!String(file.type).startsWith("image/")) {
-      showWarning("Solo se pueden mandar fotos (JPG o PNG).");
-      return;
-    }
-    try {
-      const ready = await prepareImage(file);
-      setPhoto({ file: ready, preview: URL.createObjectURL(ready) });
-    } catch (err) {
-      showError("No se pudo leer esa foto. Prueba con un JPG o PNG.");
-    }
+  const removePhoto = (id) => {
+    setPhotos((list) => {
+      const gone = list.find((p) => p.id === id);
+      if (gone) URL.revokeObjectURL(gone.preview);
+      return list.filter((p) => p.id !== id);
+    });
   };
 
-  // Pegar una captura o una foto copiada (Ctrl+V) la adjunta, como en WhatsApp Web.
+  const clearPhotos = () => {
+    photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview));
+    setPhotos([]);
+  };
+
+  // Al salir de la pantalla se sueltan las vistas previas que quedaron.
+  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
+
+  /** Adjunta una o varias fotos (hasta MAX_PHOTOS en total); cada una se manda como un mensaje. */
+  const attach = async (files) => {
+    const images = (files || []).filter((f) => f && String(f.type).startsWith("image/"));
+    if (images.length < (files || []).length) showWarning("Solo se pueden mandar fotos (JPG o PNG).");
+    const room = MAX_PHOTOS - photosRef.current.length;
+    if (images.length > room) showWarning(`Se pueden mandar hasta ${MAX_PHOTOS} fotos a la vez.`);
+    const added = [];
+    let failed = 0;
+    for (const file of images.slice(0, Math.max(0, room))) {
+      try {
+        const ready = await prepareImage(file);
+        added.push({ id: `${Date.now()}-${Math.random()}`, file: ready, preview: URL.createObjectURL(ready) });
+      } catch (err) {
+        failed += 1;
+      }
+    }
+    if (failed) showError(failed === 1 ? "No se pudo leer una foto. Prueba con un JPG o PNG." : `No se pudieron leer ${failed} fotos. Prueba con JPG o PNG.`);
+    if (added.length) setPhotos((list) => [...list, ...added]);
+  };
+
+  // Pegar capturas o fotos copiadas (Ctrl+V) las adjunta, como en WhatsApp Web.
   const onPaste = (e) => {
-    const item = Array.from(e.clipboardData?.items || []).find((i) => i.kind === "file" && i.type.startsWith("image/"));
-    if (!item) return;
+    const files = Array.from(e.clipboardData?.items || [])
+      .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+      .map((i) => i.getAsFile());
+    if (files.length === 0) return;
     e.preventDefault();
-    attach(item.getAsFile());
+    attach(files);
   };
 
   useEffect(() => {
@@ -175,16 +201,28 @@ function WaConversationsTab({ onChange }) {
   }, [thread?.messages?.length]);
 
   const send = async () => {
-    if ((!text.trim() && !photo) || !selected || sending) return;
+    const queue = photos;
+    if ((!text.trim() && queue.length === 0) || !selected || sending) return;
     setSending(true);
     try {
-      setThread(photo ? await replyWaImage(selected, photo.file, text.trim()) : await replyWaThread(selected, text.trim()));
-      setText("");
-      setPhoto(null);
-      loadList();
+      if (queue.length === 0) {
+        setThread(await replyWaThread(selected, text.trim()));
+        setText("");
+      }
+      // Varias fotos: una por mensaje y en orden; el texto va como pie de la primera. Si una falla, las que faltan
+      // se quedan adjuntas para reintentar.
+      for (let i = 0; i < queue.length; i += 1) {
+        if (queue.length > 1) setProgress(`${i + 1}/${queue.length}`);
+        const data = await replyWaImage(selected, queue[i].file, i === 0 ? text.trim() : "");
+        if (liveRef.current.selected === selected) setThread(data);
+        removePhoto(queue[i].id);
+        if (i === 0) setText("");
+      }
+      loadList(true);
     } catch (err) {
       showError(err.message);
     } finally {
+      setProgress("");
       setSending(false);
     }
   };
@@ -363,21 +401,36 @@ function WaConversationsTab({ onChange }) {
             </div>
             {canWrite && (
               <div className="wa-thread-input">
-                {photo && (
+                {photos.length > 0 && (
                   <div className="wa-attach">
-                    <img src={photo.preview} alt="Foto por enviar" />
-                    <span>Foto lista para enviar. Lo que escribas va como pie de foto.</span>
-                    <button type="button" className="wa-btn" onClick={() => setPhoto(null)} disabled={sending}>Quitar</button>
+                    <div className="wa-attach-list">
+                      {photos.map((p, i) => (
+                        <div key={p.id} className="wa-attach-item">
+                          <img src={p.preview} alt={`Foto ${i + 1} por enviar`} />
+                          <button type="button" onClick={() => removePhoto(p.id)} disabled={sending}
+                            aria-label={`Quitar la foto ${i + 1}`} title="Quitar">×</button>
+                        </div>
+                      ))}
+                    </div>
+                    <span>
+                      {photos.length === 1
+                        ? "1 foto lista. Lo que escribas va como pie de foto."
+                        : `${photos.length} fotos listas: salen una por mensaje. Lo que escribas va con la primera.`}
+                    </span>
+                    {photos.length > 1 && (
+                      <button type="button" className="wa-btn" onClick={clearPhotos} disabled={sending}>Quitar todas</button>
+                    )}
                   </div>
                 )}
-                <input ref={fileRef} type="file" accept="image/*" hidden
+                <input ref={fileRef} type="file" accept="image/*" multiple hidden
                   onChange={(e) => {
-                    attach(e.target.files?.[0]);
+                    attach(Array.from(e.target.files || []));
                     e.target.value = "";
                   }} />
-                <button type="button" className="wa-btn" onClick={() => fileRef.current?.click()} disabled={sending}
-                  title="Adjuntar una foto (también puedes pegarla con Ctrl+V)">
-                  📷 Foto
+                <button type="button" className="wa-btn" onClick={() => fileRef.current?.click()}
+                  disabled={sending || photos.length >= MAX_PHOTOS}
+                  title="Adjuntar una o varias fotos (también puedes pegarlas con Ctrl+V)">
+                  📷 Fotos
                 </button>
                 <label htmlFor="wa-reply" className="wa-sr">Responder</label>
                 <Input
@@ -385,7 +438,7 @@ function WaConversationsTab({ onChange }) {
                   type="textarea"
                   rows={2}
                   value={text}
-                  placeholder={photo ? "Pie de foto (opcional)… Enter envía" : "Escribe como asesor… (Enter envía, Shift+Enter nueva línea)"}
+                  placeholder={photos.length > 0 ? "Pie de foto (opcional)… Enter envía" : "Escribe como asesor… (Enter envía, Shift+Enter nueva línea)"}
                   onPaste={onPaste}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
@@ -395,8 +448,8 @@ function WaConversationsTab({ onChange }) {
                     }
                   }}
                 />
-                <button type="button" className="wa-btn primary" onClick={send} disabled={sending || (!text.trim() && !photo)}>
-                  {sending ? <Spinner size="sm" /> : "Enviar"}
+                <button type="button" className="wa-btn primary" onClick={send} disabled={sending || (!text.trim() && photos.length === 0)}>
+                  {sending ? (progress || <Spinner size="sm" />) : photos.length > 1 ? `Enviar ${photos.length}` : "Enviar"}
                 </button>
               </div>
             )}
