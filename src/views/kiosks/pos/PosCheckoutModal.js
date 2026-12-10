@@ -73,7 +73,6 @@ function PosCheckoutModal({
   wa = null,
 }) {
   const [paymentMethod, setPaymentMethod] = useState("EFECTIVO");
-  const [whatsappOffers, setWhatsappOffers] = useState(false);
   useEffect(() => {
     if (typeof onPaymentMethodChange === "function") {
       onPaymentMethodChange(isOpen ? paymentMethod : null);
@@ -179,7 +178,6 @@ function PosCheckoutModal({
     setWhatsappGender("");
     setWhatsappBirthDay("");
     setWhatsappBirthMonth("");
-    setWhatsappOffers(false);
     setInvoiceContactError("");
     setTaxLookupError("");
     setRequestInvoice(false);
@@ -444,7 +442,7 @@ function PosCheckoutModal({
       // El cumpleaños solo viaja completo: día y mes.
       whatsappBirthDay: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthDay) : null,
       whatsappBirthMonth: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthMonth) : null,
-      whatsappOffers: Boolean(wa?.active && whatsappOffers && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
+      whatsappOffers: Boolean(wa?.active && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
     });
@@ -643,18 +641,6 @@ function PosCheckoutModal({
                       Al certificar, el cliente recibe por WhatsApp su factura y su garantía de {wa.warrantyMonths} meses.
                     </div>
                   )}
-                  <label className="small d-flex align-items-start mb-0 mt-1" style={{ gap: 8, color: "#245e49", cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={whatsappOffers}
-                      onChange={(e) => setWhatsappOffers(e.target.checked)}
-                      disabled={saving}
-                      style={{ marginTop: 3 }}
-                    />
-                    <span>
-                      <strong>El cliente quiere recibir ofertas por WhatsApp.</strong> Pregúntale antes de marcar.
-                    </span>
-                  </label>
                 </div>
               </div>
               <div className="d-flex flex-wrap mt-2" style={{ gap: 16 }}>

@@ -7,6 +7,7 @@ import {
   getWaSettings,
   getWaWarranties,
   lookupWaCategories,
+  lookupWaKiosks,
   lookupWaProducts,
   saveWaRule,
   saveWaSettings,
@@ -31,6 +32,7 @@ const CFG_KEYS = [
   "INVOICE_TEMPLATE_LANG",
   "WARRANTY_MONTHS",
   "KIOSK_HOURS",
+  "KIOSK_PILOT_IDS",
   "CROSS_SELL_ENABLED",
   "CROSS_SELL_DELAY_DAYS",
   "CROSS_SELL_SEND_HOUR",
@@ -195,6 +197,7 @@ function WaKioskTab() {
   const [form, setForm] = useState(null);
   const [cfg, setCfg] = useState({});
   const [savingCfg, setSavingCfg] = useState(false);
+  const [kiosks, setKiosks] = useState([]);
 
   const pickCfg = (res) => {
     const values = res?.values || {};
@@ -207,7 +210,14 @@ function WaKioskTab() {
 
   const load = async () => {
     try {
-      const [r, c, w, s] = await Promise.all([getWaRules(), lookupWaCategories(), getWaWarranties(""), getWaSettings()]);
+      const [r, c, w, s, k] = await Promise.all([
+        getWaRules(),
+        lookupWaCategories(),
+        getWaWarranties(""),
+        getWaSettings(),
+        lookupWaKiosks(),
+      ]);
+      setKiosks(k || []);
       setRules(r || []);
       setCategories(c || []);
       setWarranties(w || []);
@@ -342,6 +352,15 @@ function WaKioskTab() {
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
+  const pilotIds = String(cfg.KIOSK_PILOT_IDS || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const togglePilot = (id) => {
+    const key = String(id);
+    const next = pilotIds.includes(key) ? pilotIds.filter((x) => x !== key) : [...pilotIds, key];
+    setCfg({ ...cfg, KIOSK_PILOT_IDS: next.join(",") });
+  };
   const kv = (k) => ({ value: cfg[k] ?? "", onChange: (e) => setCfg({ ...cfg, [k]: e.target.value }) });
   const on = (k) => String(cfg[k]) === "true";
   const flip = (k) => setCfg({ ...cfg, [k]: on(k) ? "false" : "true" });
@@ -480,6 +499,28 @@ function WaKioskTab() {
             <div className="wa-hint">
               Apagado: se aplica lo que dé más descuento (la promoción o el código). El descuento sale por línea en la factura.
               Por ahora solo se aplica en kioscos; en ventas en línea el bot lo reconoce pero no lo descuenta.
+            </div>
+            <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
+              {savingCfg ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+
+          <div className="wa-card wa-stack mt-3">
+            <h2 className="wa-card-title">Kioscos habilitados</h2>
+            <div className="d">
+              Solo en estos kioscos el cobro pide el celular para WhatsApp y se crean garantía, código y mensajes. Sin
+              ninguno marcado funciona en todos.
+            </div>
+            <div className="small" style={{ fontWeight: 600 }}>
+              {pilotIds.length === 0 ? "Hoy: todos los kioscos" : `Hoy: ${pilotIds.length} kiosco(s)`}
+            </div>
+            <div style={{ maxHeight: 240, overflowY: "auto" }}>
+              {kiosks.map((k) => (
+                <label key={k.id} className="small d-flex align-items-center mb-1" style={{ gap: 8, cursor: "pointer" }}>
+                  <input type="checkbox" checked={pilotIds.includes(String(k.id))} onChange={() => togglePilot(k.id)} />
+                  <span>{k.name}</span>
+                </label>
+              ))}
             </div>
             <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
               {savingCfg ? "Guardando…" : "Guardar"}

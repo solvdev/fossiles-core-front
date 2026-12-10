@@ -485,7 +485,8 @@ export const searchCustomerCodes = async (q) => {
 };
 
 /** Reglas vigentes del descuento con código de cliente. */
-export const getCustomerCodeRules = async () => {
-  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/rules`, { headers: headers() });
+export const getCustomerCodeRules = async (kioskLocationId) => {
+  const query = kioskLocationId ? `?kioskLocationId=${encodeURIComponent(kioskLocationId)}` : "";
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/rules${query}`, { headers: headers() });
   return parseJson(response, "No se pudieron cargar las reglas del código.");
 };

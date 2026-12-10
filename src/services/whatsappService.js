@@ -136,6 +136,7 @@ export const deleteWaProductPhoto = (id) => send("DELETE", `/product-photos/phot
 export const lookupWaProducts = (q, categoryId) =>
   get("/lookup/products", categoryId ? { q, categoryId } : { q }, "No se pudieron buscar productos.");
 export const lookupWaCategories = () => get("/lookup/categories", {}, "No se pudieron cargar las categorías.");
+export const lookupWaKiosks = () => get("/lookup/kiosks", {}, "No se pudieron cargar los kioscos.");
 
 // Campañas
 export const getWaCampaigns = () => get("/campaigns", {}, "No se pudieron cargar las campañas.");
