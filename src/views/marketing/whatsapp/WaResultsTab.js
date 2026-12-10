@@ -19,8 +19,8 @@ const PURPOSE = {
   REMARKETING: { label: "Oferta «combina con»", hint: "Oferta automática días después de la compra." },
   CAMPANA: { label: "Campañas", hint: "Mensajes masivos por etiquetas." },
   CHATBOT: { label: "Chatbot", hint: "El bot le contestó." },
-  MANUAL: { label: "Asesoras (sistema)", hint: "Una asesora le escribió desde esta pantalla." },
-  ASESORA_APP: { label: "Asesoras (app)", hint: "Una asesora le escribió desde la app de WhatsApp Business." },
+  MANUAL: { label: "Asesores (sistema)", hint: "Un asesor le escribió desde esta pantalla." },
+  ASESORA_APP: { label: "Asesores (app)", hint: "Un asesor le escribió desde la app de WhatsApp Business." },
 };
 const ORDER = ["FACTURA", "REMARKETING", "CAMPANA", "CHATBOT", "MANUAL", "ASESORA_APP"];
 

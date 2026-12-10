@@ -272,7 +272,7 @@ function WaSettingsTab({ onSaved }) {
     ["redes", "Facebook e Instagram", fbOn || igOn ? [fbOn && "Messenger", igOn && "Instagram"].filter(Boolean).join(" y ") : "Apagado",
       fbOn || igOn ? "ok" : ""],
     ["respuestas", "Lo que dice el bot", "Tienda, pedido y temas", ""],
-    ["reglas", "Reglas del bot", "Qué ofrece y cuándo pasa a asesora", ""],
+    ["reglas", "Reglas del bot", "Qué ofrece y cuándo pasa a asesor", ""],
     ["probar", "Probar el bot", "Chat de prueba", ""],
     ["pruebas", "Pruebas del bot", "Preguntas difíciles guardadas", ""],
   ];
@@ -439,7 +439,7 @@ function WaSettingsTab({ onSaved }) {
 
           {current === "ia" && (
             <Panel title="Asistente con IA" help="Contesta en el PBX de venta en línea y las respuestas a campañas, con productos, precios, compras y garantías del sistema.">
-              <Block title="Encendido" help="Apagado, los mensajes quedan para que los conteste una asesora.">
+              <Block title="Encendido" help="Apagado, los mensajes quedan para que los conteste un asesor.">
                 <div className="wa-switch-row" style={{ justifyContent: "flex-start" }}>
                   <button type="button" className={`wa-switch ${aiOn ? "is-on" : ""}`} aria-pressed={aiOn} aria-label="Asistente encendido"
                     onClick={() => change("AI_ENABLED", aiOn ? "false" : "true")} />
@@ -493,7 +493,7 @@ function WaSettingsTab({ onSaved }) {
                 </div>
               </Block>
 
-              <Block title="Cuándo pasa a una asesora" help="Cuánto recuerda de la conversación y qué palabras del cliente lo pasan a una persona.">
+              <Block title="Cuándo pasa a un asesor" help="Cuánto recuerda de la conversación y qué palabras del cliente lo pasan a una persona.">
                 <div className="wa-grid">
                   <div className="wa-field">
                     <label htmlFor="wa-s-mh">Mensajes de historial</label>
@@ -506,10 +506,10 @@ function WaSettingsTab({ onSaved }) {
                   <div className="wa-field">
                     <label htmlFor="wa-s-lim">Respuestas máximas por cliente en una hora</label>
                     <Input id="wa-s-lim" type="number" min={0} max={500} {...bind("AI_MAX_REPLIES_PER_HOUR")} />
-                    <span className="wa-hint">Al llegar, el bot se pausa para ese cliente y pasa a una asesora (etiqueta LIMITE_BOT). 0 = sin límite.</span>
+                    <span className="wa-hint">Al llegar, el bot se pausa para ese cliente y pasa a un asesor (etiqueta LIMITE_BOT). 0 = sin límite.</span>
                   </div>
                   <div className="wa-field">
-                    <label htmlFor="wa-s-ap">Minutos que el bot se calla cuando contesta una asesora</label>
+                    <label htmlFor="wa-s-ap">Minutos que el bot se calla cuando contesta un asesor</label>
                     <Input id="wa-s-ap" type="number" min={0} max={1440} {...bind("ADVISOR_PAUSE_MINUTES")} />
                     <span className="wa-hint">
                       Cuenta lo que contestan desde el sistema y desde la app de WhatsApp Business (en Meta hay que suscribir
@@ -575,7 +575,7 @@ function WaSettingsTab({ onSaved }) {
                   <div className="wa-field">
                     <label htmlFor="wa-s-appid">Id de la app de Meta</label>
                     <Input id="wa-s-appid" {...bind("SOCIAL_APP_ID")} inputMode="numeric" />
-                    <span className="wa-hint">Sirve para no confundir lo que manda el sistema con lo que manda una asesora.</span>
+                    <span className="wa-hint">Sirve para no confundir lo que manda el sistema con lo que manda un asesor.</span>
                   </div>
                 </div>
                 <Secret id="wa-s-ptok" k="SOCIAL_PAGE_TOKEN" label="Token de la página" values={values} secretsSet={secretsSet}
@@ -720,7 +720,7 @@ function WaSettingsTab({ onSaved }) {
 
           {current === "reglas" && (
             <Panel title="Reglas del bot"
-              help="Reglas que crea Marketing sin subir el sistema: qué productos no se ofrecen, cómo se nombran, qué colores se fabrican, qué kioscos cuentan, cuándo pasar a una asesora e instrucciones extra. Se guardan una por una y el bot las usa desde ya.">
+              help="Reglas que crea Marketing sin subir el sistema: qué productos no se ofrecen, cómo se nombran, qué colores se fabrican, qué kioscos cuentan, cuándo pasar a un asesor e instrucciones extra. Se guardan una por una y el bot las usa desde ya.">
               <WaBotRules />
             </Panel>
           )}
