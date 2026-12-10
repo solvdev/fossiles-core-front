@@ -37,6 +37,9 @@ const ENTRECUEROS_PAYMENT_METHODS = [
   { value: "MIXTO", label: "Mixto" },
 ];
 
+const WA_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const WA_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 function PosCheckoutModal({
   isOpen,
   onClose,
@@ -61,8 +64,16 @@ function PosCheckoutModal({
   onPaymentMethodChange,
   promotionHints = [],
   estimatingDiscount = false,
+  /** Código de cliente (garantía de una compra anterior): descuento solo con el mismo celular. */
+  customerCode = "",
+  onCustomerCodeChange,
+  onPhoneChange,
+  customerCodeInfo = null,
+  /** WhatsApp: qué está activo (factura, ofertas, descuento con código). Null o apagado = cobro de siempre. */
+  wa = null,
 }) {
   const [paymentMethod, setPaymentMethod] = useState("EFECTIVO");
+  const [whatsappOffers, setWhatsappOffers] = useState(false);
   useEffect(() => {
     if (typeof onPaymentMethodChange === "function") {
       onPaymentMethodChange(isOpen ? paymentMethod : null);
@@ -88,6 +99,13 @@ function PosCheckoutModal({
   const [customerName, setCustomerName] = useState("CONSUMIDOR FINAL");
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoicePhone, setInvoicePhone] = useState("");
+  const [whatsappName, setWhatsappName] = useState("");
+  const [whatsappGender, setWhatsappGender] = useState("");
+  const [whatsappBirthDay, setWhatsappBirthDay] = useState("");
+  const [whatsappBirthMonth, setWhatsappBirthMonth] = useState("");
+  useEffect(() => {
+    if (typeof onPhoneChange === "function") onPhoneChange(isOpen ? invoicePhone : "");
+  }, [isOpen, invoicePhone, onPhoneChange]);
   const [invoiceContactError, setInvoiceContactError] = useState("");
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
   const [taxLookupError, setTaxLookupError] = useState("");
@@ -157,6 +175,11 @@ function PosCheckoutModal({
     setCustomerName("CONSUMIDOR FINAL");
     setInvoiceEmail("");
     setInvoicePhone("");
+    setWhatsappName("");
+    setWhatsappGender("");
+    setWhatsappBirthDay("");
+    setWhatsappBirthMonth("");
+    setWhatsappOffers(false);
     setInvoiceContactError("");
     setTaxLookupError("");
     setRequestInvoice(false);
@@ -362,7 +385,23 @@ function PosCheckoutModal({
       }
     }
     setInvoiceContactError("");
+    const codeText = String(customerCode || "").trim();
+    if (codeText && !noDiscount) {
+      if (String(invoicePhone || "").replace(/\D/g, "").length < 8) {
+        setInvoiceContactError("El código de cliente solo vale con el celular de su compra: ingrésalo arriba o borra el código.");
+        return;
+      }
+      if (estimatingDiscount || !customerCodeInfo) {
+        setInvoiceContactError("Revisando el código de cliente… intenta de nuevo en un momento.");
+        return;
+      }
+      if (customerCodeInfo.blocking) {
+        setInvoiceContactError(`${customerCodeInfo.message} Borra el código para cobrar sin él.`);
+        return;
+      }
+    }
 
+    const waProfileOk = Boolean(wa?.active) && String(invoicePhone || "").replace(/\D/g, "").length >= 8;
     onConfirm({
       paymentMethod,
       amountReceived: amountReceived ? Number(amountReceived) : null,
@@ -400,6 +439,12 @@ function PosCheckoutModal({
           : String(customerName || "").trim(),
       invoiceEmail: normalizedEmail || null,
       invoicePhone: String(invoicePhone || "").trim() || null,
+      whatsappName: String(whatsappName || "").trim() || null,
+      whatsappGender: waProfileOk ? whatsappGender || null : null,
+      // El cumpleaños solo viaja completo: día y mes.
+      whatsappBirthDay: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthDay) : null,
+      whatsappBirthMonth: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthMonth) : null,
+      whatsappOffers: Boolean(wa?.active && whatsappOffers && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
     });
@@ -585,6 +630,168 @@ function PosCheckoutModal({
             placeholder="Ej. 50212345678"
             disabled={saving}
           />
+          {wa?.active && String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
+            <div
+              className="mt-2 rounded"
+              style={{ background: "#e3f3ec", border: "1px solid #b5dec9", padding: "12px 14px", color: "#0a4f39" }}
+            >
+              <div className="d-flex" style={{ gap: 10 }}>
+                <i className="fa fa-whatsapp" style={{ color: "#0b6e4f", fontSize: 20, marginTop: 1 }} aria-hidden="true" />
+                <div>
+                  {wa.invoiceActive && (
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      Al certificar, el cliente recibe por WhatsApp su factura y su garantía de {wa.warrantyMonths} meses.
+                    </div>
+                  )}
+                  <label className="small d-flex align-items-start mb-0 mt-1" style={{ gap: 8, color: "#245e49", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={whatsappOffers}
+                      onChange={(e) => setWhatsappOffers(e.target.checked)}
+                      disabled={saving}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span>
+                      <strong>El cliente quiere recibir ofertas por WhatsApp.</strong> Pregúntale antes de marcar.
+                    </span>
+                  </label>
+                </div>
+              </div>
+              <div className="d-flex flex-wrap mt-2" style={{ gap: 16 }}>
+                <div>
+                  <div className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>¿Hombre o mujer?</div>
+                  <div className="d-flex" style={{ gap: 6 }} role="group" aria-label="Sexo del cliente">
+                    {[["HOMBRE", "Hombre"], ["MUJER", "Mujer"]].map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={whatsappGender === value}
+                        disabled={saving}
+                        onClick={() => setWhatsappGender(whatsappGender === value ? "" : value)}
+                        style={{
+                          minHeight: 44,
+                          padding: "0 16px",
+                          borderRadius: 8,
+                          fontWeight: 600,
+                          border: `1px solid ${whatsappGender === value ? "#0b6e4f" : "#b5dec9"}`,
+                          background: whatsappGender === value ? "#0b6e4f" : "#fff",
+                          color: whatsappGender === value ? "#fff" : "#0a4f39",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <Label for="pos-wa-bday" className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    Cumpleaños (día y mes)
+                  </Label>
+                  <div className="d-flex" style={{ gap: 6 }}>
+                    <Input
+                      id="pos-wa-bday"
+                      type="select"
+                      aria-label="Día del cumpleaños"
+                      value={whatsappBirthDay}
+                      onChange={(e) => setWhatsappBirthDay(e.target.value)}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 90 }}
+                    >
+                      <option value="">Día</option>
+                      {Array.from({ length: WA_MONTH_DAYS[Number(whatsappBirthMonth) - 1] || 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </Input>
+                    <Input
+                      type="select"
+                      aria-label="Mes del cumpleaños"
+                      value={whatsappBirthMonth}
+                      onChange={(e) => {
+                        const month = e.target.value;
+                        setWhatsappBirthMonth(month);
+                        if (month && Number(whatsappBirthDay) > WA_MONTH_DAYS[Number(month) - 1]) setWhatsappBirthDay("");
+                      }}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 150 }}
+                    >
+                      <option value="">Mes</option>
+                      {WA_MONTHS.map((m, i) => (
+                        <option key={m} value={i + 1}>{m}</option>
+                      ))}
+                    </Input>
+                  </div>
+                </div>
+              </div>
+              <div className="small mt-1" style={{ color: "#245e49" }}>
+                {wa.birthdayEnabled
+                  ? `Opcionales. En su cumpleaños recibe un saludo y ${wa.birthdayBenefit} con su código.`
+                  : "Opcionales. Sirven para mandarle ofertas que sí le interesen y saludarle en su cumpleaños."}
+              </div>
+              {normalizeNit(customerTaxId) === "CF" && (
+                <>
+                  <Label for="pos-wa-name" className="small mb-1 mt-2" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    ¿Cómo se llama el cliente? (para saludarle por WhatsApp)
+                  </Label>
+                  <Input
+                    id="pos-wa-name"
+                    className="kiosk-pos-input-lg"
+                    value={whatsappName}
+                    onChange={(e) => setWhatsappName(e.target.value)}
+                    placeholder="Ej. María"
+                    disabled={saving}
+                  />
+                  <div className="small mt-1" style={{ color: "#245e49" }}>
+                    La factura sigue saliendo a CF; el nombre solo se usa en el mensaje. Si lo dejas vacío dice «¡Hola 👋!».
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {wa?.invoiceActive && String(invoicePhone || "").replace(/\D/g, "").length < 8 && (
+            <div className="mt-2 small text-muted">
+              Con el celular, el cliente recibe su factura y su garantía por WhatsApp. Sin celular, la venta sigue igual.
+            </div>
+          )}
+          {!lockFinalPrices && (
+            <>
+              <Label for="pos-customer-code" className="kiosk-pos-label mt-3 small mb-1">
+                Código de cliente <span className="text-muted">(opcional)</span>
+              </Label>
+              <Input
+                id="pos-customer-code"
+                className="kiosk-pos-input-lg"
+                value={customerCode}
+                onChange={(e) => typeof onCustomerCodeChange === "function"
+                  && onCustomerCodeChange(e.target.value.toUpperCase())}
+                placeholder="Ej. FOS-7K3P"
+                autoComplete="off"
+                disabled={saving || noDiscount}
+              />
+              {String(customerCode || "").trim() && (
+                String(invoicePhone || "").replace(/\D/g, "").length < 8 ? (
+                  <div className="small mt-1 text-warning">
+                    Ingresa el celular del cliente: el código solo vale con el mismo celular de su compra.
+                  </div>
+                ) : estimatingDiscount || !customerCodeInfo ? (
+                  <div className="small mt-1 text-muted">Revisando el código…</div>
+                ) : (
+                  <div
+                    className={`small mt-1 ${customerCodeInfo.applied ? "text-success" : customerCodeInfo.blocking ? "text-danger" : "text-muted"}`}
+                    role="status"
+                  >
+                    {customerCodeInfo.applied
+                      ? `✓ ${customerCodeInfo.name ? `${customerCodeInfo.name} · ` : ""}${customerCodeInfo.message} Descuento: Q ${customerCodeInfo.discount.toFixed(2)}`
+                      : customerCodeInfo.message}
+                  </div>
+                )
+              )}
+              {!String(customerCode || "").trim() && (
+                <div className="small mt-1 text-muted">
+                  Si el cliente ya compró antes, pídele el código que le llegó por WhatsApp con su factura.
+                </div>
+              )}
+            </>
+          )}
           {invoiceContactError && <div className="text-danger small mt-1">{invoiceContactError}</div>}
           <div className="text-muted small mt-2">
             Al confirmar se genera la venta y se certifica la factura electrónica de una vez.

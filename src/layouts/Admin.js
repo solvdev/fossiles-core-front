@@ -29,6 +29,7 @@ import ProtectedRoute from "components/ProtectedRoute.js";
 import DefaultLandingRedirect from "components/DefaultLandingRedirect.js";
 import PageNotFound from "components/PageNotFound.js";
 import SystemBroadcastBanner from "components/SystemAnnouncement/SystemBroadcastBanner.js";
+import WaHandoffNotifier from "components/WhatsApp/WaHandoffNotifier.js";
 import { setNotificationRef } from "utils/notificationHelper";
 
 import routes from "routes.js";
@@ -149,6 +150,7 @@ function Admin(props) {
   return (
     <div className="wrapper">
       <SystemBroadcastBanner />
+      <WaHandoffNotifier />
       <NotificationAlert ref={notificationAlert} />
       <Sidebar
         {...props}

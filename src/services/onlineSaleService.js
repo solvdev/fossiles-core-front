@@ -552,3 +552,26 @@ export const downloadOnlineSalesLedgerExcel = async (from, to) => {
   window.URL.revokeObjectURL(url);
   return filename;
 };
+
+// ─── Pedidos del bot de WhatsApp por confirmar ─────────────────────
+
+const botOrderRequest = async (path, options, fallback) => {
+  const response = await fetch(`${API_URL}/online-sales/bot-orders${path}`, { headers: headers(), ...options });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || err.error || fallback);
+  }
+  return response.status === 204 ? null : response.json();
+};
+
+/** Pedidos que tomó el bot y esperan que un asesor confirme el pago (status BORRADOR por defecto). */
+export const getBotOrders = (status = 'BORRADOR') =>
+  botOrderRequest(`?status=${encodeURIComponent(status)}`, {}, 'No se pudieron cargar los pedidos del bot.');
+
+/** Crea la venta en línea con la referencia del depósito o la autorización de VisaLink. */
+export const confirmBotOrder = (id, { reference, paymentMethod }) =>
+  botOrderRequest(`/${id}/confirm`, { method: 'POST', body: JSON.stringify({ reference, paymentMethod }) },
+    'No se pudo confirmar el pedido.');
+
+export const discardBotOrder = (id, reason) =>
+  botOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
