@@ -43,6 +43,12 @@ const CFG_KEYS = [
   "CODE_MAX_USES",
   "CODE_COMBINES_PROMOS",
   "CODE_PREFIX",
+  "BIRTHDAY_ENABLED",
+  "BIRTHDAY_DISCOUNT_VALUE",
+  "BIRTHDAY_DAYS_BEFORE",
+  "BIRTHDAY_DAYS_AFTER",
+  "BIRTHDAY_SEND_HOUR",
+  "BIRTHDAY_TEMPLATE",
 ];
 
 const AUDIENCE_NAME = { DAMA: "Dama", CABALLERO: "Caballero", NIÑO: "Niño", NIÑA: "Niña", NIÑOS: "Niños", UNISEX: "Unisex" };
@@ -474,6 +480,53 @@ function WaKioskTab() {
             <div className="wa-hint">
               Apagado: se aplica lo que dé más descuento (la promoción o el código). El descuento sale por línea en la factura.
               Por ahora solo se aplica en kioscos; en ventas en línea el bot lo reconoce pero no lo descuenta.
+            </div>
+            <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
+              {savingCfg ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+
+          <div className="wa-card wa-stack mt-3">
+            <h2 className="wa-card-title">Descuento de cumpleaños</h2>
+            <div className="wa-hint">
+              La encargada anota el cumpleaños del cliente en el cobro. En esos días el cliente recibe un saludo por WhatsApp
+              y tiene descuento en kioscos presentando su código, una vez por cumpleaños y con el mismo celular. Vale aunque
+              su código ya esté usado o vencido.
+            </div>
+            <div className="wa-switch-row">
+              <span>Dar descuento de cumpleaños</span>
+              <button type="button" className={`wa-switch ${on("BIRTHDAY_ENABLED") ? "is-on" : ""}`}
+                aria-pressed={on("BIRTHDAY_ENABLED")} aria-label="Dar descuento de cumpleaños"
+                onClick={() => flip("BIRTHDAY_ENABLED")} />
+            </div>
+            <div className="wa-grid">
+              <div className="wa-field">
+                <label htmlFor="wa-b-v">Porcentaje (%)</label>
+                <Input id="wa-b-v" inputMode="decimal" {...kv("BIRTHDAY_DISCOUNT_VALUE")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-b">Vale desde (días antes)</label>
+                <Input id="wa-b-b" type="number" min={0} {...kv("BIRTHDAY_DAYS_BEFORE")} />
+                <span className="wa-hint">0 = desde el día del cumpleaños.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-a">Vale hasta (días después)</label>
+                <Input id="wa-b-a" type="number" min={0} {...kv("BIRTHDAY_DAYS_AFTER")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-h">Hora del saludo</label>
+                <Input id="wa-b-h" type="number" min={0} max={23} {...kv("BIRTHDAY_SEND_HOUR")} />
+                <span className="wa-hint">Hora de Guatemala (0 a 23). Sale el primer día en que vale.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-t">Plantilla de Meta</label>
+                <Input id="wa-b-t" {...kv("BIRTHDAY_TEMPLATE")} />
+                <span className="wa-hint">Marketing, 4 variables: nombre, descuento, código y hasta cuándo vale.</span>
+              </div>
+            </div>
+            <div className="wa-hint">
+              El saludo solo sale a clientes que aceptaron ofertas y que tienen un código activo. Si ese día hay una promoción
+              del POS mayor, se aplica la que dé más descuento (o se suman, según el interruptor de arriba).
             </div>
             <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
               {savingCfg ? "Guardando…" : "Guardar"}
