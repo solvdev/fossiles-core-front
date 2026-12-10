@@ -127,6 +127,7 @@ export const getWaRules = () => get("/rules", {}, "No se pudieron cargar las reg
 export const saveWaRule = (id, body) =>
   id ? send("PUT", `/rules/${id}`, body, "No se pudo guardar la regla.") : send("POST", "/rules", body, "No se pudo crear la regla.");
 export const deleteWaRule = (id) => send("DELETE", `/rules/${id}`, undefined, "No se pudo borrar la regla.");
+export const sendWaWarranty = (id) => send("POST", `/warranties/${id}/send`, undefined, "No se pudo enviar la garantía.");
 export const getWaWarranties = (search) => get("/warranties", { search }, "No se pudieron cargar las garantías.");
 // Fotos por color
 export const getWaPhotoSummary = () => get("/product-photos", {}, "No se pudo cargar el avance de fotos.");
