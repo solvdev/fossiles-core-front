@@ -37,6 +37,9 @@ const ENTRECUEROS_PAYMENT_METHODS = [
   { value: "MIXTO", label: "Mixto" },
 ];
 
+const WA_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const WA_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 function PosCheckoutModal({
   isOpen,
   onClose,
@@ -97,6 +100,9 @@ function PosCheckoutModal({
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoicePhone, setInvoicePhone] = useState("");
   const [whatsappName, setWhatsappName] = useState("");
+  const [whatsappGender, setWhatsappGender] = useState("");
+  const [whatsappBirthDay, setWhatsappBirthDay] = useState("");
+  const [whatsappBirthMonth, setWhatsappBirthMonth] = useState("");
   useEffect(() => {
     if (typeof onPhoneChange === "function") onPhoneChange(isOpen ? invoicePhone : "");
   }, [isOpen, invoicePhone, onPhoneChange]);
@@ -170,6 +176,9 @@ function PosCheckoutModal({
     setInvoiceEmail("");
     setInvoicePhone("");
     setWhatsappName("");
+    setWhatsappGender("");
+    setWhatsappBirthDay("");
+    setWhatsappBirthMonth("");
     setWhatsappOffers(false);
     setInvoiceContactError("");
     setTaxLookupError("");
@@ -392,6 +401,7 @@ function PosCheckoutModal({
       }
     }
 
+    const waProfileOk = Boolean(wa?.active) && String(invoicePhone || "").replace(/\D/g, "").length >= 8;
     onConfirm({
       paymentMethod,
       amountReceived: amountReceived ? Number(amountReceived) : null,
@@ -430,6 +440,10 @@ function PosCheckoutModal({
       invoiceEmail: normalizedEmail || null,
       invoicePhone: String(invoicePhone || "").trim() || null,
       whatsappName: String(whatsappName || "").trim() || null,
+      whatsappGender: waProfileOk ? whatsappGender || null : null,
+      // El cumpleaños solo viaja completo: día y mes.
+      whatsappBirthDay: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthDay) : null,
+      whatsappBirthMonth: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthMonth) : null,
       whatsappOffers: Boolean(wa?.active && whatsappOffers && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
@@ -642,6 +656,74 @@ function PosCheckoutModal({
                     </span>
                   </label>
                 </div>
+              </div>
+              <div className="d-flex flex-wrap mt-2" style={{ gap: 16 }}>
+                <div>
+                  <div className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>¿Hombre o mujer?</div>
+                  <div className="d-flex" style={{ gap: 6 }} role="group" aria-label="Sexo del cliente">
+                    {[["HOMBRE", "Hombre"], ["MUJER", "Mujer"]].map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={whatsappGender === value}
+                        disabled={saving}
+                        onClick={() => setWhatsappGender(whatsappGender === value ? "" : value)}
+                        style={{
+                          minHeight: 44,
+                          padding: "0 16px",
+                          borderRadius: 8,
+                          fontWeight: 600,
+                          border: `1px solid ${whatsappGender === value ? "#0b6e4f" : "#b5dec9"}`,
+                          background: whatsappGender === value ? "#0b6e4f" : "#fff",
+                          color: whatsappGender === value ? "#fff" : "#0a4f39",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <Label for="pos-wa-bday" className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    Cumpleaños (día y mes)
+                  </Label>
+                  <div className="d-flex" style={{ gap: 6 }}>
+                    <Input
+                      id="pos-wa-bday"
+                      type="select"
+                      aria-label="Día del cumpleaños"
+                      value={whatsappBirthDay}
+                      onChange={(e) => setWhatsappBirthDay(e.target.value)}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 90 }}
+                    >
+                      <option value="">Día</option>
+                      {Array.from({ length: WA_MONTH_DAYS[Number(whatsappBirthMonth) - 1] || 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </Input>
+                    <Input
+                      type="select"
+                      aria-label="Mes del cumpleaños"
+                      value={whatsappBirthMonth}
+                      onChange={(e) => {
+                        const month = e.target.value;
+                        setWhatsappBirthMonth(month);
+                        if (month && Number(whatsappBirthDay) > WA_MONTH_DAYS[Number(month) - 1]) setWhatsappBirthDay("");
+                      }}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 150 }}
+                    >
+                      <option value="">Mes</option>
+                      {WA_MONTHS.map((m, i) => (
+                        <option key={m} value={i + 1}>{m}</option>
+                      ))}
+                    </Input>
+                  </div>
+                </div>
+              </div>
+              <div className="small mt-1" style={{ color: "#245e49" }}>
+                Opcionales. Sirven para mandarle ofertas que sí le interesen y saludarle en su cumpleaños.
               </div>
               {normalizeNit(customerTaxId) === "CF" && (
                 <>
