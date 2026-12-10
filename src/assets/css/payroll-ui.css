@@ -298,3 +298,14 @@
 .pl-person input { margin-top: 3px; }
 .pl-person small { display: block; color: #66615b; font-size: 12.5px; }
 .pl-person--all { background: #f7f9fa; font-weight: 600; position: sticky; top: 0; }
+
+/* Quincenas calculadas en la ficha del empleado */
+.pl-quincena { border: 1px solid #e3e6ea; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: #fafbfc; }
+.pl-quincena__title { font-weight: 600; margin-bottom: 8px; }
+.pl-quincena__title small { font-weight: 400; color: #6c757d; margin-left: 6px; }
+.pl-quincena__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.pl-quincena__grid > div { display: flex; flex-direction: column; }
+.pl-quincena__grid span { font-size: 12px; color: #6c757d; }
+.pl-quincena__grid strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.pl-quincena__grid small { font-size: 11px; color: #8a9099; }
+.pl-quincena__empty { color: #6c757d; font-size: 13px; }
