@@ -184,6 +184,10 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-attach { flex: 1 1 100%; display: flex; align-items: center; gap: 10px; background: var(--wa-line-soft); border: 1px solid var(--wa-line); border-radius: 10px; padding: 8px; font-size: 13px; color: var(--wa-muted); }
 .wa-attach img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--wa-line); background: #fff; }
 .wa-attach span { flex: 1; }
+.wa-attach-list { display: flex; flex-wrap: wrap; gap: 6px; max-width: 60%; }
+.wa-attach-item { position: relative; }
+.wa-attach-item button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--wa-line); background: #fff; color: var(--wa-ink); font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
+.wa-attach-item button:hover { border-color: var(--wa-gray); }
 .wa-empty { margin: auto; color: var(--wa-muted); padding: 24px; text-align: center; }
 
 .wa-bubble { max-width: 72%; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--wa-line); background: #fff; align-self: flex-start; white-space: pre-wrap; }
