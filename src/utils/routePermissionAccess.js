@@ -39,8 +39,9 @@ export function roleNamesIncludeAny(roles, tokens) {
   });
 }
 
-export function isSidebarRouteVisible(view, hasPermission, roles) {
+export function isSidebarRouteVisible(view, hasPermission, roles, payrollAccess) {
   if (!view || view.showInSidebar === false) return false;
+  if (view.payrollRuns) return Boolean(payrollAccess?.groups?.length);
   if (!routeGrantsAnyPermission(view.permissions, hasPermission)) return false;
   return roleNamesIncludeAny(roles, view.roleNameIncludes);
 }

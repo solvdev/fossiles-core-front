@@ -7,15 +7,15 @@ import {
   cancelEmployeeCharge,
   createEmployeeCharge,
   decideEmployeeCharge,
+  getChargeEmployeeOptions,
   getEmployeeCharges,
-  getPayrollProfiles,
   markEmployeeChargePaid,
 } from "services/payrollService";
 import { showError, showSuccess } from "utils/notificationHelper";
 import { formatAmount } from "utils/payrollPrintHtml";
 import TablePagination, { usePagination } from "components/TablePagination/TablePagination";
 import PayrollShell from "./PayrollShell";
-import { Avatar, amountOrDash, fmtShort, q } from "./payrollUi";
+import { Avatar, GROUP_SHORT, amountOrDash, fmtShort, q } from "./payrollUi";
 
 const SETTLEMENT_LABELS = { DESCUENTO: "Descuento en planilla", TRANSFERENCIA: "Transferencia", EFECTIVO: "Efectivo" };
 const SETTLEMENT_SHORT = { DESCUENTO: "Descuento", TRANSFERENCIA: "Transferencia", EFECTIVO: "Efectivo" };
@@ -116,7 +116,7 @@ function EmployeeCharges() {
     setErrors({});
     if (profiles === null) {
       try {
-        setProfiles(((await getPayrollProfiles()) || []).filter((p) => p.status === "active"));
+        setProfiles((await getChargeEmployeeOptions()) || []);
       } catch (error) {
         setProfiles([]);
         showError(error.message);
@@ -457,7 +457,7 @@ function EmployeeCharges() {
                 <option value="">{profiles === null ? "Cargando…" : "Elija al colaborador"}</option>
                 {matchingProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.fullName} · {p.payGroup === "PLANTA" ? "Planta" : "Administración"}
+                    {p.fullName} · {GROUP_SHORT[p.payGroup] || p.payGroup}
                   </option>
                 ))}
               </Input>

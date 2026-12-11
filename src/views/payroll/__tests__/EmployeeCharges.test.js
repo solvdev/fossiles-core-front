@@ -6,7 +6,7 @@ import {
   createEmployeeCharge,
   decideEmployeeCharge,
   getEmployeeCharges,
-  getPayrollProfiles,
+  getChargeEmployeeOptions,
   markEmployeeChargePaid,
 } from "services/payrollService";
 
@@ -145,13 +145,12 @@ test("sin permiso de edición los cargos solo se consultan", async () => {
 
 describe("cargo manual", () => {
   const profiles = [
-    { id: 21, fullName: "ANA PLANTA", payGroup: "PLANTA", status: "active" },
-    { id: 22, fullName: "BETO KIOSCO", payGroup: "ADMINISTRACION", status: "active" },
-    { id: 23, fullName: "CARLA BAJA", payGroup: "ADMINISTRACION", status: "inactive" },
+    { id: 21, fullName: "ANA PLANTA", payGroup: "PLANTA" },
+    { id: 22, fullName: "BETO KIOSCO", payGroup: "KIOSCOS" },
   ];
   const openForm = async () => {
     mockGranted = new Set(["PLANILLA.CARGOS.VER", "PLANILLA.CARGOS.EDITAR", "PLANILLA.CARGOS.CREAR"]);
-    getPayrollProfiles.mockResolvedValue(profiles);
+    getChargeEmployeeOptions.mockResolvedValue(profiles);
     render(<EmployeeCharges />);
     await screen.findByText("BETO ADMIN");
     fireEvent.click(screen.getByRole("button", { name: "Nuevo cargo" }));
@@ -166,9 +165,10 @@ describe("cargo manual", () => {
     expect(screen.queryByRole("button", { name: "Nuevo cargo" })).not.toBeInTheDocument();
   });
 
-  test("ofrece solo colaboradores activos y no registra sin aceptación, motivo ni monto", async () => {
+  test("usa el selector de Cargos y no registra sin aceptación, motivo ni monto", async () => {
     const dialog = await openForm();
-    expect(within(dialog).queryByRole("option", { name: /CARLA BAJA/ })).not.toBeInTheDocument();
+    expect(getChargeEmployeeOptions).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByRole("option", { name: "BETO KIOSCO · Kioscos" })).toBeInTheDocument();
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Registrar cargo" })); });
     expect(within(dialog).getByText("Elija al colaborador.")).toBeInTheDocument();
     expect(within(dialog).getByText("Indique un monto mayor que cero.")).toBeInTheDocument();
