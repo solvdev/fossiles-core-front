@@ -27,6 +27,8 @@ import {
   typeBadgeKey,
   typeBadgeLabel,
   validateOtherRentForm,
+  isVariableDay,
+  isValidPaymentDay,
 } from "./kioskRentsHelpers";
 import "./KioskRents.css";
 
@@ -178,7 +180,7 @@ export default function KioskRents() {
     setEditing(row);
     setForm({
       landlordName: row.landlordName || "",
-      paymentDay: row.paymentDay || "",
+      paymentDay: row.paymentDay ?? "",
       contractStart: row.contractStart || "",
       contractEnd: row.contractEnd || "",
       note: row.note || "",
@@ -202,7 +204,7 @@ export default function KioskRents() {
   const handleSave = async () => {
     const day = Number(form.paymentDay);
     if (!form.landlordName.trim()) return showError("Indique el arrendador.");
-    if (!Number.isInteger(day) || day < 1 || day > 31) return showError("El día de pago debe estar entre 1 y 31.");
+    if (!isValidPaymentDay(form.paymentDay)) return showError("El día de pago debe estar entre 1 y 31.");
     if (!form.contractStart || !form.contractEnd) return showError("Indique desde cuándo y hasta cuándo dura el contrato.");
     if (form.contractEnd < form.contractStart) return showError("«Contrato hasta» no puede ser anterior a «Contrato desde».");
     setSaving(true);
@@ -489,9 +491,11 @@ export default function KioskRents() {
                         {!other && r.monthlyRent === null && <div className="krn-sub">Falta en Finanzas</div>}
                       </td>
                       <td>
-                        <div>{r.paymentDay ? `Día ${r.paymentDay} de cada mes` : "Sin día de pago"}</div>
+                        <div>{isVariableDay(r.paymentDay) ? "Fecha variable" : r.paymentDay ? `Día ${r.paymentDay} de cada mes` : "Sin día de pago"}</div>
                         <div className="krn-sub">
-                          {r.nextPaymentDate
+                          {isVariableDay(r.paymentDay)
+                            ? "Vence según la factura"
+                            : r.nextPaymentDate
                             ? `Próximo: ${fmtDay(r.nextPaymentDate)} · ${inDays(r.daysToNextPayment)}`
                             : r.paymentDay ? "Sin más pagos en el contrato" : "Falta cargar"}
                         </div>
@@ -583,9 +587,24 @@ export default function KioskRents() {
             </div>
 
             <div className="krn-field">
-              <label htmlFor="krn-day">Día de pago del mes <span className="krn-req">*</span></label>
-              <Input id="krn-day" type="number" min={1} max={31} value={form.paymentDay} onChange={setField("paymentDay")} style={{ maxWidth: 160 }} />
-              <small>Si el mes tiene menos días (por ejemplo, 30 en febrero), se toma el último día del mes.</small>
+              <label htmlFor="krn-day-mode">Cuándo se paga <span className="krn-req">*</span></label>
+              <Input id="krn-day-mode" type="select" aria-label="Cuándo se paga" style={{ maxWidth: 360, marginBottom: 8 }}
+                value={isVariableDay(form.paymentDay) ? "VARIABLE" : "FIXED"}
+                onChange={(e) => setForm((f) => ({ ...f, paymentDay: e.target.value === "VARIABLE" ? "0" : "" }))}>
+                <option value="FIXED">Día fijo de cada mes</option>
+                <option value="VARIABLE">Fecha variable: según la factura</option>
+              </Input>
+              {isVariableDay(form.paymentDay) ? (
+                <small>
+                  No tiene día fijo. Al generar las rentas del mes queda a fin de mes y, cuando llegue la factura, se le
+                  pone su número y su fecha en Cuentas por pagar › Rentas › «Registrar factura».
+                </small>
+              ) : (
+                <>
+                  <Input id="krn-day" type="number" min={1} max={31} value={form.paymentDay} onChange={setField("paymentDay")} style={{ maxWidth: 160 }} />
+                  <small>Si el mes tiene menos días (por ejemplo, 30 en febrero), se toma el último día del mes.</small>
+                </>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
@@ -690,9 +709,24 @@ export default function KioskRents() {
             </div>
 
             <div className="krn-field">
-              <label htmlFor="krn-other-day">Día de pago del mes</label>
-              <Input id="krn-other-day" type="number" min={1} max={31} value={otherForm.paymentDay} onChange={setOtherField("paymentDay")} style={{ maxWidth: 160 }} />
-              <small>Si el mes tiene menos días (por ejemplo, 30 en febrero), se toma el último día del mes.</small>
+              <label htmlFor="krn-other-day-mode">Cuándo se paga</label>
+              <Input id="krn-other-day-mode" type="select" aria-label="Cuándo se paga" style={{ maxWidth: 360, marginBottom: 8 }}
+                value={isVariableDay(otherForm.paymentDay) ? "VARIABLE" : "FIXED"}
+                onChange={(e) => setOtherForm((f) => ({ ...f, paymentDay: e.target.value === "VARIABLE" ? "0" : "" }))}>
+                <option value="FIXED">Día fijo de cada mes</option>
+                <option value="VARIABLE">Fecha variable: según la factura</option>
+              </Input>
+              {isVariableDay(otherForm.paymentDay) ? (
+                <small>
+                  No tiene día fijo. Al generar las rentas del mes queda a fin de mes y, cuando llegue la factura, se le
+                  pone su número y su fecha en Cuentas por pagar › Rentas › «Registrar factura».
+                </small>
+              ) : (
+                <>
+                  <Input id="krn-other-day" type="number" min={1} max={31} value={otherForm.paymentDay} onChange={setOtherField("paymentDay")} style={{ maxWidth: 160 }} />
+                  <small>Si el mes tiene menos días (por ejemplo, 30 en febrero), se toma el último día del mes.</small>
+                </>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
@@ -799,7 +833,7 @@ export default function KioskRents() {
                             </td>
                             <td><b>{c.name}</b></td>
                             <td>{c.landlordName || "—"}</td>
-                            <td>{c.paymentDay ? `Día ${c.paymentDay}` : "—"}</td>
+                            <td>{isVariableDay(c.paymentDay) ? "Variable" : c.paymentDay ? `Día ${c.paymentDay}` : "—"}</td>
                             <td>
                               {fmtDate(c.contractStart)} → {fmtDate(c.contractEnd)}
                               {c.previousContractEnd && c.contractEnd !== c.previousContractEnd && (

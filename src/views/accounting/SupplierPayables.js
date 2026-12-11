@@ -42,6 +42,10 @@ const TERMS = [
 const isCash = (row) => row.supplierCredit === false;
 const inTerms = (row, terms) => terms === "ALL" || (terms === "CASH" ? isCash(row) : !isCash(row));
 
+// Renta de fecha variable recién generada: vence a fin de mes hasta que se le registre la factura.
+const VARIABLE_NOTE = " · fecha según factura";
+const awaitsInvoice = (row) => row.kind === "RENTA" && String(row.concept || "").includes(VARIABLE_NOTE);
+
 const fmtDate = (iso) => {
   if (!iso) return "—";
   const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
@@ -249,6 +253,18 @@ export default function SupplierPayables() {
       dueDate: String(row.dueDate || data.today).slice(0, 10),
       amount: Number(row.total).toFixed(2),
     });
+  const registerInvoice = (row) =>
+    setDocForm({
+      id: row.documentId,
+      kind: "RENT",
+      invoice: true,
+      payee: row.supplierName || row.payeeName || "",
+      concept: String(row.concept || "").replace(VARIABLE_NOTE, ""),
+      number: "",
+      issueDate: data.today,
+      dueDate: data.today,
+      amount: Number(row.total).toFixed(2),
+    });
   const setDoc = (name, value) => setDocForm((f) => ({ ...f, [name]: value }));
 
   const submitDocument = async () => {
@@ -258,6 +274,7 @@ export default function SupplierPayables() {
     if (!Number.isFinite(amount) || amount <= 0) return showError("Indique el monto.");
     if (!docForm.issueDate || !docForm.dueDate) return showError("Indique la fecha y cuándo vence.");
     if (docForm.dueDate < docForm.issueDate) return showError("«Vence» no puede ser anterior a la fecha.");
+    if (docForm.invoice && !docForm.number.trim()) return showError("Indique el número de la factura.");
     const typed = docForm.payee.trim().toLowerCase();
     const supplier = suppliers.find((x) => String(x.name || "").trim().toLowerCase() === typed)
       || suppliers.find((x) => x.code && String(x.code).toLowerCase() === typed);
@@ -276,7 +293,7 @@ export default function SupplierPayables() {
       if (docForm.id) await updatePayableDocument(docForm.id, body);
       else await createPayableDocument(body);
       setData(await getPayables(scope));
-      showSuccess(docForm.id ? "Documento corregido." : docForm.kind === "OPENING" ? "Saldo inicial guardado." : "Documento por pagar guardado.");
+      showSuccess(docForm.invoice ? "Factura registrada: la renta ya tiene su fecha." : docForm.id ? "Documento corregido." : docForm.kind === "OPENING" ? "Saldo inicial guardado." : "Documento por pagar guardado.");
       setDocForm(null);
     } catch (e) {
       showError(e.message);
@@ -515,7 +532,16 @@ export default function SupplierPayables() {
                       )}
                     </td>
                     <td className="spy-sub" style={{ fontSize: "0.88rem" }}>{fmtDate(r.receivedDate)}</td>
-                    <td>{fmtDate(r.dueDate)}<div className="spy-sub">{dueText(r.daysToDue)}</div></td>
+                    <td>
+                      {fmtDate(r.dueDate)}
+                      <div className="spy-sub">{awaitsInvoice(r) ? "Provisional: falta la factura" : dueText(r.daysToDue)}</div>
+                      {awaitsInvoice(r) && data.canPay && Number(r.paid) === 0 && (
+                        <button type="button" className="spy-linkbtn" disabled={busy}
+                          style={{ minHeight: 0, padding: 0, color: "var(--spy-brand)" }} onClick={() => registerInvoice(r)}>
+                          Registrar factura
+                        </button>
+                      )}
+                    </td>
                     <td className="spy-num" style={{ fontWeight: 400 }}>{fmtMoney(r.total)}</td>
                     <td className="spy-num" style={{ fontWeight: 400 }}>{fmtMoney(r.paid)}</td>
                     <td className="spy-num" style={{ fontWeight: 700 }}>{fmtMoney(r.balance)}</td>
@@ -656,13 +682,15 @@ export default function SupplierPayables() {
       {/* Documento por pagar a mano */}
       <Modal isOpen={!!docForm} toggle={() => !busy && setDocForm(null)} modalClassName="spy-modal">
         <ModalHeader toggle={() => !busy && setDocForm(null)}>
-          {docForm?.id ? "Corregir documento por pagar" : docForm?.kind === "OPENING" ? "Saldo inicial a mano" : "Nuevo documento por pagar"}
+          {docForm?.invoice ? "Registrar factura de la renta" : docForm?.id ? "Corregir documento por pagar" : docForm?.kind === "OPENING" ? "Saldo inicial a mano" : "Nuevo documento por pagar"}
         </ModalHeader>
         <ModalBody>
           {docForm && (
             <div className="spy-form">
               <div className="spy-sub">
-                {docForm.id
+                {docForm.invoice
+                  ? "Esta renta no tiene día fijo. Ponga el número y la fecha de la factura y cuándo vence; revise el monto si la factura trae otro."
+                  : docForm.id
                   ? "Solo se puede corregir mientras no tenga pagos. El tipo no cambia."
                   : docForm.kind === "OPENING"
                     ? "Lo que ya se le debía al proveedor antes de usar el sistema. Uno por uno; para muchos use «Subir saldos»."
@@ -692,7 +720,7 @@ export default function SupplierPayables() {
               </div>
               <div className="spy-grid2">
                 <div className="spy-field">
-                  <label htmlFor="doc-number">No. de factura o documento <span className="spy-sub">(opcional)</span></label>
+                  <label htmlFor="doc-number">No. de factura o documento {!docForm.invoice && <span className="spy-sub">(opcional)</span>}</label>
                   <Input id="doc-number" value={docForm.number} maxLength={60} onChange={(e) => setDoc("number", e.target.value)} />
                 </div>
                 <div className="spy-field">
@@ -700,7 +728,7 @@ export default function SupplierPayables() {
                   <Input id="doc-amount" inputMode="decimal" style={{ textAlign: "right" }} value={docForm.amount} onChange={(e) => setDoc("amount", e.target.value)} />
                 </div>
                 <div className="spy-field">
-                  <label htmlFor="doc-date">Fecha del documento</label>
+                  <label htmlFor="doc-date">{docForm.invoice ? "Fecha de la factura" : "Fecha del documento"}</label>
                   <Input id="doc-date" type="date" value={docForm.issueDate} onChange={(e) => setDoc("issueDate", e.target.value)} />
                 </div>
                 <div className="spy-field">

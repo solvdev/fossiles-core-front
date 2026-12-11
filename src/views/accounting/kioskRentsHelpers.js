@@ -54,11 +54,19 @@ export const otherFormFromRow = (row) => ({
   description: row?.description || "",
   landlordName: row?.landlordName || "",
   monthlyAmount: row?.monthlyRent ?? "",
-  paymentDay: row?.paymentDay || "",
+  paymentDay: row?.paymentDay ?? "",
   contractStart: row?.contractStart || "",
   contractEnd: row?.contractEnd || "",
   note: row?.note || "",
 });
+
+/** Día de pago 0 = fecha variable: la renta vence según la fecha de la factura del arrendador. */
+export const isVariableDay = (value) => value !== "" && value !== null && value !== undefined && Number(value) === 0;
+export const isValidPaymentDay = (value) => {
+  if (value === "" || value === null || value === undefined) return false;
+  const day = Number(value);
+  return Number.isInteger(day) && day >= 0 && day <= 31;
+};
 
 export function validateOtherRentForm(form) {
   if (!(form.name || "").trim()) return "Indique el nombre de la renta.";
@@ -67,8 +75,7 @@ export function validateOtherRentForm(form) {
   if (form.monthlyAmount === "" || form.monthlyAmount == null || !Number.isFinite(amount) || amount < 0) {
     return "Indique el monto mensual.";
   }
-  const day = Number(form.paymentDay);
-  if (!Number.isInteger(day) || day < 1 || day > 31) return "El día de pago debe estar entre 1 y 31.";
+  if (!isValidPaymentDay(form.paymentDay)) return "El día de pago debe estar entre 1 y 31.";
   if (!form.contractStart || !form.contractEnd) return "Indique desde cuándo y hasta cuándo dura el contrato.";
   if (form.contractEnd < form.contractStart) return "«Contrato hasta» no puede ser anterior a «Contrato desde».";
   return null;
