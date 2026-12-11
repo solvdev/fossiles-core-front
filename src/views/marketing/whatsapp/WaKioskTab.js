@@ -14,6 +14,7 @@ import {
   saveWaSettings,
 } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
+import WaCodeDiscounts from "./WaCodeDiscounts";
 
 const money = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -462,11 +463,12 @@ function WaKioskTab() {
           <div className="wa-card wa-stack mt-3">
             <h2 className="wa-card-title">Código de cliente</h2>
             <div className="wa-hint">
-              Cada venta con celular recibe un código (ej. {cfg.CODE_PREFIX || "FOS"}-7K3P) con su factura. Con él reclama la
-              garantía y, si lo activas, tiene descuento en su siguiente compra en kioscos. Solo vale con el mismo celular.
+              Cada cliente tiene un solo código (ej. {cfg.CODE_PREFIX || "FOS"}-7K3P), el de su celular: se crea en su
+              primera compra y en las siguientes le llega el mismo. Con él reclama la garantía y cobra los «Descuentos
+              programados». Solo vale con el mismo celular.
             </div>
             <div className="wa-switch-row">
-              <span>Descuento con el código</span>
+              <span>Descuento fijo después de cada compra</span>
               <button type="button" className={`wa-switch ${on("CODE_DISCOUNT_ENABLED") ? "is-on" : ""}`}
                 aria-pressed={on("CODE_DISCOUNT_ENABLED")} aria-label="Descuento con el código"
                 onClick={() => flip("CODE_DISCOUNT_ENABLED")} />
@@ -491,10 +493,10 @@ function WaKioskTab() {
               <div className="wa-field">
                 <label htmlFor="wa-c-d">Vale por (días)</label>
                 <Input id="wa-c-d" type="number" min={0} {...kv("CODE_VALID_DAYS")} />
-                <span className="wa-hint">Desde la compra. 0 = no vence.</span>
+                <span className="wa-hint">Desde su última compra. 0 = no vence.</span>
               </div>
               <div className="wa-field">
-                <label htmlFor="wa-c-u">Usos por código</label>
+                <label htmlFor="wa-c-u">Usos por compra</label>
                 <Input id="wa-c-u" type="number" min={0} {...kv("CODE_MAX_USES")} />
                 <span className="wa-hint">0 = sin límite.</span>
               </div>
@@ -590,6 +592,7 @@ function WaKioskTab() {
         </section>
 
         <section className="main">
+          <WaCodeDiscounts />
           <div className="wa-card flush">
             <div className="wa-card-head">
               <h2 className="wa-card-title">Reglas «combina con»</h2>
