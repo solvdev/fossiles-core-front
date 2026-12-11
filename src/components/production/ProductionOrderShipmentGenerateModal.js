@@ -22,6 +22,7 @@ import {
   createProductionOrderShipment,
   generateProductionOrderShipment,
   getProductionOrderById,
+  getProductionOrderPartialReleases,
   updateProductionOrder,
 } from "services/productionOrderService";
 import { getLocations } from "services/locationService";
@@ -52,8 +53,13 @@ function ProductionOrderShipmentGenerateModal({ isOpen, toggle, order, onGenerat
   const activeOrder = orderDetail || order;
   const kind = classifyPrepareOrder(activeOrder);
   const luisFelipeFlow = isLuisFelipeVendorFlow(activeOrder?.orderType, activeOrder?.sellerName);
-  /** Cliente, costo envío y fecha: solo OPC/OPV Luis Felipe (no OPI ni OPCK). */
-  const showLfReviewSection = luisFelipeFlow;
+  /**
+   * OPV de Luis Felipe con la orden completa: se genera un envío real (ENVP) en vez de imprimir el documento
+   * desde la orden, para que el despacho quede registrado (reserva y cuentas por cobrar). No edita la orden.
+   */
+  const opvFullOrderFlow = kind === "OPV" && luisFelipeFlow;
+  /** Cliente, costo envío y fecha: solo OPC Luis Felipe (no OPI ni OPCK; la OPV solo fecha y costo de envío). */
+  const showLfReviewSection = luisFelipeFlow && !opvFullOrderFlow;
   const showOpcDestinationOnly = kind === "OPC" && !showLfReviewSection;
   const requiresKioskDestination =
     (kind === "OPCK" || kind === "OPK") && !luisFelipeFlow;
@@ -160,6 +166,41 @@ function ProductionOrderShipmentGenerateModal({ isOpen, toggle, order, onGenerat
         const created = await generateProductionOrderShipment(orderForGenerate.id, payload);
         showSuccess(`Envío ${created.shipmentNumber || created.id} generado`);
         if (onGenerated) onGenerated(created, orderForGenerate);
+        return;
+      }
+
+      if (kind === "OPV") {
+        if (!opvFullOrderFlow) {
+          setError("Tipo de orden no soportado para generar envío desde aquí.");
+          return;
+        }
+        const partialList = await getProductionOrderPartialReleases(orderForGenerate.id).catch(() => null);
+        const activePartials = (partialList?.releases || []).filter(
+          (r) => String(r?.status || "").toUpperCase() !== "CANCELLED"
+        );
+        if (activePartials.length > 0) {
+          setError("Esta orden tiene liberaciones parciales. Genere el envío desde «Parciales».");
+          return;
+        }
+        const products = buildShipmentProductsFromOrderItems(orderForGenerate);
+        if (products.length === 0) {
+          setError("La orden no tiene productos con cantidad.");
+          return;
+        }
+        const draft = await createProductionOrderShipment(orderForGenerate.id, {
+          notes: notes.trim() || undefined,
+          documentDate: form.documentDate || undefined,
+          products,
+          ...(packingFromOrder.length > 0 ? { packingItems: packingFromOrder } : {}),
+          ...(Number.isFinite(Number(form.shippingCost)) && Number(form.shippingCost) >= 0
+            ? { shippingCost: Number(form.shippingCost) }
+            : {}),
+        });
+        const confirmed = await confirmShipmentDraft(draft.id);
+        showSuccess(
+          `Envío ${confirmed.shipmentNumber || confirmed.id} generado (confirmado). Imprímalo y use Enviar cuando salga de bodega.`
+        );
+        if (onGenerated) onGenerated(confirmed, orderForGenerate);
         return;
       }
 
@@ -291,7 +332,7 @@ function ProductionOrderShipmentGenerateModal({ isOpen, toggle, order, onGenerat
     [kiosks]
   );
 
-  if (!kind || kind === "OPV") {
+  if (!kind || (kind === "OPV" && !opvFullOrderFlow)) {
     return null;
   }
 
@@ -322,6 +363,14 @@ function ProductionOrderShipmentGenerateModal({ isOpen, toggle, order, onGenerat
             Use <strong>Listo / Enviar</strong> en Preparar envíos cuando deba ir a tránsito.
             Para solo parte de la orden, use <strong>Liberaciones parciales</strong>.
             Este modal genera un envío con <strong>todos</strong> los productos de la OP.
+          </Alert>
+        )}
+        {opvFullOrderFlow && (
+          <Alert color="info" className="py-2">
+            OPV: genera el envío <strong>{activeOrder?.vendorShipmentNumber || "ENVP"}</strong> con{" "}
+            <strong>todos</strong> los productos de la orden y lo deja <strong>confirmado</strong>. El documento se
+            imprime desde el envío; use <strong>Enviar</strong> cuando salga de bodega para que entre a cuentas por
+            cobrar. Para solo parte de la orden, use <strong>Parciales</strong>.
           </Alert>
         )}
         {kind === "OPI" && (
@@ -428,6 +477,37 @@ function ProductionOrderShipmentGenerateModal({ isOpen, toggle, order, onGenerat
         </div>
         )}
 
+        {opvFullOrderFlow && (
+          <Row form>
+            <Col md="6">
+              <FormGroup>
+                <Label>
+                  <strong>Fecha en documento</strong>
+                </Label>
+                <Input
+                  type="date"
+                  value={form.documentDate}
+                  onChange={(e) => patchForm({ documentDate: e.target.value })}
+                />
+              </FormGroup>
+            </Col>
+            <Col md="6">
+              <FormGroup>
+                <Label>
+                  <strong>Costo de envío (Q)</strong>
+                </Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.shippingCost}
+                  onChange={(e) => patchForm({ shippingCost: e.target.value })}
+                />
+              </FormGroup>
+            </Col>
+          </Row>
+        )}
+
         {showOpcDestinationOnly && (
           <FormGroup>
             <Label>
@@ -496,7 +576,7 @@ function ProductionOrderShipmentGenerateModal({ isOpen, toggle, order, onGenerat
             placeholder="Salen impresas en el documento del envío"
           />
         </FormGroup>
-        {showLfReviewSection && packingItems.length > 0 && (
+        {luisFelipeFlow && packingItems.length > 0 && (
           <Table size="sm" bordered responsive>
             <thead>
               <tr>
@@ -533,6 +613,10 @@ export function canGenerateShipmentForOrder(order) {
   const kind = classifyPrepareOrder(order);
   if (kind === "OPI" && String(order?.status || "").toUpperCase() === "DRAFT") {
     return false;
+  }
+  if (kind === "OPV") {
+    // OPV de Luis Felipe: envío real con toda la orden. Otras OPV siguen imprimiendo el documento desde la orden.
+    return isLuisFelipeVendorFlow(order?.orderType, order?.sellerName);
   }
   return kind === "OPC" || kind === "OPI" || kind === "OPCK" || kind === "OPK";
 }

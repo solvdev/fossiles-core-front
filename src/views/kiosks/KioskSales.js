@@ -164,9 +164,11 @@ function KioskSales() {
   // Código de cliente (el de su garantía): descuento solo con el mismo celular. Lo calcula el back.
   const [customerCode, setCustomerCode] = useState("");
   const [waPos, setWaPos] = useState(null);
+  // Por kiosco: fuera de los kioscos habilitados el cobro no muestra nada de WhatsApp.
+  const waKioskId = selectedKioskId || context?.kioskId || "";
   useEffect(() => {
-    getCustomerCodeRules().then(setWaPos).catch(() => setWaPos(null));
-  }, []);
+    getCustomerCodeRules(waKioskId).then(setWaPos).catch(() => setWaPos(null));
+  }, [waKioskId]);
   const [checkoutPhone, setCheckoutPhone] = useState("");
   const codeActive = Boolean(String(customerCode || "").trim()) && String(checkoutPhone || "").replace(/\D/g, "").length >= 8;
   useEffect(() => {
@@ -961,6 +963,9 @@ function KioskSales() {
         email: invoiceEmail || null,
         whatsappName: checkoutData.whatsappName || null,
         whatsappOffers: Boolean(checkoutData.whatsappOffers),
+        whatsappGender: checkoutData.whatsappGender || null,
+        whatsappBirthDay: checkoutData.whatsappBirthDay || null,
+        whatsappBirthMonth: checkoutData.whatsappBirthMonth || null,
         customerCode: checkoutData.chargeWithoutDiscount ? null : (String(customerCode || "").trim() || null),
         paymentMethod: checkoutData.paymentMethod || "EFECTIVO",
         amountReceived: checkoutData.amountReceived,

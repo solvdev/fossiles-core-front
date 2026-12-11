@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   confirmDayPlan,
-  getDayPlanOrderItems,
   getDayPlanOrders,
   getTasksByDate,
   previewDayPlan,
@@ -19,37 +18,37 @@ import {
   openProductionTasksSheetPrintWindow,
 } from "utils/productionTasksSheetPrintHtml";
 import { formatDateGt, getTodayYmdGuatemala, isWeekendYmd, shiftYmdGuatemala } from "utils/dateTimeHelper";
-import { showError, showInfo, showSuccess } from "utils/notificationHelper";
+import { showError, showSuccess } from "utils/notificationHelper";
 import { contar } from "utils/textHelper";
 import {
+  addItemQuantity,
+  assignedQuantity,
   buildDayPlanPayload,
   capacityStatus,
   clampTasksToRemaining,
   dayCapacity,
   isConsolidatedTask,
+  isFixedTask,
+  isPriorityOrder,
   leftoverQuantity,
   lineFromItem,
-  isPriorityOrder,
   orderPrioritiesFromSelection,
   packGroupLines,
   packOrderLines,
+  removeItemQuantity,
   sortTasksBySelection,
   splitOverflow,
-  suggestGrouping,
   taskBaseHours,
 } from "utils/dayPlanHelper";
 
-const DRAFT_KEY = "dayplanner.draft.v1";
+const DRAFT_KEY = "dayplanner.draft.v2";
 /** Valor del filtro de familia que deja solo las OPV de Luis Felipe. */
 export const LF_FILTER = "LF";
-/** Tipos de OP que siempre aparecen en el filtro (OPL y OPCK van en la sección de prioridad). */
-const BASE_FAMILIES = ["OPK", "OPV", "OPI", "OPD"];
-/** El servidor devuelve a lo más 200 OPs por consulta (TaskOrganizerService). */
+/** El servidor devuelve a lo más 200 OPs por consulta. */
 const ORDERS_PAGE_SIZE = 200;
-/** Cuántas OPs piden sus ítems a la vez. */
-const ITEMS_CONCURRENCY = 3;
+const EPS = 1e-6;
 
-/** Ítem del endpoint ligero → forma que usan los helpers del planificador. */
+/** Ítem del servidor → forma que usan los helpers del planificador. */
 const toPlannerItem = (i) => ({
   productionOrderItemId: i.productionOrderItemId,
   productId: i.productId,
@@ -64,18 +63,6 @@ const toPlannerItem = (i) => ({
   unitsPerTask: i.unitsPerTask,
   observations: i.observations,
 });
-
-/** Trae todos los ítems con restante de UNA OP (por páginas, sin cargar las demás OPs). */
-async function fetchOrderItems(orderId) {
-  const out = [];
-  for (let page = 0; page < 50; page += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    const res = await getDayPlanOrderItems(orderId, { page, size: 200 });
-    out.push(...(res?.content || []).map(toPlannerItem).filter((i) => (i.remainingQuantity || 0) > 0));
-    if (!res || res.last) break;
-  }
-  return out;
-}
 
 const readDraft = () => {
   try {
@@ -109,58 +96,74 @@ const supervisorMap = (res) => {
   return m;
 };
 
+/** Ids de lo fijo que va hoy (OPL y OPCK que el jefe no sacó), en el orden del listado. */
+const fixedIdsOf = (orders, excluded) => (orders || [])
+  .filter((o) => isPriorityOrder(o) && !(excluded || []).includes(o.id))
+  .map((o) => o.id);
+
 /**
- * Estado de «Armar el día»: elegir OPs → armar tareas → revisar → confirmar.
+ * Lo fijo del día va sí o sí: a cada OPL y OPCK que no se sacó se le agrega a las tareas todo lo
+ * que le quede sin repartir. Con las tareas vacías arma lo fijo desde cero; con un borrador, solo
+ * suma lo nuevo (una OPL que entró después) sin tocar lo ya armado.
+ */
+export function syncFixedTasks(tasks, orders, excluded) {
+  let next = tasks || [];
+  (orders || []).forEach((order) => {
+    if (!isPriorityOrder(order) || (excluded || []).includes(order.id)) return;
+    (order.items || []).forEach((item) => {
+      const left = leftoverQuantity(item, next);
+      if (left > 0) next = addItemQuantity(next, orders, order, item, left);
+    });
+  });
+  return next;
+}
+
+/**
+ * Estado de «Armar el día» en una sola pantalla.
  *
- * Una sola pantalla, un paso abierto a la vez. Nada se guarda hasta confirmar; el borrador
- * vive en sessionStorage para que recargar o volver con «Atrás» no lo pierda.
+ * Lo fijo (OPL y OPCK, con todo su pendiente) ya viene armado en tareas al entrar. Lo demás se
+ * agrega producto por producto u OP por OP, y cada agregado suma a las tareas sin rearmar lo que
+ * ya estaba. Un solo botón crea todo. Nada se guarda hasta confirmar; el borrador vive en
+ * sessionStorage para que recargar no lo pierda.
  */
 export default function useDayPlanner() {
   const draft = useRef(readDraft()).current;
 
   const [date, setDateState] = useState(draft?.date || getTodayYmdGuatemala());
-  const [step, setStep] = useState(draft?.tasks?.length ? 2 : 1);
-  const [reached, setReached] = useState(draft?.tasks?.length ? 2 : 1);
 
-  // --- Paso 1 ---
+  // --- Órdenes
   const [orders, setOrdersState] = useState([]);
   const ordersRef = useRef([]);
   const setOrders = useCallback((next) => {
-    ordersRef.current = typeof next === "function" ? next(ordersRef.current) : next;
-    setOrdersState(ordersRef.current);
+    ordersRef.current = next;
+    setOrdersState(next);
   }, []);
-  /** OPs cuyos productos se están pidiendo al servidor. */
-  const [itemsLoading, setItemsLoading] = useState(0);
-  const itemsInFlight = useRef(new Map());
   const [totalElements, setTotalElements] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  /** null = todavía no se decidió: al cargar se premarcan las OPL. */
-  const [selectedIds, setSelectedIds] = useState(draft?.selectedIds ?? null);
-  const [search, setSearch] = useState("");
-  const [familyFilter, setFamilyFilter] = useState("ALL");
-  /** Unidades de cada producto que van hoy: { productionOrderItemId: n }. Sin dato = automático. */
-  const [picks, setPicks] = useState(draft?.picks || {});
+  /** OPs que no son fijas y a las que se les agregó algo, en el orden en que se agregaron. */
+  const [addedIds, setAddedIds] = useState(draft?.addedIds || []);
+  /** OPL / OPCK que el jefe sacó de hoy. */
+  const [excludedFixed, setExcludedFixed] = useState(draft?.excludedFixed || []);
+  const excludedRef = useRef(excludedFixed);
+  excludedRef.current = excludedFixed;
   /** Mesas activas de la fecha y horas ya planificadas ese día (null = aún no se sabe). */
   const [dayLoad, setDayLoad] = useState(null);
 
-  // --- Paso 2 ---
+  // --- Tareas
   const [tasks, setTasks] = useState(draft?.tasks || []);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
-  const restoredCheck = useRef(false);
-  const [selKey, setSelKey] = useState(draft?.selKey || "");
   const [notice, setNotice] = useState(null);
 
-  // --- Paso 3 ---
+  // --- Revisión (solo si hace falta) y confirmación
   const [preview, setPreview] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   /** Día que el jefe eligió para una tarea (clientId → yyyy-MM-dd). */
   const [dates, setDates] = useState({});
   const previewSeq = useRef(0);
-
-  // --- Paso 4 ---
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState(null);
   const [result, setResult] = useState(null);
@@ -190,72 +193,33 @@ export default function useDayPlanner() {
 
   // ---------------------------------------------------------------- OPs
   /**
-   * Pide los productos de las OPs indicadas (una petición por OP, pocas a la vez) y los deja en
-   * `orders`. Devuelve la lista de OPs ya con esos productos. Lo ya cargado no se vuelve a pedir.
-   */
-  const ensureItems = useCallback(async (orderIds) => {
-    const missing = Array.from(new Set(orderIds || []))
-      .filter((id) => ordersRef.current.some((o) => o.id === id && o.items === null));
-    const queue = [...missing];
-    const worker = async () => {
-      while (queue.length > 0) {
-        const id = queue.shift();
-        let pending = itemsInFlight.current.get(id);
-        if (!pending) {
-          setItemsLoading((n) => n + 1);
-          pending = fetchOrderItems(id).finally(() => {
-            itemsInFlight.current.delete(id);
-            setItemsLoading((n) => Math.max(0, n - 1));
-          });
-          itemsInFlight.current.set(id, pending);
-        }
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          const items = await pending;
-          setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, items } : o)));
-        } catch (err) {
-          showError(err.message);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(ITEMS_CONCURRENCY, queue.length) }, worker));
-    return ordersRef.current;
-  }, [setOrders]);
-
-  /**
-   * Lee el resumen de las OPs (sin productos). `withItemsFor` trae además los productos de esas
-   * OPs, para quien necesita compararlos con lo que ya armó (borrador, cantidades tomadas).
+   * Lee todas las OPs con sus productos en UNA petición y deja lo fijo armado.
+   * `keepTasks`: solo refresca el listado (tras confirmar, las tareas son el recibo de lo creado).
+   * `base`: tareas de las que partir (por defecto, las que hay).
    */
   const loadOrders = useCallback(async (opts) => {
-    const withItemsFor = Array.isArray(opts?.withItemsFor) ? opts.withItemsFor : [];
+    const keepTasks = !!opts?.keepTasks;
     setLoading(true);
     setLoadError(false);
     try {
-      const data = await getDayPlanOrders({ type: "ALL", size: ORDERS_PAGE_SIZE });
-      // El resumen ya viene solo con OPs que tienen algo por repartir.
-      let list = (Array.isArray(data?.content) ? data.content : []).map((o) => ({ ...o, items: null }));
+      const data = await getDayPlanOrders({ type: "ALL", size: ORDERS_PAGE_SIZE, withItems: true });
+      const list = (Array.isArray(data?.content) ? data.content : [])
+        .map((o) => ({ ...o, items: (o.items || []).map(toPlannerItem) }));
       setOrders(list);
       setTotalElements(Number(data?.totalElements) || list.length);
-      setSelectedIds((prev) => (prev === null
-        ? list.filter(isPriorityOrder).map((o) => o.id)
-        : prev.filter((id) => list.some((o) => o.id === id))));
-      // Un borrador restaurado puede haberse quedado atrás: alguien más pudo tomar unidades.
-      const draftOrderIds = !restoredCheck.current
-        ? Array.from(new Set(tasksRef.current.map((t) => t.orderId)))
-        : [];
-      const need = Array.from(new Set([...withItemsFor, ...draftOrderIds]));
-      if (need.length > 0) {
-        list = await ensureItems(need);
-      }
-      if (!restoredCheck.current) {
-        restoredCheck.current = true;
-        if (tasksRef.current.length > 0) {
-          const clamped = clampTasksToRemaining(tasksRef.current, list);
-          if (clamped.changed) {
-            setTasks(clamped.tasks);
-            setNotice("Mientras tanto otra persona tomó unidades de algunos productos. Actualicé las cantidades.");
-          }
+      setAddedIds((prev) => prev.filter((id) => list.some((o) => o.id === id)));
+      if (!keepTasks) {
+        const base = Array.isArray(opts?.base) ? opts.base : tasksRef.current;
+        // Un borrador puede haberse quedado atrás: alguien más pudo tomar unidades.
+        const clamped = clampTasksToRemaining(base, list);
+        if (clamped.changed && base.length > 0) {
+          setNotice("Mientras tanto otra persona tomó unidades de algunos productos. Actualicé las cantidades.");
         }
+        const excluded = excludedRef.current.filter((id) => list.some((o) => o.id === id));
+        const synced = syncFixedTasks(clamped.tasks, list, excluded);
+        setTasks(sortTasksBySelection(synced, list, fixedIdsOf(list, excluded)));
+        previewSeq.current += 1;
+        setPreview(null);
       }
       return list;
     } catch (err) {
@@ -265,107 +229,42 @@ export default function useDayPlanner() {
     } finally {
       setLoading(false);
     }
-  }, [ensureItems, setOrders]);
+  }, [setOrders]);
 
   useEffect(() => { loadOrders(); }, [loadOrders]);
 
-  const ids = useMemo(() => selectedIds || [], [selectedIds]);
-  // Lo que se marca trae sus productos (OPL y OPCK vienen premarcadas, así que sus productos van primero).
-  useEffect(() => {
-    if (ids.length > 0 && orders.length > 0) ensureItems(ids);
-  }, [ids, orders.length, ensureItems]);
-  // Sección de prioridad: OPL y luego OPCK (el servidor ya las manda en ese orden).
+  /** Los productos ya vienen con el listado; se conserva para «Enviar a maquila». */
+  const ensureItems = useCallback(async () => ordersRef.current, []);
+
   const priorityOrders = useMemo(() => orders.filter(isPriorityOrder), [orders]);
-  const otherOrdersAll = useMemo(() => orders.filter((o) => !isPriorityOrder(o)), [orders]);
-  const families = useMemo(
-    () => [
-      "ALL",
-      // Todos los tipos de OP, estén o no en esta lista, y los que vengan fuera de esos.
-      ...Array.from(new Set([...BASE_FAMILIES, ...otherOrdersAll.map((o) => o.family).filter(Boolean)])),
-      // Filtro aparte: las OPV de Luis Felipe, que se pueden juntar en una tarea.
-      ...(otherOrdersAll.some((o) => o.luisFelipe) ? [LF_FILTER] : []),
-    ],
-    [otherOrdersAll]
+  const otherOrders = useMemo(() => orders.filter((o) => !isPriorityOrder(o)), [orders]);
+  /** Orden de reparto: lo fijo y luego las demás OPs en el orden en que se agregaron. */
+  const ids = useMemo(
+    () => [...fixedIdsOf(orders, excludedFixed), ...addedIds.filter((id) => orders.some((o) => o.id === id))],
+    [orders, excludedFixed, addedIds]
   );
-  const otherOrders = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return otherOrdersAll
-      .filter((o) => familyFilter === "ALL" || (familyFilter === LF_FILTER ? o.luisFelipe : o.family === familyFilter))
-      .filter((o) => !q
-        || String(o.code || "").toLowerCase().includes(q)
-        || String(o.groupCode || "").toLowerCase().includes(q)
-        || String(o.customerName || "").toLowerCase().includes(q));
-  }, [otherOrdersAll, search, familyFilter]);
-
-  /** Marca o desmarca una OP; las de una OP consolidada se marcan y desmarcan todas juntas. */
-  const toggleOrder = useCallback((id) => {
-    const order = ordersRef.current.find((o) => o.id === id);
-    const groupIds = order?.groupId
-      ? ordersRef.current.filter((o) => o.groupId === order.groupId).map((o) => o.id)
-      : [id];
-    setSelectedIds((prev) => {
-      const cur = prev || [];
-      return cur.includes(id)
-        ? cur.filter((x) => !groupIds.includes(x))
-        : [...cur, ...groupIds.filter((x) => !cur.includes(x))];
-    });
-  }, []);
-
-  const markSection = useCallback((priority) => {
-    const sectionIds = (priority ? priorityOrders : otherOrders).map((o) => o.id);
-    setSelectedIds((prev) => {
-      const cur = prev || [];
-      const all = sectionIds.length > 0 && sectionIds.every((id) => cur.includes(id));
-      return all
-        ? cur.filter((id) => !sectionIds.includes(id))
-        : [...cur, ...sectionIds.filter((id) => !cur.includes(id))];
-    });
-  }, [priorityOrders, otherOrders]);
-
   const selectedOrders = useMemo(
     () => ids.map((id) => orders.find((o) => o.id === id)).filter(Boolean),
     [ids, orders]
   );
-  const orderPriorities = useMemo(
-    () => orderPrioritiesFromSelection(orders, ids),
-    [orders, ids]
-  );
+  /** Ítem → su OP, para no buscar en todas las órdenes a cada tecla. */
+  const itemIndex = useMemo(() => {
+    const m = new Map();
+    orders.forEach((o) => (o.items || []).forEach((it) => m.set(it.productionOrderItemId, { order: o, item: it })));
+    return m;
+  }, [orders]);
+  const itemById = useCallback((itemId) => itemIndex.get(itemId)?.item || null, [itemIndex]);
+  /** Prioridad manual solo para las OPs que de verdad llevan tareas. */
+  const orderPriorities = useMemo(() => {
+    const withTasks = new Set();
+    tasks.forEach((t) => {
+      withTasks.add(t.orderId);
+      t.lines.forEach((l) => { if (l.orderId) withTasks.add(l.orderId); });
+    });
+    return orderPrioritiesFromSelection(orders, ids.filter((id) => withTasks.has(id)));
+  }, [orders, ids, tasks]);
 
   // -------------------------------------------------------------- Fecha
-  const setDate = useCallback((ymd) => {
-    if (!ymd || ymd === date) return;
-    setDateState(ymd);
-    setDates({});
-    setPreview(null);
-    setPreviewError(null);
-    setConfirmError(null);
-    setStep((s) => (s > 2 ? 2 : s));
-  }, [date]);
-
-  const goToMonday = useCallback(() => setDate(nextWorkdayYmd(date)), [date, setDate]);
-
-  const capacity = useMemo(() => (dayLoad ? dayCapacity(dayLoad) : null), [dayLoad]);
-
-  /** Fija cuántas unidades de un producto van hoy (null = automático, 0 = nada hoy). */
-  const setPick = useCallback((itemId, qty) => {
-    setPicks((prev) => {
-      const next = { ...prev };
-      if (qty === null || qty === undefined || Number.isNaN(qty)) delete next[itemId];
-      else next[itemId] = Math.max(0, Math.floor(qty));
-      return next;
-    });
-  }, []);
-  const clearPicks = useCallback(() => setPicks({}), []);
-
-  // ------------------------------------------------------------- Tareas
-  const itemById = useCallback((itemId) => {
-    for (const o of orders) {
-      const it = (o.items || []).find((i) => i.productionOrderItemId === itemId);
-      if (it) return it;
-    }
-    return null;
-  }, [orders]);
-
   const invalidatePreview = useCallback(() => {
     previewSeq.current += 1;
     setPreview(null);
@@ -373,6 +272,18 @@ export default function useDayPlanner() {
     setConfirmError(null);
   }, []);
 
+  const setDate = useCallback((ymd) => {
+    if (!ymd || ymd === date) return;
+    setDateState(ymd);
+    setDates({});
+    invalidatePreview();
+  }, [date, invalidatePreview]);
+
+  const goToMonday = useCallback(() => setDate(nextWorkdayYmd(date)), [date, setDate]);
+
+  const capacity = useMemo(() => (dayLoad ? dayCapacity(dayLoad) : null), [dayLoad]);
+
+  // ------------------------------------------------------------- Tareas
   /** Aplica un cambio a las tareas; las que se quedan sin productos desaparecen. */
   const editTasks = useCallback((fn, { keepEmpty = false } = {}) => {
     setTasks((prev) => {
@@ -382,48 +293,98 @@ export default function useDayPlanner() {
     invalidatePreview();
   }, [invalidatePreview]);
 
-  /** Horas base que caben todavía en el día (Infinity si no se conoce la capacidad). */
-  const budgetHours = capacity && capacity.hardHours ? capacity.remainingIdeal : undefined;
+  const markAdded = useCallback((orderList) => {
+    const fresh = orderList.filter((o) => o && !isPriorityOrder(o)).map((o) => o.id);
+    if (fresh.length === 0) return;
+    setAddedIds((prev) => [...prev, ...fresh.filter((id) => !prev.includes(id))]);
+  }, []);
 
-  const buildTasks = useCallback(async () => {
-    // Los productos de las OPs marcadas tienen que estar cargados antes de repartirlos.
-    const loadedOrders = await ensureItems(ids);
-    const key = [[...ids].sort((a, b) => a - b).join(","), JSON.stringify(picks)].join("|");
-    if (tasks.length === 0 || key !== selKey) {
-      const hadTasks = tasks.length > 0;
-      setTasks(suggestGrouping(loadedOrders, ids, [], { budgetHours, picks }));
-      setSelKey(key);
-      if (hadTasks) showInfo("Se volvieron a armar las tareas porque cambió la selección.");
+  /**
+   * Fija cuántas unidades de un producto van hoy, entre todas las tareas. Subir agrega sin
+   * rearmar lo que ya está; bajar descuenta desde las últimas tareas.
+   */
+  const setPlannedQty = useCallback((itemId, wanted) => {
+    const found = itemIndex.get(itemId);
+    if (!found) return;
+    const { order, item } = found;
+    const target = Math.min(Math.max(0, Math.floor(Number(wanted) || 0)), item.remainingQuantity || 0);
+    editTasks((prev) => {
+      const current = assignedQuantity(prev, itemId);
+      if (target > current) return sortTasksBySelection(addItemQuantity(prev, orders, order, item, target - current), orders, ids);
+      if (target < current) return removeItemQuantity(prev, itemId, current - target);
+      return prev;
+    });
+    if (target > 0) markAdded([order]);
+  }, [itemIndex, editTasks, orders, ids, markAdded]);
+
+  /** Horas base que caben todavía en las horas ideales del día (Infinity si no se conoce). */
+  const roomHours = useCallback((current) => {
+    if (!capacity || !capacity.hardHours) return Infinity;
+    return Math.max(0, capacity.remainingIdeal - current.reduce((s, t) => s + taskBaseHours(t), 0));
+  }, [capacity]);
+
+  /** Agrega todo lo que queda de una o varias OPs (las de una consolidada van juntas). */
+  const addWholeOrder = useCallback((orderIds, { onlyWhatFits = false } = {}) => {
+    const list = [].concat(orderIds).map((id) => orders.find((o) => o.id === id)).filter(Boolean);
+    if (list.length === 0) return;
+    editTasks((prev) => {
+      let next = prev;
+      let room = onlyWhatFits ? roomHours(prev) : Infinity;
+      list.forEach((order) => (order.items || []).forEach((item) => {
+        const perUnit = item.prdTimePerUnit || 0.1;
+        let qty = leftoverQuantity(item, next);
+        if (Number.isFinite(room)) {
+          qty = Math.min(qty, Math.floor((room + EPS) / perUnit));
+          room -= qty * perUnit;
+        }
+        if (qty > 0) next = addItemQuantity(next, orders, order, item, qty);
+      }));
+      return sortTasksBySelection(next, orders, ids);
+    });
+    markAdded(list);
+  }, [orders, ids, editTasks, roomHours, markAdded]);
+
+  const addWhatFits = useCallback((orderIds) => addWholeOrder(orderIds, { onlyWhatFits: true }), [addWholeOrder]);
+
+  /** Quita de las tareas todo lo de una o varias OPs. */
+  const removeOrder = useCallback((orderIds) => {
+    const itemIds = new Set();
+    [].concat(orderIds).forEach((id) => (orders.find((o) => o.id === id)?.items || [])
+      .forEach((it) => itemIds.add(it.productionOrderItemId)));
+    editTasks((prev) => prev.map((t) => ({ ...t, lines: t.lines.filter((l) => !itemIds.has(l.productionOrderItemId)) })));
+  }, [orders, editTasks]);
+
+  /** «No va hoy» / «Devolver» de una OPL u OPCK. */
+  const toggleFixed = useCallback((orderId) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order) return;
+    if (excludedFixed.includes(orderId)) {
+      const nextExcluded = excludedFixed.filter((id) => id !== orderId);
+      setExcludedFixed(nextExcluded);
+      editTasks((prev) => sortTasksBySelection(
+        syncFixedTasks(prev, [order], []), orders, fixedIdsOf(orders, nextExcluded).concat(addedIds)));
     } else {
-      setTasks((prev) => sortTasksBySelection(prev, loadedOrders, ids));
+      setExcludedFixed([...excludedFixed, orderId]);
+      removeOrder(orderId);
     }
-    invalidatePreview();
-    setDates({});
-    setNotice(null);
-    setStep(2);
-    setReached((r) => Math.max(r, 2));
-  }, [ids, picks, budgetHours, tasks.length, selKey, ensureItems, invalidatePreview]);
+  }, [orders, excludedFixed, addedIds, editTasks, removeOrder]);
 
-  const rebuildTasks = useCallback(() => {
-    setTasks(suggestGrouping(orders, ids, [], { budgetHours, picks }));
-    setSelKey([[...ids].sort((a, b) => a - b).join(","), JSON.stringify(picks)].join("|"));
-    invalidatePreview();
-  }, [orders, ids, picks, budgetHours, invalidatePreview]);
+  /** Lo fijo que se quitó a mano de las tareas y sigue sin repartir. */
+  const fixedLeftovers = useMemo(() => {
+    const out = [];
+    priorityOrders.forEach((o) => {
+      if (excludedFixed.includes(o.id)) return;
+      (o.items || []).forEach((it) => {
+        const qty = leftoverQuantity(it, tasks);
+        if (qty > 0) out.push({ order: o, item: it, quantity: qty });
+      });
+    });
+    return out;
+  }, [priorityOrders, excludedFixed, tasks]);
 
-  const changeQty = useCallback((clientId, itemId, delta) => {
-    const item = itemById(itemId);
-    editTasks((prev) => prev.map((t) => {
-      if (t.clientId !== clientId) return t;
-      const lines = t.lines
-        .map((l) => {
-          if (l.productionOrderItemId !== itemId) return l;
-          if (delta > 0 && item && leftoverQuantity(item, prev) <= 0) return l;
-          return { ...l, quantity: l.quantity + delta };
-        })
-        .filter((l) => l.quantity > 0);
-      return { ...t, lines };
-    }), { keepEmpty: false });
-  }, [editTasks, itemById]);
+  const restoreFixed = useCallback(() => {
+    editTasks((prev) => sortTasksBySelection(syncFixedTasks(prev, orders, excludedFixed), orders, ids));
+  }, [editTasks, orders, excludedFixed, ids]);
 
   /**
    * Fija cuántas unidades lleva una celda de la tabla (un producto y un color en una tarea).
@@ -506,15 +467,11 @@ export default function useDayPlanner() {
     });
   }, [editTasks, orders, ids]);
 
-  /** OP dueña de un ítem (para etiquetar las líneas de una consolidada). */
-  const orderOfItem = useCallback((itemId) => orders.find((o) => (o.items || [])
-    .some((i) => i.productionOrderItemId === itemId)) || null, [orders]);
-
   /** Agrega a una tarea todo lo que queda de un producto de su OP (o de su OP consolidada). */
   const addItem = useCallback((clientId, itemId) => {
-    const item = itemById(itemId);
-    if (!item) return;
-    const owner = orderOfItem(itemId);
+    const found = itemIndex.get(itemId);
+    if (!found) return;
+    const { item, order: owner } = found;
     editTasks((prev) => {
       const qty = leftoverQuantity(item, prev);
       if (qty <= 0) return prev;
@@ -527,9 +484,9 @@ export default function useDayPlanner() {
         return { ...t, lines: [...t.lines, lineFromItem(tagged, qty)] };
       });
     }, { keepEmpty: true });
-  }, [editTasks, itemById, orderOfItem]);
+  }, [editTasks, itemIndex]);
 
-  /** Tarea vacía para una OP marcada. Devuelve su clientId para abrirla. */
+  /** Tarea vacía para una OP. Devuelve su clientId para abrirla. */
   const newTask = useCallback((orderId) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order) return null;
@@ -564,56 +521,49 @@ export default function useDayPlanner() {
     });
   }, [editTasks, orders, ids]);
 
-  /** Lo que se quitó de las tareas y sigue sin repartir. */
-  const leftovers = useMemo(() => {
-    const out = [];
-    selectedOrders.forEach((o) => (o.items || []).forEach((it) => {
-      const qty = leftoverQuantity(it, tasks);
-      if (qty > 0) out.push({ order: o, item: it, quantity: qty });
-    }));
-    return out;
-  }, [selectedOrders, tasks]);
-
-  const buildFromLeftovers = useCallback(() => {
-    editTasks((prev) => {
-      const orderIds = Array.from(new Set(leftovers.map((l) => l.order.id)));
-      // Solo lo que todavía cabe en el día; lo demás sigue esperando en «Para otro día».
-      const used = prev.reduce((sum, t) => sum + taskBaseHours(t), 0);
-      const room = budgetHours === undefined ? undefined : Math.max(0, budgetHours - used);
-      return sortTasksBySelection([...prev, ...suggestGrouping(orders, orderIds, prev, { budgetHours: room, picks })], orders, ids);
+  // ------------------------------------------------------------ Carga del día
+  /** Horas que cuentan contra las mesas: lo fijo (solo OPCK; las OPL no cuentan) y lo agregado. */
+  const hours = useMemo(() => {
+    let fixed = 0;
+    let added = 0;
+    let online = 0;
+    tasks.forEach((t) => {
+      if (t.onlineSale) online += t.lines.reduce((s, l) => s + l.quantity * (l.prdTimePerUnit || 0.1), 0);
+      else if (isFixedTask(t)) fixed += taskBaseHours(t);
+      else added += taskBaseHours(t);
     });
-  }, [editTasks, leftovers, orders, ids, budgetHours, picks]);
-
-  /** Qué tan lleno queda el día con las tareas armadas. */
-  const planLoad = useMemo(
-    () => capacityStatus(tasks.reduce((sum, t) => sum + taskBaseHours(t), 0), capacity),
-    [tasks, capacity]
-  );
+    return { fixed, added, online, base: fixed + added };
+  }, [tasks]);
+  const planLoad = useMemo(() => capacityStatus(hours.base, capacity), [hours.base, capacity]);
+  /** Lo fijo va aunque el día se pase; el tope solo frena cuando hay horas de otras órdenes. */
+  const dayBlocked = planLoad.level === "over" && hours.added > EPS;
 
   // ------------------------------------------------------------ Revisar
+  const payloadContext = useCallback((datesOverride) => ({
+    anchorDate: date, orderPriorities, dates: datesOverride || dates, defaultDate: nextWorkdayYmd(date),
+  }), [date, orderPriorities, dates]);
+
   const runPreview = useCallback(async (datesOverride) => {
     const seq = ++previewSeq.current;
     setPreviewLoading(true);
     setPreviewError(null);
     try {
-      const body = buildDayPlanPayload(tasks, {
-        anchorDate: date, orderPriorities, dates: datesOverride || dates, defaultDate: nextWorkdayYmd(date),
-      });
-      const res = await previewDayPlan(body);
+      const res = await previewDayPlan(buildDayPlanPayload(tasks, payloadContext(datesOverride)));
       if (seq === previewSeq.current) setPreview(res);
+      return res;
     } catch (err) {
       if (seq === previewSeq.current) setPreviewError(err.message);
+      return null;
     } finally {
       if (seq === previewSeq.current) setPreviewLoading(false);
     }
-  }, [tasks, date, orderPriorities, dates]);
+  }, [tasks, payloadContext]);
 
-  const goReview = useCallback(async () => {
-    setStep(3);
-    setReached((r) => Math.max(r, 3));
-    setConfirmError(null);
-    await runPreview();
-  }, [runPreview]);
+  /** Abre o cierra «Cambiar el día de alguna tarea»; al abrir calcula la propuesta. */
+  const toggleReview = useCallback(() => {
+    if (!reviewOpen && tasks.length > 0) runPreview();
+    setReviewOpen(!reviewOpen);
+  }, [reviewOpen, runPreview, tasks.length]);
 
   const changeTaskDate = useCallback((clientId, ymd) => {
     const next = { ...dates, [clientId]: ymd };
@@ -627,71 +577,81 @@ export default function useDayPlanner() {
     return m;
   }, [preview]);
 
-  // ------------------------------------------------------------ Confirmar
-  const confirm = useCallback(async ({ acceptChanges = false } = {}) => {
+  // ------------------------------------------------------------ Crear
+  /**
+   * Un clic: calcula la propuesta y, si nada lo impide, crea las tareas enseguida. Solo cuando el
+   * servidor bloquea algo se abre la revisión con el motivo de cada tarea.
+   */
+  const createTasks = useCallback(async ({ acceptChanges = false } = {}) => {
+    if (tasks.length === 0) return;
     setConfirming(true);
     setConfirmError(null);
     try {
-      const body = buildDayPlanPayload(tasks, {
-        anchorDate: date, orderPriorities, dates, defaultDate: nextWorkdayYmd(date),
-        planFingerprint: preview?.planFingerprint, acceptChanges,
-      });
-      const res = await confirmDayPlan(body);
+      // Siempre con una propuesta recién calculada: la carga de las mesas cambia durante el día.
+      const pv = await runPreview();
+      if (!pv) {
+        setConfirmError({ code: "ERROR", message: "No se pudo calcular la propuesta. Intente otra vez." });
+        return;
+      }
+      if (pv.blocked) {
+        setReviewOpen(true);
+        setConfirmError({
+          code: "PLAN_BLOCKED",
+          message: "Hay tareas que no se pueden crear. Abajo está el motivo de cada una; corríjalas y vuelva a crear.",
+        });
+        return;
+      }
+      const res = await confirmDayPlan(buildDayPlanPayload(tasks, {
+        ...payloadContext(), planFingerprint: pv.planFingerprint, acceptChanges,
+      }));
       setResult(res);
-      setStep(4);
-      setReached(4);
+      setReviewOpen(false);
       writeDraft(null);
       sheetCache.current = {};
       showSuccess(`${contar(res?.created?.length || tasks.length, "tarea creada", "tareas creadas")}.`);
-      loadOrders();
+      loadOrders({ keepTasks: true });
     } catch (err) {
       const code = err.body?.code;
       if (err.status === 409 && code === "PLAN_CHANGED") {
         if (err.body?.preview) setPreview(err.body.preview);
+        setReviewOpen(true);
         setConfirmError({
           code,
-          message: "La carga de las mesas cambió mientras revisaba. Recalculé la propuesta: revísela y confirme otra vez.",
+          message: "La carga de las mesas cambió en este momento. Recalculé la propuesta: revísela y cree las tareas otra vez.",
         });
       } else if (err.status === 409 && code === "QTY_UNAVAILABLE") {
-        const list = await loadOrders({ withItemsFor: Array.from(new Set(tasksRef.current.map((t) => t.orderId))) });
-        if (list) setTasks((prev) => clampTasksToRemaining(prev, list).tasks);
-        invalidatePreview();
-        setNotice("Alguien más ya tomó unidades de algunos productos. Actualicé las cantidades: revise las tareas.");
-        setStep(2);
+        await loadOrders();
+        setNotice("Alguien más ya tomó unidades de algunos productos. Actualicé las cantidades: revise y cree las tareas otra vez.");
       } else if (err.status === 409 && code === "CAPACITY_EXCEEDED") {
         setConfirmError({
           code,
-          message: err.message || "El plan pasa de la capacidad de las mesas de ese día. Quite productos o déjelos para otro día.",
+          message: err.message || "Lo agregado de otras órdenes ya no cabe en las mesas de ese día. Quite productos o déjelos para otro día.",
         });
       } else if (err.status === 409 && code === "LOCK_TIMEOUT") {
         setConfirmError({ code, message: "El sistema está ocupado con otro reparto. No se creó ninguna tarea; intente otra vez." });
       } else {
+        if (err.body?.preview) { setPreview(err.body.preview); setReviewOpen(true); }
         setConfirmError({ code: code || "ERROR", message: err.message || "No se pudieron crear las tareas." });
       }
     } finally {
       setConfirming(false);
     }
-  }, [tasks, date, orderPriorities, dates, preview, loadOrders, invalidatePreview]);
+  }, [tasks, runPreview, payloadContext, loadOrders]);
 
   // -------------------------------------------------------------- Otro grupo
   const startOver = useCallback(() => {
-    setTasks([]);
-    setSelKey("");
     setDates({});
     setResult(null);
-    setConfirmError(null);
     invalidatePreview();
     setNotice(null);
-    setSelectedIds(null);
-    setStep(1);
-    setReached(1);
+    setReviewOpen(false);
+    setAddedIds([]);
+    setExcludedFixed([]);
+    excludedRef.current = [];
+    setTasks([]);
     writeDraft(null);
-    loadOrders();
+    loadOrders({ base: [] });
   }, [loadOrders, invalidatePreview]);
-
-  const goTo = useCallback((n) => {
-    if (n < step || n <= reached) setStep(n);
-  }, [step, reached]);
 
   // ------------------------------------------------------------ Hoja del día
   /** Modelo de la hoja con las tareas ya guardadas de ese día (lo mismo que arma el Centro). */
@@ -763,32 +723,29 @@ export default function useDayPlanner() {
 
   // ------------------------------------------------------------ Borrador
   useEffect(() => {
-    if (step === 4) return;
-    if (tasks.length === 0 && selectedIds === null) return;
-    writeDraft({ date, selectedIds, tasks, selKey, picks });
-  }, [date, selectedIds, tasks, selKey, picks, step]);
+    if (result || loading) return;
+    writeDraft({ date, addedIds, excludedFixed, tasks });
+  }, [date, addedIds, excludedFixed, tasks, result, loading]);
 
   return {
     // fecha
     date, setDate, weekend, goToMonday,
-    // pasos
-    step, reached, goTo,
-    // paso 1
-    orders, priorityOrders, otherOrders, families, hasMoreOrders: totalElements > ORDERS_PAGE_SIZE,
-    loading, loadError, loadOrders, ensureItems, itemsLoading,
-    selectedIds: ids, selectedOrders, toggleOrder, markSection,
-    search, setSearch, familyFilter, setFamilyFilter,
-    picks, setPick, clearPicks,
+    // órdenes
+    orders, priorityOrders, otherOrders, selectedOrders, hasMoreOrders: totalElements > ORDERS_PAGE_SIZE,
+    loading, loadError, loadOrders, ensureItems,
+    // lo fijo
+    excludedFixed, toggleFixed, fixedLeftovers, restoreFixed,
+    // agregar de otras órdenes
+    addedIds, setPlannedQty, addWholeOrder, addWhatFits, removeOrder,
     // capacidad del día
-    capacity, planLoad,
-    // paso 2
-    tasks, notice, setNotice, leftovers,
-    buildTasks, rebuildTasks, changeQty, setCellQty, removeLine, moveLine, addItem, newTask, fixTask,
-    buildFromLeftovers, itemById,
-    // paso 3
-    preview, previewLoading, previewError, previewByClientId, dates, goReview, runPreview, changeTaskDate,
-    // paso 4
-    confirm, confirming, confirmError, result, startOver,
+    capacity, planLoad, hours, dayBlocked,
+    // tareas
+    tasks, notice, setNotice, setCellQty, removeLine, moveLine, addItem, newTask, fixTask, itemById,
+    // revisión
+    preview, previewLoading, previewError, previewByClientId, dates, runPreview, changeTaskDate,
+    reviewOpen, toggleReview,
+    // crear
+    createTasks, confirm: createTasks, confirming, confirmError, result, startOver,
     // hoja
     downloadSheet, printSheet, loadOpsDownload,
   };

@@ -6,7 +6,9 @@ import {
   getWaRules,
   getWaSettings,
   getWaWarranties,
+  sendWaWarranty,
   lookupWaCategories,
+  lookupWaKiosks,
   lookupWaProducts,
   saveWaRule,
   saveWaSettings,
@@ -31,6 +33,7 @@ const CFG_KEYS = [
   "INVOICE_TEMPLATE_LANG",
   "WARRANTY_MONTHS",
   "KIOSK_HOURS",
+  "KIOSK_PILOT_IDS",
   "CROSS_SELL_ENABLED",
   "CROSS_SELL_DELAY_DAYS",
   "CROSS_SELL_SEND_HOUR",
@@ -43,6 +46,12 @@ const CFG_KEYS = [
   "CODE_MAX_USES",
   "CODE_COMBINES_PROMOS",
   "CODE_PREFIX",
+  "BIRTHDAY_ENABLED",
+  "BIRTHDAY_DISCOUNT_VALUE",
+  "BIRTHDAY_DAYS_BEFORE",
+  "BIRTHDAY_DAYS_AFTER",
+  "BIRTHDAY_SEND_HOUR",
+  "BIRTHDAY_TEMPLATE",
 ];
 
 const AUDIENCE_NAME = { DAMA: "Dama", CABALLERO: "Caballero", NIÑO: "Niño", NIÑA: "Niña", NIÑOS: "Niños", UNISEX: "Unisex" };
@@ -189,6 +198,20 @@ function WaKioskTab() {
   const [form, setForm] = useState(null);
   const [cfg, setCfg] = useState({});
   const [savingCfg, setSavingCfg] = useState(false);
+  const [sendingId, setSendingId] = useState(null);
+  const sendWarranty = async (w) => {
+    if (!window.confirm(`¿Mandar la factura y la garantía de ${w.sale_number} al ${w.phone} por WhatsApp?`)) return;
+    setSendingId(w.id);
+    try {
+      await sendWaWarranty(w.id);
+      showSuccess("Quedó en cola. Revisa la bitácora en Resumen.");
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setSendingId(null);
+    }
+  };
+  const [kiosks, setKiosks] = useState([]);
 
   const pickCfg = (res) => {
     const values = res?.values || {};
@@ -201,7 +224,14 @@ function WaKioskTab() {
 
   const load = async () => {
     try {
-      const [r, c, w, s] = await Promise.all([getWaRules(), lookupWaCategories(), getWaWarranties(""), getWaSettings()]);
+      const [r, c, w, s, k] = await Promise.all([
+        getWaRules(),
+        lookupWaCategories(),
+        getWaWarranties(""),
+        getWaSettings(),
+        lookupWaKiosks(),
+      ]);
+      setKiosks(k || []);
       setRules(r || []);
       setCategories(c || []);
       setWarranties(w || []);
@@ -336,6 +366,15 @@ function WaKioskTab() {
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
+  const pilotIds = String(cfg.KIOSK_PILOT_IDS || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const togglePilot = (id) => {
+    const key = String(id);
+    const next = pilotIds.includes(key) ? pilotIds.filter((x) => x !== key) : [...pilotIds, key];
+    setCfg({ ...cfg, KIOSK_PILOT_IDS: next.join(",") });
+  };
   const kv = (k) => ({ value: cfg[k] ?? "", onChange: (e) => setCfg({ ...cfg, [k]: e.target.value }) });
   const on = (k) => String(cfg[k]) === "true";
   const flip = (k) => setCfg({ ...cfg, [k]: on(k) ? "false" : "true" });
@@ -479,6 +518,75 @@ function WaKioskTab() {
               {savingCfg ? "Guardando…" : "Guardar"}
             </button>
           </div>
+
+          <div className="wa-card wa-stack mt-3">
+            <h2 className="wa-card-title">Kioscos habilitados</h2>
+            <div className="d">
+              Solo en estos kioscos el cobro pide el celular para WhatsApp y se crean garantía, código y mensajes. Sin
+              ninguno marcado funciona en todos.
+            </div>
+            <div className="small" style={{ fontWeight: 600 }}>
+              {pilotIds.length === 0 ? "Hoy: todos los kioscos" : `Hoy: ${pilotIds.length} kiosco(s)`}
+            </div>
+            <div style={{ maxHeight: 240, overflowY: "auto" }}>
+              {kiosks.map((k) => (
+                <label key={k.id} className="small d-flex align-items-center mb-1" style={{ gap: 8, cursor: "pointer" }}>
+                  <input type="checkbox" checked={pilotIds.includes(String(k.id))} onChange={() => togglePilot(k.id)} />
+                  <span>{k.name}</span>
+                </label>
+              ))}
+            </div>
+            <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
+              {savingCfg ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+
+          <div className="wa-card wa-stack mt-3">
+            <h2 className="wa-card-title">Descuento de cumpleaños</h2>
+            <div className="wa-hint">
+              La encargada anota el cumpleaños del cliente en el cobro. En esos días el cliente recibe un saludo por WhatsApp
+              y tiene descuento en kioscos presentando su código, una vez por cumpleaños y con el mismo celular. Vale aunque
+              su código ya esté usado o vencido.
+            </div>
+            <div className="wa-switch-row">
+              <span>Dar descuento de cumpleaños</span>
+              <button type="button" className={`wa-switch ${on("BIRTHDAY_ENABLED") ? "is-on" : ""}`}
+                aria-pressed={on("BIRTHDAY_ENABLED")} aria-label="Dar descuento de cumpleaños"
+                onClick={() => flip("BIRTHDAY_ENABLED")} />
+            </div>
+            <div className="wa-grid">
+              <div className="wa-field">
+                <label htmlFor="wa-b-v">Porcentaje (%)</label>
+                <Input id="wa-b-v" inputMode="decimal" {...kv("BIRTHDAY_DISCOUNT_VALUE")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-b">Vale desde (días antes)</label>
+                <Input id="wa-b-b" type="number" min={0} {...kv("BIRTHDAY_DAYS_BEFORE")} />
+                <span className="wa-hint">0 = desde el día del cumpleaños.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-a">Vale hasta (días después)</label>
+                <Input id="wa-b-a" type="number" min={0} {...kv("BIRTHDAY_DAYS_AFTER")} />
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-h">Hora del saludo</label>
+                <Input id="wa-b-h" type="number" min={0} max={23} {...kv("BIRTHDAY_SEND_HOUR")} />
+                <span className="wa-hint">Hora de Guatemala (0 a 23). Sale el primer día en que vale.</span>
+              </div>
+              <div className="wa-field">
+                <label htmlFor="wa-b-t">Plantilla de Meta</label>
+                <Input id="wa-b-t" {...kv("BIRTHDAY_TEMPLATE")} />
+                <span className="wa-hint">Marketing, 4 variables: nombre, descuento, código y hasta cuándo vale.</span>
+              </div>
+            </div>
+            <div className="wa-hint">
+              El saludo solo sale a clientes que aceptaron ofertas y que tienen un código activo. Si ese día hay una promoción
+              del POS mayor, se aplica la que dé más descuento (o se suman, según el interruptor de arriba).
+            </div>
+            <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
+              {savingCfg ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
         </section>
 
         <section className="main">
@@ -590,6 +698,11 @@ function WaKioskTab() {
                     <td>
                       <a href={`${(process.env.REACT_APP_API_URL || "http://localhost:8080/api").replace(/\/api$/, "")}/api/public/whatsapp/garantia/${w.token}`}
                         target="_blank" rel="noopener noreferrer" className="wa-link">Ver página</a>
+                      {w.status === "ACTIVA" && (
+                        <button type="button" className="wa-btn outline sm ml-2" disabled={sendingId === w.id} onClick={() => sendWarranty(w)}>
+                          {sendingId === w.id ? "Enviando…" : "Enviar factura y garantía"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

@@ -38,6 +38,7 @@ export const MOVEMENT_TYPES = {
   SHIPMENT: { label: "Envío", dir: "OUT" },
   SHIPMENT_REVERSAL: { label: "Anulación de envío", dir: "IN" },
   RESERVE_RELEASE: { label: "Entrega desde la reserva", dir: "OUT" },
+  RESERVE_RELEASE_REVERSAL: { label: "Regresa a la reserva", dir: "IN" },
   RESERVE_TRANSFER_IN: { label: "Reserva: entra", dir: "IN" },
   RESERVE_TRANSFER_OUT: { label: "Reserva: sale", dir: "OUT" },
   TRANSIT_IN: { label: "Tránsito: entra", dir: "IN" },

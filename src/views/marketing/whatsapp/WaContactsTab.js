@@ -32,6 +32,8 @@ const SYSTEM_TAGS = [
  * Contactos y etiquetas. Las etiquetas viven en el sistema (la API de WhatsApp Cloud no expone las etiquetas de la app):
  * KIOSCO, KIOSCO_<código>, VENTA_LINEA, RED_<red>, COMPRO_<categoría>, CAMPANA_<id>, REQUIERE_ASESOR, y las que agreguen.
  */
+const WA_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
 function WaContactsTab() {
   const [contacts, setContacts] = useState([]);
   const [tags, setTags] = useState([]);
@@ -67,7 +69,10 @@ function WaContactsTab() {
 
   const save = async () => {
     try {
-      await updateWaContact(editing.id, { name: editing.name, tags: editing.tags, optIn: editing.optIn });
+      await updateWaContact(editing.id, {
+        name: editing.name, tags: editing.tags, optIn: editing.optIn,
+        gender: editing.gender || null, birthDay: editing.birthDay || null, birthMonth: editing.birthMonth || null,
+      });
       setEditing(null);
       showSuccess("Contacto guardado.");
       load();
@@ -147,7 +152,16 @@ function WaContactsTab() {
                 {contacts.length === 0 && <tr><td colSpan={7} className="empty">Sin contactos con ese filtro.</td></tr>}
                 {contacts.map((c) => (
                   <tr key={c.id}>
-                    <td><strong>{c.name || "—"}</strong></td>
+                    <td>
+                      <strong>{c.name || "—"}</strong>
+                      {(c.gender || c.birth_month) && (
+                        <div className="sub">
+                          {[c.gender === "HOMBRE" ? "Hombre" : c.gender === "MUJER" ? "Mujer" : null,
+                            c.birth_month ? `Cumple ${c.birth_day} de ${WA_MONTHS[c.birth_month - 1].toLowerCase()}` : null]
+                            .filter(Boolean).join(" · ")}
+                        </div>
+                      )}
+                    </td>
                     <td className="text-nowrap">{formatWaPhone(c.phone)}</td>
                     <td><div className="wa-tags">{splitWaTags(c.tags).map((t) => <span key={t} className={`wa-tag ${t === "REQUIERE_ASESOR" ? "alert" : ""}`}>{t}</span>)}</div></td>
                     <td>
@@ -158,7 +172,8 @@ function WaContactsTab() {
                     <td>{c.bot_paused ? <span className="wa-pill warn">Pausado</span> : <span className="wa-pill ok">Activo</span>}</td>
                     <td>
                       <button type="button" className="wa-link"
-                        onClick={() => setEditing({ id: c.id, name: c.name || "", tags: splitWaTags(c.tags).join(", "), optIn: Boolean(c.opt_in && !c.opt_out_at) })}>
+                        onClick={() => setEditing({ id: c.id, name: c.name || "", tags: splitWaTags(c.tags).join(", "), optIn: Boolean(c.opt_in && !c.opt_out_at),
+                          gender: c.gender || "", birthDay: c.birth_day || "", birthMonth: c.birth_month || "" })}>
                         Editar
                       </button>
                     </td>
@@ -224,6 +239,30 @@ function WaContactsTab() {
             <div className="wa-field">
               <label htmlFor="wa-ed-t">Etiquetas (separadas por coma)</label>
               <Input id="wa-ed-t" type="textarea" rows={2} value={editing.tags} onChange={(e) => setEditing({ ...editing, tags: e.target.value })} />
+            </div>
+            <div className="wa-field">
+              <label htmlFor="wa-ed-g">Sexo</label>
+              <Input id="wa-ed-g" type="select" value={editing.gender} onChange={(e) => setEditing({ ...editing, gender: e.target.value })}>
+                <option value="">Sin dato</option>
+                <option value="HOMBRE">Hombre</option>
+                <option value="MUJER">Mujer</option>
+              </Input>
+            </div>
+            <div className="wa-field">
+              <label htmlFor="wa-ed-bd">Cumpleaños (día y mes)</label>
+              <div className="d-flex" style={{ gap: 8 }}>
+                <Input id="wa-ed-bd" type="select" aria-label="Día del cumpleaños" value={editing.birthDay}
+                  onChange={(e) => setEditing({ ...editing, birthDay: e.target.value })}>
+                  <option value="">Día</option>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
+                </Input>
+                <Input type="select" aria-label="Mes del cumpleaños" value={editing.birthMonth}
+                  onChange={(e) => setEditing({ ...editing, birthMonth: e.target.value })}>
+                  <option value="">Mes</option>
+                  {WA_MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </Input>
+              </div>
+              <div className="sub">Las etiquetas HOMBRE / MUJER y CUMPLE_01 a CUMPLE_12 se ponen solas; úsalas para segmentar campañas.</div>
             </div>
             <div className="wa-switch-row">
               <span>Acepta recibir promociones por WhatsApp</span>
