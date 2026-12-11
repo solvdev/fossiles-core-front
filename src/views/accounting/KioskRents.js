@@ -205,16 +205,15 @@ export default function KioskRents() {
     const day = Number(form.paymentDay);
     if (!form.landlordName.trim()) return showError("Indique el arrendador.");
     if (!isValidPaymentDay(form.paymentDay)) return showError("El día de pago debe estar entre 1 y 31.");
-    if (!form.contractStart || !form.contractEnd) return showError("Indique desde cuándo y hasta cuándo dura el contrato.");
-    if (form.contractEnd < form.contractStart) return showError("«Contrato hasta» no puede ser anterior a «Contrato desde».");
+    if (form.contractStart && form.contractEnd && form.contractEnd < form.contractStart) return showError("«Contrato hasta» no puede ser anterior a «Contrato desde».");
     setSaving(true);
     try {
       setData(
         await saveKioskRent(editing.locationId, {
           landlordName: form.landlordName.trim(),
           paymentDay: day,
-          contractStart: form.contractStart,
-          contractEnd: form.contractEnd,
+          contractStart: form.contractStart || null,
+          contractEnd: form.contractEnd || null,
           note: form.note.trim() || null,
         })
       );
@@ -601,7 +600,7 @@ export default function KioskRents() {
                 </small>
               ) : (
                 <>
-                  <Input id="krn-day" type="number" min={1} max={31} value={form.paymentDay} onChange={setField("paymentDay")} style={{ maxWidth: 160 }} />
+                  <Input id="krn-day" aria-label="Día de pago del mes" type="number" min={1} max={31} value={form.paymentDay} onChange={setField("paymentDay")} style={{ maxWidth: 160 }} />
                   <small>Si el mes tiene menos días (por ejemplo, 30 en febrero), se toma el último día del mes.</small>
                 </>
               )}
@@ -609,11 +608,11 @@ export default function KioskRents() {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div className="krn-field">
-                <label htmlFor="krn-from">Contrato desde <span className="krn-req">*</span></label>
+                <label htmlFor="krn-from">Contrato desde <span className="krn-sub">(opcional)</span></label>
                 <Input id="krn-from" type="date" value={form.contractStart} onChange={setField("contractStart")} />
               </div>
               <div className="krn-field">
-                <label htmlFor="krn-to">Contrato hasta <span className="krn-req">*</span></label>
+                <label htmlFor="krn-to">Contrato hasta <span className="krn-sub">(opcional)</span></label>
                 <Input id="krn-to" type="date" value={form.contractEnd} onChange={setField("contractEnd")} />
               </div>
             </div>
@@ -723,7 +722,7 @@ export default function KioskRents() {
                 </small>
               ) : (
                 <>
-                  <Input id="krn-other-day" type="number" min={1} max={31} value={otherForm.paymentDay} onChange={setOtherField("paymentDay")} style={{ maxWidth: 160 }} />
+                  <Input id="krn-other-day" aria-label="Día de pago del mes" type="number" min={1} max={31} value={otherForm.paymentDay} onChange={setOtherField("paymentDay")} style={{ maxWidth: 160 }} />
                   <small>Si el mes tiene menos días (por ejemplo, 30 en febrero), se toma el último día del mes.</small>
                 </>
               )}
@@ -731,11 +730,11 @@ export default function KioskRents() {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div className="krn-field">
-                <label htmlFor="krn-other-from">Inicio de contrato</label>
+                <label htmlFor="krn-other-from">Inicio de contrato <span className="krn-sub">(opcional)</span></label>
                 <Input id="krn-other-from" type="date" value={otherForm.contractStart} onChange={setOtherField("contractStart")} />
               </div>
               <div className="krn-field">
-                <label htmlFor="krn-other-to">Fin de contrato</label>
+                <label htmlFor="krn-other-to">Fin de contrato <span className="krn-sub">(opcional)</span></label>
                 <Input id="krn-other-to" type="date" value={otherForm.contractEnd} onChange={setOtherField("contractEnd")} />
               </div>
             </div>
