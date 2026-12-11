@@ -2,6 +2,9 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import * as XLSX from "xlsx-js-style";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import ProtectedRoute from "components/ProtectedRoute";
+import { isSidebarRouteVisible } from "utils/routePermissionAccess";
 import PayrollRuns from "../PayrollRuns";
 import { fmtDate } from "../payrollUi";
 import {
@@ -11,18 +14,37 @@ import {
   getPayrollProfiles,
   getPayrollRun,
   getPayrollRuns,
+  openPayrollDraft,
   recalculatePayrollRun,
 } from "services/payrollService";
 
 jest.mock("services/payrollService");
 jest.mock("services/locationService");
 jest.mock("utils/notificationHelper");
+jest.mock("utils/defaultLandingRoute", () => ({ resolveDefaultLandingRoute: () => "/admin/dashboard-production" }));
 jest.mock("xlsx-js-style", () => ({ ...jest.requireActual("xlsx-js-style"), writeFile: jest.fn() }));
 
 const ALL = ["PLANILLA.CORRIDAS.VER", "PLANILLA.CORRIDAS.CREAR", "PLANILLA.CORRIDAS.APROBAR"];
 let mockGranted = new Set(ALL);
+const mockAllGroups = ["PLANTA", "ADMINISTRACION", "KIOSCOS"];
+let mockGroups = mockAllGroups;
+let mockSecondaryTabs = true;
+const mockRefreshUserData = jest.fn();
 jest.mock("contexts/AuthContext", () => ({
-  useAuth: () => ({ hasPermission: (code) => mockGranted.has(code) }),
+  useAuth: () => ({
+    user: { username: "operador" },
+    initialized: true,
+    loading: false,
+    permissions: [...mockGranted],
+    hasRole: () => false,
+    refreshUserData: mockRefreshUserData,
+    hasPermission: (code) => mockGranted.has(code),
+    payrollAccess: {
+      groups: mockGroups, canPrepare: mockGranted.has("PLANILLA.CORRIDAS.CREAR"),
+      canApprove: mockGranted.has("PLANILLA.CORRIDAS.APROBAR"), canViewProfiles: mockSecondaryTabs,
+      canEditProfiles: mockSecondaryTabs,
+    },
+  }),
 }));
 
 /** Fecha ISO de hoy más `days`: las fechas de pago se arman desde hoy para que la prueba no dependa del calendario. */
@@ -62,15 +84,26 @@ const historyRow = async (id) => waitFor(() => {
   return found;
 });
 
+async function submitPassword(buttonLabel, password = "clave-de-prueba") {
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Contraseña"), { target: { value: password } });
+  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: buttonLabel })); });
+}
+
 async function openRun(run) {
+  getPayrollRuns.mockResolvedValue([{ ...run, lines: undefined }]);
   getPayrollRun.mockResolvedValue(run);
+  openPayrollDraft.mockResolvedValue({ ...run, draftAccessToken: "token-de-prueba" });
   render(<PayrollRuns />);
   fireEvent.click(await historyRow(9));
+  if (run.status === "BORRADOR") await submitPassword("Abrir borrador");
   await screen.findByText(/Planilla #9/);
 }
 
 beforeEach(() => {
   mockGranted = new Set(ALL);
+  mockGroups = mockAllGroups;
+  mockSecondaryTabs = true;
   getPayDays.mockResolvedValue([
     { payGroup: "PLANTA", scheduledDate: PAST, payDate: PAST, periodStart: shift(-35),
       periodEnd: PAST, runId: 9, runStatus: "BORRADOR" },
@@ -81,11 +114,87 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+test.each([
+  { groups: ["KIOSCOS"], granted: [], hasAccess: true },
+  { groups: [], granted: [...ALL, "ADMIN_FULL_ACCESS"], hasAccess: false },
+])("menú y ruta de Planillas dependen de la asignación de la cuenta ($hasAccess)", ({ groups, granted, hasAccess }) => {
+  mockGroups = groups;
+  mockGranted = new Set(granted);
+  const route = { payrollRuns: true, permissions: { view: "PLANILLA.CORRIDAS.VER" } };
+  expect(isSidebarRouteVisible(route, (code) => mockGranted.has(code), [], { groups })).toBe(hasAccess);
+
+  render(
+    <MemoryRouter initialEntries={["/admin/payroll/"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ProtectedRoute>
+        <ProtectedRoute payrollRuns permission={route.permissions.view}>
+          <span>Planilla asignada</span>
+        </ProtectedRoute>
+      </ProtectedRoute>
+    </MemoryRouter>
+  );
+  if (hasAccess) expect(screen.getByText("Planilla asignada")).toBeInTheDocument();
+  else expect(screen.getByText("Tu cuenta no tiene acceso a planillas.")).toBeInTheDocument();
+});
+
+test("una cuenta que solo tiene asignación de planilla aterriza en Planillas", () => {
+  mockGroups = ["KIOSCOS"];
+  mockGranted = new Set();
+  render(
+    <MemoryRouter initialEntries={["/admin/dashboard-production"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ProtectedRoute>
+        <nav>Menú de módulos</nav>
+        <Routes>
+          <Route path="/admin/dashboard-production" element={<span>Datos de Producción</span>} />
+          <Route path="/admin/payroll" element={
+            <ProtectedRoute payrollRuns permission="PLANILLA.CORRIDAS.VER"><span>Planilla asignada</span></ProtectedRoute>
+          } />
+        </Routes>
+      </ProtectedRoute>
+    </MemoryRouter>
+  );
+  expect(screen.getByRole("navigation")).toBeInTheDocument();
+  expect(screen.getByText("Planilla asignada")).toBeInTheDocument();
+  expect(screen.queryByText("Datos de Producción")).not.toBeInTheDocument();
+});
+
+test("un borrador automático de Kioscos pide contraseña y permite corregirla o cancelar", async () => {
+  mockGroups = ["KIOSCOS"];
+  mockSecondaryTabs = false;
+  const kiosk = draft({ payGroup: "KIOSCOS", scheduledDate: NEXT, payDate: NEXT_PAY, lines: [cheque] });
+  getPayDays.mockResolvedValue([
+    { payGroup: "KIOSCOS", scheduledDate: NEXT, payDate: NEXT_PAY, periodStart: NEXT_START,
+      periodEnd: NEXT, runId: kiosk.id, runStatus: "BORRADOR" },
+    { payGroup: "ADMINISTRACION", scheduledDate: NEXT, payDate: NEXT_PAY, periodStart: NEXT_START, periodEnd: NEXT },
+  ]);
+  getPayrollRuns.mockResolvedValue([{ ...kiosk, lines: undefined }, draft({ id: 10, lines: undefined })]);
+  openPayrollDraft.mockRejectedValueOnce(new Error("No se pudo confirmar la contraseña de su cuenta."));
+  openPayrollDraft.mockResolvedValueOnce({ ...kiosk, draftAccessToken: "token-de-prueba" });
+  render(<PayrollRuns />);
+
+  const open = await screen.findByRole("button", { name: "Abrir planilla #9" });
+  expect(screen.queryByRole("region", { name: "Próximo pago de Administración" })).not.toBeInTheDocument();
+  fireEvent.click(open);
+  const dialog = await screen.findByRole("dialog", { name: "Abrir borrador #9" });
+  expect(dialog).toHaveAttribute("aria-modal", "true");
+  expect(within(dialog).getByLabelText("Usuario")).toHaveValue("operador");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+  expect(openPayrollDraft).not.toHaveBeenCalled();
+
+  fireEvent.click(open);
+  await submitPassword("Abrir borrador", "clave-incorrecta");
+  expect(await screen.findByText("No se pudo confirmar la contraseña de su cuenta.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Contraseña")).toHaveValue("");
+  expect(screen.queryByText("ANA PRUEBA")).not.toBeInTheDocument();
+  await submitPassword("Abrir borrador");
+  expect(await screen.findByText("ANA PRUEBA")).toBeInTheDocument();
+  expect(getPayrollRun).not.toHaveBeenCalled();
+});
+
 test("el próximo pago de cada grupo se ve en una tarjeta y solo quien prepara ve Preparar", async () => {
   createPayrollRun.mockResolvedValue(draft({ id: 10, payGroup: "ADMINISTRACION" }));
   render(<PayrollRuns />);
   expect(await screen.findByText(/antes de la fecha programada/)).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Próximo pago de Administración y kioscos" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Próximo pago de Administración" })).toBeInTheDocument();
   expect(getPayDays).toHaveBeenCalledWith();
 
   const prepare = screen.getAllByRole("button", { name: "Preparar" });
@@ -93,8 +202,9 @@ test("el próximo pago de cada grupo se ve en una tarjeta y solo quien prepara v
   fireEvent.click(prepare[0]);
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(new RegExp(`período del ${fmtDate(NEXT_START)} al ${fmtDate(NEXT)}`))).toBeInTheDocument();
-  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Preparar" })); });
-  expect(createPayrollRun).toHaveBeenCalledWith({ payGroup: "ADMINISTRACION", scheduledDate: NEXT });
+  expect(createPayrollRun).not.toHaveBeenCalled();
+  await submitPassword("Preparar");
+  expect(createPayrollRun).toHaveBeenCalledWith({ payGroup: "ADMINISTRACION", scheduledDate: NEXT }, "clave-de-prueba");
   expect(await screen.findByText(/Planilla #10/)).toBeInTheDocument();
 
   cleanup();
@@ -115,7 +225,7 @@ test("un borrador muestra sus avisos y se aprueba con confirmación", async () =
   fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
   const dialog = await screen.findByRole("dialog");
   await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Aprobar" })); });
-  await waitFor(() => expect(approvePayrollRun).toHaveBeenCalledWith(9));
+  await waitFor(() => expect(approvePayrollRun).toHaveBeenCalledWith(9, "token-de-prueba"));
 });
 
 test("no ofrece aprobar un borrador desactualizado ni uno con alguien sin forma de pago", async () => {
@@ -161,15 +271,18 @@ test("anulada o sin colaboradores: no imprime ni ofrece aprobar", async () => {
 test("al volver de Fichas recarga la lista y la planilla abierta, y Fichas no se vuelve a montar", async () => {
   getPayrollProfiles.mockResolvedValue([]);
   await openRun(draft());
-  expect(getPayrollRun).toHaveBeenCalledTimes(1);
+  expect(openPayrollDraft).toHaveBeenCalledTimes(1);
   const tab = (label) => screen.getByRole("tab", { name: label });
 
   fireEvent.click(tab("Fichas"));
   await waitFor(() => expect(getPayrollProfiles).toHaveBeenCalledTimes(1));
-  getPayrollRun.mockResolvedValue(draft({ stale: true }));
+  openPayrollDraft.mockResolvedValue(draft({ stale: true, draftAccessToken: "renovado" }));
   await act(async () => { fireEvent.click(tab("Planillas")); });
+  expect(screen.queryByText("ANA PRUEBA")).not.toBeInTheDocument();
+  await submitPassword("Abrir borrador");
   expect(await screen.findByText(/Recalcule para poder aprobar/)).toBeInTheDocument();
-  expect(getPayrollRun).toHaveBeenCalledTimes(2);
+  expect(openPayrollDraft).toHaveBeenCalledTimes(2);
+  expect(getPayrollRun).not.toHaveBeenCalled();
   expect(getPayrollRuns).toHaveBeenCalledTimes(2);
 
   fireEvent.click(tab("Fichas"));
@@ -179,10 +292,12 @@ test("al volver de Fichas recarga la lista y la planilla abierta, y Fichas no se
 
 test("si se abren dos planillas seguidas queda la última aunque la primera responda después", async () => {
   let answerFirst;
-  getPayrollRuns.mockResolvedValue([{ ...draft(), lines: undefined }, { ...draft({ id: 10, payGroup: "ADMINISTRACION" }), lines: undefined }]);
+  const first = draft({ status: "APROBADA" });
+  const second = draft({ id: 10, payGroup: "ADMINISTRACION", status: "PAGADA" });
+  getPayrollRuns.mockResolvedValue([{ ...first, lines: undefined }, { ...second, lines: undefined }]);
   getPayrollRun.mockImplementation((id) => (id === 9
-    ? new Promise((resolve) => { answerFirst = () => resolve(draft()); })
-    : Promise.resolve(draft({ id: 10, payGroup: "ADMINISTRACION" }))));
+    ? new Promise((resolve) => { answerFirst = () => resolve(first); })
+    : Promise.resolve(second)));
   render(<PayrollRuns />);
   fireEvent.click(await historyRow(9));
   fireEvent.click(await historyRow(10));
@@ -212,7 +327,7 @@ test("el calendario separa los grupos y esconde las fechas que pasaron sin plani
   render(<PayrollRuns />);
   const calendar = await screen.findByRole("region", { name: "Calendario de pagos" });
   expect(within(calendar).getAllByText("Paga el 5 y el 20")).toHaveLength(1);
-  expect(within(calendar).getAllByText("Paga el 15 y fin de mes · incluye kioscos")).toHaveLength(1);
+  expect(within(calendar).getAllByText("Paga el 15 y fin de mes")).toHaveLength(2);
   // Una fecha futura por grupo; la del pasado sin planilla queda escondida hasta pedirla.
   expect(within(calendar).getAllByRole("button", { name: "Preparar" })).toHaveLength(2);
   fireEvent.click(within(calendar).getByRole("button", { name: "Ver fechas anteriores sin planilla (1)" }));
@@ -248,9 +363,8 @@ test("una anulada ofrece preparar de nuevo la misma fecha", async () => {
   await openRun(draft({ status: "ANULADA", cancellationReason: "Salario equivocado" }));
   expect(screen.getByText("Motivo: Salario equivocado.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Preparar de nuevo" }));
-  const dialog = await screen.findByRole("dialog");
-  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Preparar" })); });
-  expect(createPayrollRun).toHaveBeenCalledWith({ payGroup: "PLANTA", scheduledDate: PAST });
+  await submitPassword("Preparar");
+  expect(createPayrollRun).toHaveBeenCalledWith({ payGroup: "PLANTA", scheduledDate: PAST }, "clave-de-prueba");
   expect(await screen.findByText(/Planilla #11/)).toBeInTheDocument();
 });
 
