@@ -62,6 +62,8 @@ function CustomerCodeLookup() {
         {rules?.enabled
           ? ` El código da ${rules.benefit} en la siguiente compra, solo con el mismo celular: ingrésalo al cobrar.`
           : " El descuento con código está apagado; el código sirve para reclamar la garantía."}
+        {rules?.birthdayEnabled
+          && ` En los días de su cumpleaños el mismo código da ${rules.birthdayBenefit}, una vez por cumpleaños.`}
       </p>
       <div className="d-flex mb-3" style={{ gap: 8 }}>
         <label htmlFor="pos-code-q" className="sr-only">Código, celular o número de venta</label>

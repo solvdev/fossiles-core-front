@@ -72,7 +72,12 @@ const lineFromProduct = (product, index) => ({
   stockLoading: false,
 });
 
-function EditShipmentProductsModal({ isOpen, toggle, shipment, onSaved }) {
+/**
+ * `orderItems` + `orderCode`: envío de una OPV/OPC de Luis Felipe. Sus piezas salen de la reserva y se cobran con
+ * los precios de la orden, así que solo se ofrecen los productos y colores de esa orden (el servidor valida además
+ * que no pase de lo pendiente de enviar).
+ */
+function EditShipmentProductsModal({ isOpen, toggle, shipment, onSaved, orderItems = null, orderCode = "" }) {
   const [lines, setLines] = useState([emptyLine()]);
   const [products, setProducts] = useState([]);
   const [colors, setColors] = useState([]);
@@ -155,6 +160,23 @@ function EditShipmentProductsModal({ isOpen, toggle, shipment, onSaved }) {
   ]);
 
   const getLineProduct = (row) => productsById.get(Number(row.productId));
+
+  const orderOnly = Array.isArray(orderItems) && orderItems.length > 0;
+  const selectableProducts = useMemo(() => {
+    if (!orderOnly) return products;
+    const ids = new Set(orderItems.map((i) => Number(i.productId)));
+    return (products || []).filter((p) => ids.has(Number(p.id)));
+  }, [orderOnly, orderItems, products]);
+  /** Colores que la orden pide de ese producto; si no los trae, todos. */
+  const colorsForLine = (row) => {
+    if (!orderOnly || !row.productId) return colors;
+    const ids = new Set(
+      orderItems
+        .filter((i) => Number(i.productId) === Number(row.productId) && i.colorId != null)
+        .map((i) => Number(i.colorId))
+    );
+    return ids.size ? (colors || []).filter((c) => ids.has(Number(c.id))) : colors;
+  };
 
   const isLineCincho = (row) => {
     const product = getLineProduct(row);
@@ -316,6 +338,13 @@ function EditShipmentProductsModal({ isOpen, toggle, shipment, onSaved }) {
             PT/Devoluciones y se aplica la nueva composición del envío.
           </Alert>
         )}
+        {orderOnly && (
+          <Alert color="info" className="py-2">
+            Envío de la orden <strong>{orderCode || "de Luis Felipe"}</strong>: puede cambiar cantidades y agregar
+            productos <strong>de esa orden</strong>, hasta lo que tenga pendiente de enviar. Lo que no esté en la orden
+            se agrega primero a la orden o se manda con «Envío directo LF».
+          </Alert>
+        )}
         <Row className="mb-3">
           <Col md="6">
             <FormGroup className="mb-0">
@@ -396,7 +425,7 @@ function EditShipmentProductsModal({ isOpen, toggle, shipment, onSaved }) {
                 <tr key={row.key}>
                   <td style={{ minWidth: 260 }}>
                     <ProductSelector
-                      products={products}
+                      products={selectableProducts}
                       value={row.productId}
                       disabled={loadingCatalog}
                       onChange={(product) => onProductSelected(row.key, product)}
@@ -404,7 +433,7 @@ function EditShipmentProductsModal({ isOpen, toggle, shipment, onSaved }) {
                   </td>
                   <td style={{ minWidth: 150 }}>
                     <ColorSelector
-                      colors={colors}
+                      colors={colorsForLine(row)}
                       value={row.colorId}
                       disabled={loadingCatalog || !row.productId}
                       onChange={(color) => onColorSelected(row.key, color)}

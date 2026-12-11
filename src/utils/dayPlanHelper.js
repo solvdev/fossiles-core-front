@@ -316,7 +316,11 @@ export function suggestGrouping(orders, selectedIds, existing = [], opts = {}) {
   const finite = Number.isFinite(opts.budgetHours);
   let budget = finite ? opts.budgetHours : Infinity;
   if (finite) {
-    oplFirst.filter((o) => !o.onlineSale).forEach((order) => (order.items || []).forEach((item) => {
+    // Lo fijo que sí cuenta (OPCK) toma su lugar antes que lo demás.
+    oplFirst.filter((o) => !o.onlineSale && isPriorityOrder(o)).forEach((order) => (order.items || []).forEach((item) => {
+      budget -= leftoverQuantity(item, existing) * perUnitOf(item);
+    }));
+    oplFirst.filter((o) => !isPriorityOrder(o)).forEach((order) => (order.items || []).forEach((item) => {
       if (!hasPick(item)) return;
       const qty = Math.min(Math.max(0, Math.floor(picks[item.productionOrderItemId])), leftoverQuantity(item, existing));
       budget -= qty * perUnitOf(item);
@@ -328,16 +332,20 @@ export function suggestGrouping(orders, selectedIds, existing = [], opts = {}) {
   oplFirst.forEach((order) => {
     const wanted = [];
     // Si el jefe fijó cantidades en esta OP, solo va lo que fijó: lo demás no entra solo.
-    const onlyPicked = !order.onlineSale && (order.items || []).some(hasPick);
+    // Lo fijo del día (OPL y OPCK) va siempre completo: ni el cupo ni una cantidad escrita lo recortan.
+    const fixed = isPriorityOrder(order);
+    const onlyPicked = !fixed && (order.items || []).some(hasPick);
     (order.items || []).forEach((item) => {
       const left = leftoverQuantity(item, [...existing, ...result]);
       if (left <= 0) return;
       let quantity;
-      if (hasPick(item)) {
+      if (fixed) {
+        quantity = left;
+      } else if (hasPick(item)) {
         quantity = Math.min(Math.max(0, Math.floor(picks[item.productionOrderItemId])), left);
       } else if (onlyPicked) {
         quantity = 0;
-      } else if (order.onlineSale || !finite) {
+      } else if (!finite) {
         quantity = left;
       } else {
         quantity = Math.min(left, Math.floor((budget + EPS) / perUnitOf(item)));
@@ -349,6 +357,74 @@ export function suggestGrouping(orders, selectedIds, existing = [], opts = {}) {
   });
   // Las órdenes de una misma OP consolidada se reparten juntas.
   return consolidateGroups(result, orders, opts);
+}
+
+/** Tarea de lo fijo del día: venta en línea (OPL) o cliente kiosko (OPCK). */
+export function isFixedTask(task) {
+  return !!task && (!!task.onlineSale || !!task.kioskClient);
+}
+
+/** Una OP consolidada reparte juntas las tareas de sus órdenes (las OPL van siempre aparte). */
+const sharesGroup = (order) => !!order?.groupId && !order.onlineSale;
+
+/**
+ * Agrega `quantity` unidades de un producto a las tareas, sin rearmar lo que ya está.
+ *
+ * Primero llena las tareas que esa OP (o su consolidada) ya tiene, hasta las 4 h ideales y
+ * respetando las unidades por tarea del producto; lo que no cabe va a tareas nuevas, al final.
+ * Nunca pasa de lo que queda por repartir.
+ */
+export function addItemQuantity(tasks, orders, order, item, quantity, opts = {}) {
+  const idealHours = opts.idealHours ?? MAX_HOURS_PER_DESK;
+  const list = tasks || [];
+  let pending = Math.min(Math.max(0, Math.floor(Number(quantity) || 0)), leftoverQuantity(item, list));
+  if (!order || pending <= 0) return list;
+  const grouped = sharesGroup(order);
+  const perUnit = item.prdTimePerUnit || DEFAULT_HOURS_PER_UNIT;
+  const tagged = grouped ? { ...item, orderId: order.id, orderCode: order.code } : item;
+  const mine = (t) => (grouped ? t.groupId === order.groupId && !t.onlineSale : t.orderId === order.id && !isConsolidatedTask(t));
+
+  const next = list.map((t) => {
+    if (pending <= 0 || !mine(t)) return t;
+    const same = t.lines.find((l) => l.productionOrderItemId === item.productionOrderItemId);
+    let fit = Math.floor((idealHours - taskTotalHours(t) + EPS) / perUnit);
+    if (item.unitsPerTask > 0) fit = Math.min(fit, item.unitsPerTask - (same ? same.quantity : 0));
+    const take = Math.min(pending, Math.max(0, fit));
+    if (take <= 0) return t;
+    pending -= take;
+    return {
+      ...t,
+      lines: same
+        ? t.lines.map((l) => (l === same ? { ...l, quantity: l.quantity + take } : l))
+        : [...t.lines, lineFromItem(tagged, take)],
+    };
+  });
+  if (pending <= 0) return next;
+  const extra = grouped
+    ? packGroupLines([{ ...lineFromItem(tagged, pending) }], orders, opts)
+    : packOrderLines(order, [{ item, quantity: pending }], opts);
+  return [...next, ...extra];
+}
+
+/** Quita `quantity` unidades de un producto, empezando por las últimas tareas. Las tareas vacías se van. */
+export function removeItemQuantity(tasks, productionOrderItemId, quantity) {
+  let pending = Math.max(0, Math.floor(Number(quantity) || 0));
+  if (pending <= 0) return tasks || [];
+  const out = [...(tasks || [])];
+  for (let i = out.length - 1; i >= 0 && pending > 0; i -= 1) {
+    const line = out[i].lines.find((l) => l.productionOrderItemId === productionOrderItemId);
+    if (line) {
+      const take = Math.min(pending, line.quantity);
+      pending -= take;
+      out[i] = {
+        ...out[i],
+        lines: out[i].lines
+          .map((l) => (l === line ? { ...l, quantity: l.quantity - take } : l))
+          .filter((l) => l.quantity > 0),
+      };
+    }
+  }
+  return out.filter((t) => t.lines.length > 0);
 }
 
 /**
