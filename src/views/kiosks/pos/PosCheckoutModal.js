@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Input, Label, Modal, ModalBody } from "reactstrap";
 import FilterableSelect from "components/distribution/FilterableSelect";
-import { lookupTaxpayerByNit } from "services/kioskPosService";
+import { getCustomerByPhone, lookupTaxpayerByNit } from "services/kioskPosService";
 import { formatPromotionOptionLabel } from "utils/productAudienceHelper";
 import {
   formatCurrency,
@@ -106,6 +106,69 @@ function PosCheckoutModal({
     if (typeof onPhoneChange === "function") onPhoneChange(isOpen ? invoicePhone : "");
   }, [isOpen, invoicePhone, onPhoneChange]);
   const [invoiceContactError, setInvoiceContactError] = useState("");
+  // Cliente que ya compró con este celular: su código es único y sus datos se llenan solos.
+  const [knownCustomer, setKnownCustomer] = useState(null);
+  const [autoCodeNote, setAutoCodeNote] = useState("");
+  const autoCodeRef = useRef("");
+  const taxIdRef = useRef(customerTaxId);
+  taxIdRef.current = customerTaxId;
+  const waActive = Boolean(wa?.active);
+  const phoneDigits = String(invoicePhone || "").replace(/\D/g, "");
+  const phoneKey = waActive && isOpen && phoneDigits.length >= 8 ? phoneDigits.slice(-8) : "";
+  useEffect(() => {
+    setKnownCustomer(null);
+    setAutoCodeNote("");
+    if (!phoneKey) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const found = await getCustomerByPhone(phoneKey);
+        if (cancelled || !found?.found) return;
+        setKnownCustomer(found);
+        // Solo se llena lo que la encargada no haya escrito ya.
+        setWhatsappName((prev) => prev || found.name || "");
+        setWhatsappGender((prev) => prev || found.gender || "");
+        if (found.birthDay && found.birthMonth) {
+          setWhatsappBirthMonth((prev) => prev || String(found.birthMonth));
+          setWhatsappBirthDay((prev) => prev || String(found.birthDay));
+        }
+        if (found.taxId && found.taxName && normalizeNit(taxIdRef.current || "CF") === "CF") {
+          setCustomerTaxId(found.taxId);
+          setCustomerName(formatFelCustomerName(found.taxName));
+        }
+      } catch (err) {
+        // Sin conexión con el módulo de WhatsApp el cobro sigue igual, llenado a mano.
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phoneKey]);
+  // Si hoy su código tiene un descuento programado, se pone solo en el cobro.
+  const knownCode = knownCustomer?.code || "";
+  const knownHasDiscount = Boolean(knownCustomer?.discounts?.length);
+  useEffect(() => {
+    if (!knownCode || !knownHasDiscount || lockFinalPrices) return;
+    if (String(customerCode || "").trim() || typeof onCustomerCodeChange !== "function") return;
+    if (autoCodeRef.current === `${phoneKey}:${knownCode}`) return; // ya se puso una vez: si la borran, no vuelve
+    autoCodeRef.current = `${phoneKey}:${knownCode}`;
+    onCustomerCodeChange(knownCode);
+  }, [knownCode, knownHasDiscount, lockFinalPrices, customerCode, onCustomerCodeChange, phoneKey]);
+  // Un código puesto por el sistema que al final no aplica (p. ej. compra mínima) se quita solo: no debe trabar el cobro.
+  const codeBlocked = Boolean(customerCodeInfo?.blocking);
+  const codeBlockedMessage = customerCodeInfo?.message || "";
+  useEffect(() => {
+    if (!codeBlocked || !knownCode || estimatingDiscount) return;
+    if (autoCodeRef.current !== `${phoneKey}:${knownCode}`) return;
+    if (String(customerCode || "").trim().toUpperCase() !== knownCode.toUpperCase()) return;
+    if (typeof onCustomerCodeChange !== "function") return;
+    setAutoCodeNote(codeBlockedMessage);
+    onCustomerCodeChange("");
+  }, [codeBlocked, codeBlockedMessage, knownCode, estimatingDiscount, customerCode, onCustomerCodeChange, phoneKey]);
+  useEffect(() => {
+    if (!isOpen) autoCodeRef.current = "";
+  }, [isOpen]);
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
   const [taxLookupError, setTaxLookupError] = useState("");
   const [requestInvoice, setRequestInvoice] = useState(false);
@@ -643,6 +706,24 @@ function PosCheckoutModal({
                   )}
                 </div>
               </div>
+              {knownCustomer && (
+                <div
+                  className="mt-2 rounded"
+                  style={{ background: "#fff", border: "1px solid #b5dec9", padding: "8px 12px", fontSize: 13 }}
+                  role="status"
+                >
+                  <div style={{ fontWeight: 700 }}>
+                    Cliente que ya compró{knownCustomer.name ? `: ${knownCustomer.name}` : ""} · código {knownCustomer.code}
+                  </div>
+                  <div>
+                    Es su código de siempre: no se le genera otro y le llega el mismo con esta factura.
+                    {Number(knownCustomer.purchases) > 0 ? ` Compras anteriores: ${knownCustomer.purchases}.` : ""}
+                  </div>
+                  {(knownCustomer.discounts || []).map((text) => (
+                    <div key={text} style={{ fontWeight: 600, color: "#0b6e4f" }}>🎁 {text}</div>
+                  ))}
+                </div>
+              )}
               <div className="d-flex flex-wrap mt-2" style={{ gap: 16 }}>
                 <div>
                   <div className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>¿Hombre o mujer?</div>
@@ -773,7 +854,11 @@ function PosCheckoutModal({
               )}
               {!String(customerCode || "").trim() && (
                 <div className="small mt-1 text-muted">
-                  Si el cliente ya compró antes, pídele el código que le llegó por WhatsApp con su factura.
+                  {autoCodeNote
+                    ? `El código ${knownCode} no da descuento en esta compra: ${autoCodeNote}`
+                    : knownCode
+                      ? `Su código es ${knownCode}. Escríbelo solo si hoy tiene un descuento.`
+                      : "Con el celular del cliente aparece solo su código si ya compró antes."}
                 </div>
               )}
             </>
