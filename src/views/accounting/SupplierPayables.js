@@ -12,7 +12,7 @@ import {
   importPayablesTemplate,
   voidPayableDocument,
 } from "services/supplierPaymentService";
-import { getSuppliers } from "services/supplierService";
+import { getSuppliers, updateSupplier } from "services/supplierService";
 import { amountInWordsQ } from "utils/amountInWords";
 import { printSupplierCheques } from "utils/supplierChequePrintFlow";
 import { showError, showSuccess } from "utils/notificationHelper";
@@ -32,6 +32,15 @@ const SCOPES = [
   { key: "SUPPLIERS", label: "Proveedores" },
   { key: "RENTS", label: "Rentas" },
 ];
+
+// Tipo de proveedor. Sin proveedor ligado (un beneficiario escrito a mano) cuenta como crédito.
+const TERMS = [
+  { key: "CREDIT", label: "Crédito" },
+  { key: "CASH", label: "Contado" },
+  { key: "ALL", label: "Ambos" },
+];
+const isCash = (row) => row.supplierCredit === false;
+const inTerms = (row, terms) => terms === "ALL" || (terms === "CASH" ? isCash(row) : !isCash(row));
 
 const fmtDate = (iso) => {
   if (!iso) return "—";
@@ -56,6 +65,7 @@ export default function SupplierPayables() {
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [scope, setScope] = useState("SUPPLIERS");
+  const [terms, setTerms] = useState("CREDIT");
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState([]);
@@ -85,13 +95,19 @@ export default function SupplierPayables() {
     load();
   }, [load]);
 
+  // En Proveedores se ven primero los de crédito; los de contado quedan en su propia pestaña.
+  const scopeRows = useMemo(
+    () => (data?.rows || []).filter((r) => scope !== "SUPPLIERS" || inTerms(r, terms)),
+    [data, scope, terms]
+  );
+
   const rows = useMemo(() => {
     const text = query.trim().toLowerCase();
-    return (data?.rows || []).filter((r) => {
+    return scopeRows.filter((r) => {
       if (filter && r.status !== filter) return false;
       return !text || [r.supplierName, r.code, r.supplierCode, r.invoiceNumber].some((v) => String(v || "").toLowerCase().includes(text));
     });
-  }, [data, filter, query]);
+  }, [scopeRows, filter, query]);
 
   const selectedRows = useMemo(() => (data?.rows || []).filter((r) => selected.includes(r.rowKey)), [data, selected]);
   const selectedSupplier = selectedRows[0];
@@ -106,6 +122,32 @@ export default function SupplierPayables() {
     setSelected([]);
     setForm(null);
     setScope(next);
+  };
+
+  const switchTerms = (next) => {
+    if (next === terms) return;
+    setSelected([]);
+    setForm(null);
+    setTerms(next);
+  };
+
+  const changeSupplierTerms = async (row) => {
+    const toCash = !isCash(row);
+    const question = toCash
+      ? `¿Pasar a ${row.supplierName} a proveedor de CONTADO?\n\nSus saldos dejan de salir en «Crédito» y se ven en «Contado».`
+      : `¿Pasar a ${row.supplierName} a proveedor a CRÉDITO?`;
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    try {
+      await updateSupplier(row.supplierId, { credit: !toCash });
+      setSelected([]);
+      setData(await getPayables(scope));
+      showSuccess(`${row.supplierName} ahora es proveedor ${toCash ? "de contado" : "a crédito"}.`);
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const toggle = (row) => {
@@ -313,9 +355,25 @@ export default function SupplierPayables() {
     return <div className="content"><div className="spy-empty">No se pudieron cargar las cuentas por pagar.</div></div>;
   }
 
-  const { summary } = data;
-  const rowCount = (data.rows || []).length;
-  const counts = (data.rows || []).reduce((acc, r) => ({ ...acc, [r.status]: (acc[r.status] || 0) + 1 }), {});
+  const allRows = data.rows || [];
+  const cashCount = scope === "SUPPLIERS" ? allRows.filter(isCash).length : 0;
+  const termCounts = { CREDIT: allRows.length - cashCount, CASH: cashCount, ALL: allRows.length };
+  // Si hay proveedores de contado, los totales se sacan de lo que se está viendo; «Pagado este mes» sigue siendo de todos.
+  const summary = cashCount === 0 ? data.summary : scopeRows.reduce((acc, r) => {
+    const balance = Number(r.balance) || 0;
+    acc.totalBalance += balance;
+    if (r.status === "VENCIDA") { acc.overdueAmount += balance; acc.overdueCount += 1; }
+    if (r.daysToDue !== null && r.daysToDue !== undefined && r.daysToDue >= 0 && r.daysToDue <= 7) {
+      acc.dueIn7DaysAmount += balance;
+      acc.dueIn7DaysCount += 1;
+    }
+    if (r.kind === "ORDEN") acc.orderCount += 1;
+    if (!acc.payees.includes(r.payeeKey)) acc.payees.push(r.payeeKey);
+    acc.supplierCount = acc.payees.length;
+    return acc;
+  }, { ...data.summary, totalBalance: 0, overdueAmount: 0, overdueCount: 0, dueIn7DaysAmount: 0, dueIn7DaysCount: 0, orderCount: 0, supplierCount: 0, payees: [] });
+  const rowCount = scopeRows.length;
+  const counts = scopeRows.reduce((acc, r) => ({ ...acc, [r.status]: (acc[r.status] || 0) + 1 }), {});
   const cards = [
     {
       label: "Por pagar en total",
@@ -337,7 +395,8 @@ export default function SupplierPayables() {
             <h4>Cuentas por pagar</h4>
             <p>
               Lo que se le debe a proveedores y por rentas (desde el {fmtDate(config.payablesStartDate)}).
-              En Proveedores están las órdenes, documentos y saldos; en Rentas, las de kioscos y otras rentas.
+              En Proveedores están las órdenes, documentos y saldos (primero los de crédito; los de contado aparte);
+              en Rentas, las de kioscos y otras rentas.
               Marque las de un mismo proveedor y págueles juntas con un solo cheque o transferencia.
             </p>
           </div>
@@ -373,6 +432,18 @@ export default function SupplierPayables() {
             </button>
           ))}
         </div>
+
+        {scope === "SUPPLIERS" && (
+          <div className="spy-chips" role="group" aria-label="Tipo de proveedor" style={{ marginBottom: 14, alignItems: "center" }}>
+            <span className="spy-sub" style={{ fontWeight: 600 }}>Proveedores de:</span>
+            {TERMS.map((t) => (
+              <button type="button" key={t.key} className={`spy-chip ${terms === t.key ? "on" : ""}`}
+                aria-pressed={terms === t.key} onClick={() => switchTerms(t.key)}>
+                {t.label} ({termCounts[t.key]})
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="spy-cards">
           {cards.map((c) => (
@@ -428,7 +499,21 @@ export default function SupplierPayables() {
                       <div className="spy-sub">{KIND_LABEL[r.kind]}{r.concept ? ` · ${r.concept}` : ""}</div>
                       {r.kind === "ORDEN" && r.invoiceNumber && <div className="spy-sub">Factura {r.invoiceNumber}</div>}
                     </td>
-                    <td>{r.supplierCode && <span className="spy-sub" style={{ fontFamily: "ui-monospace, Consolas, monospace", fontWeight: 600, color: "var(--spy-brand)", marginRight: 6 }}>{r.supplierCode}</span>}{r.supplierName}</td>
+                    <td>{r.supplierCode && <span className="spy-sub" style={{ fontFamily: "ui-monospace, Consolas, monospace", fontWeight: 600, color: "var(--spy-brand)", marginRight: 6 }}>{r.supplierCode}</span>}{r.supplierName}
+                      {scope === "SUPPLIERS" && r.supplierId && (
+                        <div className="spy-sub">
+                          {isCash(r) ? "Contado" : "Crédito"}
+                          {data.canPay && (
+                            <button type="button" className="spy-linkbtn" disabled={busy}
+                              style={{ minHeight: 0, color: "var(--spy-brand)", fontSize: "0.8rem" }}
+                              aria-label={`Pasar a ${r.supplierName} a ${isCash(r) ? "crédito" : "contado"}`}
+                              onClick={() => changeSupplierTerms(r)}>
+                              pasar a {isCash(r) ? "crédito" : "contado"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="spy-sub" style={{ fontSize: "0.88rem" }}>{fmtDate(r.receivedDate)}</td>
                     <td>{fmtDate(r.dueDate)}<div className="spy-sub">{dueText(r.daysToDue)}</div></td>
                     <td className="spy-num" style={{ fontWeight: 400 }}>{fmtMoney(r.total)}</td>
@@ -447,7 +532,11 @@ export default function SupplierPayables() {
                 ))}
                 {rows.length === 0 && (
                   <tr><td colSpan={9} className="spy-empty">
-                    {scope === "RENTS" ? "No hay rentas por pagar con ese filtro." : "No hay órdenes por pagar con ese filtro."}
+                    {scope === "RENTS"
+                      ? "No hay rentas por pagar con ese filtro."
+                      : terms === "CASH" && cashCount === 0
+                        ? "No hay saldos de proveedores de contado. Un proveedor se marca de contado aquí mismo o en Proveedores."
+                        : "No hay órdenes por pagar con ese filtro."}
                   </td></tr>
                 )}
               </tbody>

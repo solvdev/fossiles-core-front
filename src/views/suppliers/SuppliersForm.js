@@ -33,6 +33,7 @@ const EMPTY = {
   status: "active",
   payeeName: "",
   creditDays: "30",
+  credit: true,
 };
 
 function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }) {
@@ -80,6 +81,7 @@ function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }
         status: supplier.status || "active",
         payeeName: supplier.payeeName || "",
         creditDays: String(supplier.creditDays ?? 30),
+        credit: supplier.credit !== false,
       });
     } catch (err) {
       setError(err.message || "Error al cargar el proveedor");
@@ -294,7 +296,7 @@ function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }
             <Input id="sup-address" type="textarea" rows="2" value={formData.address} onChange={set("address")} />
           </FormGroup>
           <Row>
-            <Col md="8">
+            <Col md="5">
               <FormGroup>
                 <Label for="sup-payee">Cheque a nombre de</Label>
                 <Input
@@ -309,8 +311,30 @@ function SuppliersForm({ supplierId, isOpen, toggle, onSuccess, suppliers = [] }
             </Col>
             <Col md="4">
               <FormGroup>
+                <Label for="sup-terms">Tipo de proveedor</Label>
+                <Input
+                  id="sup-terms"
+                  type="select"
+                  value={formData.credit ? "CREDIT" : "CASH"}
+                  onChange={(e) => setFormData({ ...formData, credit: e.target.value === "CREDIT" })}
+                >
+                  <option value="CREDIT">A crédito</option>
+                  <option value="CASH">De contado</option>
+                </Input>
+              </FormGroup>
+            </Col>
+            <Col md="3">
+              <FormGroup>
                 <Label for="sup-days">Días de crédito</Label>
-                <Input id="sup-days" type="number" min="0" max="365" value={formData.creditDays} onChange={set("creditDays")} />
+                <Input
+                  id="sup-days"
+                  type="number"
+                  min="0"
+                  max="365"
+                  value={formData.creditDays}
+                  onChange={set("creditDays")}
+                  disabled={!formData.credit}
+                />
               </FormGroup>
             </Col>
           </Row>
