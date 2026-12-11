@@ -6,6 +6,7 @@ import {
   getWaRules,
   getWaSettings,
   getWaWarranties,
+  sendWaWarranty,
   lookupWaCategories,
   lookupWaKiosks,
   lookupWaProducts,
@@ -197,6 +198,19 @@ function WaKioskTab() {
   const [form, setForm] = useState(null);
   const [cfg, setCfg] = useState({});
   const [savingCfg, setSavingCfg] = useState(false);
+  const [sendingId, setSendingId] = useState(null);
+  const sendWarranty = async (w) => {
+    if (!window.confirm(`¿Mandar la factura y la garantía de ${w.sale_number} al ${w.phone} por WhatsApp?`)) return;
+    setSendingId(w.id);
+    try {
+      await sendWaWarranty(w.id);
+      showSuccess("Quedó en cola. Revisa la bitácora en Resumen.");
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setSendingId(null);
+    }
+  };
   const [kiosks, setKiosks] = useState([]);
 
   const pickCfg = (res) => {
@@ -684,6 +698,11 @@ function WaKioskTab() {
                     <td>
                       <a href={`${(process.env.REACT_APP_API_URL || "http://localhost:8080/api").replace(/\/api$/, "")}/api/public/whatsapp/garantia/${w.token}`}
                         target="_blank" rel="noopener noreferrer" className="wa-link">Ver página</a>
+                      {w.status === "ACTIVA" && (
+                        <button type="button" className="wa-btn outline sm ml-2" disabled={sendingId === w.id} onClick={() => sendWarranty(w)}>
+                          {sendingId === w.id ? "Enviando…" : "Enviar factura y garantía"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
