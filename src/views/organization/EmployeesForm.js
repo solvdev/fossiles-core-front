@@ -19,6 +19,9 @@ import { getCostCenters } from "services/costCenterService";
 import { getOperationalUnits } from "services/operationalUnitService";
 import { getUsers } from "services/userService";
 import { useAuth } from "contexts/AuthContext";
+import { quincenaBreakdown, useQuincenaParams } from "utils/quincena";
+
+const money = (value) => `Q ${Number(value).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const plain = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 
@@ -36,6 +39,7 @@ function EmployeesForm({ employeeId, isOpen, toggle, onSuccess }) {
   const canSeeSalaries = ["PLANILLA.CORRIDAS.VER", "PLANILLA.CORRIDAS.CREAR", "PLANILLA.CORRIDAS.APROBAR"].some(hasPermission);
   const salaryLocked = Boolean(employeeId) && !canSeeSalaries;
   const salaryPlaceholder = salaryLocked ? "Solo administración y Contabilidad" : "0.00";
+  const quincenaParams = useQuincenaParams(isOpen && canSeeSalaries);
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -210,6 +214,8 @@ function EmployeesForm({ employeeId, isOpen, toggle, onSuccess }) {
     return Object.keys(newErrors).length === 0;
   };
 
+  const quincena = quincenaBreakdown(formData, quincenaParams);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
@@ -232,9 +238,10 @@ function EmployeesForm({ employeeId, isOpen, toggle, onSuccess }) {
         // Sin acceso a la planilla, los datos de pago van vacíos y el backend conserva los actuales.
         bankAccount: salaryLocked ? null : formData.bankAccount.trim() || null,
         paymentMethod: salaryLocked ? null : formData.paymentMethod.trim() || null,
-        igssDeduction: formData.igssDeduction ? parseFloat(formData.igssDeduction) : null,
-        quincenaBruta: formData.quincenaBruta ? parseFloat(formData.quincenaBruta) : null,
-        quincenaNeta: formData.quincenaNeta ? parseFloat(formData.quincenaNeta) : null,
+        // Se calculan del sueldo: el IGSS del mes va en la primera quincena (la neta guardada es esa).
+        igssDeduction: quincena ? quincena.igss : null,
+        quincenaBruta: quincena ? quincena.bruta : null,
+        quincenaNeta: quincena ? quincena.primeraNeta : null,
         employmentType: salaryLocked ? null : formData.employmentType || "PLANILLA",
         payGroup: salaryLocked ? null : payGroup,
         bonification: formData.bonification !== "" ? parseFloat(formData.bonification) : null,
@@ -522,47 +529,37 @@ function EmployeesForm({ employeeId, isOpen, toggle, onSuccess }) {
             </Col>
           </Row>
 
-          <Row>
-            <Col md="4">
-              <FormGroup>
-                <Label>Deducción IGSS</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.igssDeduction}
-                  disabled={salaryLocked}
-                  onChange={(e) => setFormData({ ...formData, igssDeduction: e.target.value })}
-                  placeholder={salaryPlaceholder}
-                />
-              </FormGroup>
-            </Col>
-            <Col md="4">
-              <FormGroup>
-                <Label>Quincena Bruta</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.quincenaBruta}
-                  disabled={salaryLocked}
-                  onChange={(e) => setFormData({ ...formData, quincenaBruta: e.target.value })}
-                  placeholder={salaryPlaceholder}
-                />
-              </FormGroup>
-            </Col>
-            <Col md="4">
-              <FormGroup>
-                <Label>Quincena Neta</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.quincenaNeta}
-                  disabled={salaryLocked}
-                  onChange={(e) => setFormData({ ...formData, quincenaNeta: e.target.value })}
-                  placeholder={salaryPlaceholder}
-                />
-              </FormGroup>
-            </Col>
-          </Row>
+          {!salaryLocked && (
+            <div className="pl-quincena">
+              <div className="pl-quincena__title">Quincenas <small>Se calculan solas con el sueldo; el IGSS del mes se descuenta en la primera.</small></div>
+              {quincena ? (
+                <div className="pl-quincena__grid">
+                  <div>
+                    <span>Quincena bruta</span>
+                    <strong>{money(quincena.bruta)}</strong>
+                    <small>Sueldo + bonificación, entre dos</small>
+                  </div>
+                  <div>
+                    <span>1.ª quincena neta</span>
+                    <strong>{money(quincena.primeraNeta)}</strong>
+                    <small>{quincena.igss > 0 ? `Menos IGSS ${money(quincena.igss)} (${quincenaParams.igssPct}% del sueldo)` : "Sin descuento de IGSS"}</small>
+                  </div>
+                  <div>
+                    <span>2.ª quincena neta</span>
+                    <strong>{money(quincena.segundaNeta)}</strong>
+                    <small>Completa, sin descuento</small>
+                  </div>
+                  <div>
+                    <span>Neto del mes</span>
+                    <strong>{money(quincena.mesNeto)}</strong>
+                    <small>Las dos quincenas</small>
+                  </div>
+                </div>
+              ) : (
+                <div className="pl-quincena__empty">Escriba el salario mensual para ver las quincenas.</div>
+              )}
+            </div>
+          )}
 
           <Row>
             <Col md="4">
