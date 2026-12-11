@@ -76,8 +76,7 @@ export function validateOtherRentForm(form) {
     return "Indique el monto mensual.";
   }
   if (!isValidPaymentDay(form.paymentDay)) return "El día de pago debe estar entre 1 y 31.";
-  if (!form.contractStart || !form.contractEnd) return "Indique desde cuándo y hasta cuándo dura el contrato.";
-  if (form.contractEnd < form.contractStart) return "«Contrato hasta» no puede ser anterior a «Contrato desde».";
+  if (form.contractStart && form.contractEnd && form.contractEnd < form.contractStart) return "«Contrato hasta» no puede ser anterior a «Contrato desde».";
   return null;
 }
 

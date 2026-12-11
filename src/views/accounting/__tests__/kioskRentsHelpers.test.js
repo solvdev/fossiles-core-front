@@ -30,10 +30,13 @@ test("validateOtherRentForm exige nombre, monto, día 1-31 y fechas coherentes",
   expect(validateOtherRentForm({ ...validForm, category: "KIOSK" })).toBe("Indique el tipo de renta.");
   expect(validateOtherRentForm({ ...validForm, monthlyAmount: "" })).toBe("Indique el monto mensual.");
   expect(validateOtherRentForm({ ...validForm, monthlyAmount: "-1" })).toBe("Indique el monto mensual.");
-  expect(validateOtherRentForm({ ...validForm, paymentDay: "0" })).toBe("El día de pago debe estar entre 1 y 31.");
+  // 0 = fecha variable (según la factura).
+  expect(validateOtherRentForm({ ...validForm, paymentDay: "0" })).toBeNull();
+  expect(validateOtherRentForm({ ...validForm, paymentDay: "" })).toBe("El día de pago debe estar entre 1 y 31.");
   expect(validateOtherRentForm({ ...validForm, paymentDay: "32" })).toBe("El día de pago debe estar entre 1 y 31.");
   expect(validateOtherRentForm({ ...validForm, paymentDay: "15.5" })).toBe("El día de pago debe estar entre 1 y 31.");
-  expect(validateOtherRentForm({ ...validForm, contractStart: "" })).toBe("Indique desde cuándo y hasta cuándo dura el contrato.");
+  expect(validateOtherRentForm({ ...validForm, contractStart: "" })).toBeNull();
+  expect(validateOtherRentForm({ ...validForm, contractStart: "", contractEnd: "" })).toBeNull();
   expect(validateOtherRentForm({ ...validForm, contractEnd: "2025-12-01" })).toBe(
     "«Contrato hasta» no puede ser anterior a «Contrato desde»."
   );
