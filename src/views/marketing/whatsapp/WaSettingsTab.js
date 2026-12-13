@@ -537,6 +537,20 @@ function WaSettingsTab({ onSaved }) {
                   </div>
                 </div>
               </Block>
+
+              <Block title="Costo de los mensajes"
+                help="Lo que cobra Meta por cada plantilla entregada, en US$ (sale en la página de precios de WhatsApp Business para Guatemala). Con eso, Resultados estima cuánto se gastó en mensajes y cuánto volvió por cada dólar.">
+                <div className="wa-grid">
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-mu">Utilidad: factura + garantía (US$ por mensaje)</label>
+                    <Input id="wa-s-mu" inputMode="decimal" {...bind("MSG_PRICE_UTILITY_USD")} placeholder="0.0000" />
+                  </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-mm">Marketing: ofertas y campañas (US$ por mensaje)</label>
+                    <Input id="wa-s-mm" inputMode="decimal" {...bind("MSG_PRICE_MARKETING_USD")} placeholder="0.0000" />
+                  </div>
+                </div>
+              </Block>
             </Panel>
           )}
 
