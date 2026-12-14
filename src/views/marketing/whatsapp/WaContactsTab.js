@@ -32,6 +32,16 @@ const SYSTEM_TAGS = [
  * Contactos y etiquetas. Las etiquetas viven en el sistema (la API de WhatsApp Cloud no expone las etiquetas de la app):
  * KIOSCO, KIOSCO_<código>, VENTA_LINEA, RED_<red>, COMPRO_<categoría>, CAMPANA_<id>, REQUIERE_ASESOR, y las que agreguen.
  */
+const WA_BIRTH_YEARS = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i);
+
+/** Edad cumplida hoy; null si falta el año. */
+const waAge = (day, month, year) => {
+  if (!year) return null;
+  const today = new Date();
+  const hadBirthday = !month || today.getMonth() + 1 > month || (today.getMonth() + 1 === month && today.getDate() >= (day || 1));
+  return today.getFullYear() - year - (hadBirthday ? 0 : 1);
+};
+
 const WA_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
 function WaContactsTab() {
@@ -72,6 +82,7 @@ function WaContactsTab() {
       await updateWaContact(editing.id, {
         name: editing.name, tags: editing.tags, optIn: editing.optIn,
         gender: editing.gender || null, birthDay: editing.birthDay || null, birthMonth: editing.birthMonth || null,
+        birthYear: editing.birthYear || null,
       });
       setEditing(null);
       showSuccess("Contacto guardado.");
@@ -154,10 +165,11 @@ function WaContactsTab() {
                   <tr key={c.id}>
                     <td>
                       <strong>{c.name || "—"}</strong>
-                      {(c.gender || c.birth_month) && (
+                      {(c.gender || c.birth_month || c.birth_year) && (
                         <div className="sub">
                           {[c.gender === "HOMBRE" ? "Hombre" : c.gender === "MUJER" ? "Mujer" : null,
-                            c.birth_month ? `Cumple ${c.birth_day} de ${WA_MONTHS[c.birth_month - 1].toLowerCase()}` : null]
+                            c.birth_month ? `Cumple ${c.birth_day} de ${WA_MONTHS[c.birth_month - 1].toLowerCase()}` : null,
+                            c.birth_year ? `${waAge(c.birth_day, c.birth_month, c.birth_year)} años` : null]
                             .filter(Boolean).join(" · ")}
                         </div>
                       )}
@@ -173,7 +185,7 @@ function WaContactsTab() {
                     <td>
                       <button type="button" className="wa-link"
                         onClick={() => setEditing({ id: c.id, name: c.name || "", tags: splitWaTags(c.tags).join(", "), optIn: Boolean(c.opt_in && !c.opt_out_at),
-                          gender: c.gender || "", birthDay: c.birth_day || "", birthMonth: c.birth_month || "" })}>
+                          gender: c.gender || "", birthDay: c.birth_day || "", birthMonth: c.birth_month || "", birthYear: c.birth_year || "" })}>
                         Editar
                       </button>
                     </td>
@@ -249,7 +261,7 @@ function WaContactsTab() {
               </Input>
             </div>
             <div className="wa-field">
-              <label htmlFor="wa-ed-bd">Cumpleaños (día y mes)</label>
+              <label htmlFor="wa-ed-bd">Fecha de nacimiento (día, mes y año)</label>
               <div className="d-flex" style={{ gap: 8 }}>
                 <Input id="wa-ed-bd" type="select" aria-label="Día del cumpleaños" value={editing.birthDay}
                   onChange={(e) => setEditing({ ...editing, birthDay: e.target.value })}>
@@ -260,6 +272,11 @@ function WaContactsTab() {
                   onChange={(e) => setEditing({ ...editing, birthMonth: e.target.value })}>
                   <option value="">Mes</option>
                   {WA_MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </Input>
+                <Input type="select" aria-label="Año de nacimiento" value={editing.birthYear}
+                  onChange={(e) => setEditing({ ...editing, birthYear: e.target.value })}>
+                  <option value="">Año</option>
+                  {WA_BIRTH_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
                 </Input>
               </div>
               <div className="sub">Las etiquetas HOMBRE / MUJER y CUMPLE_01 a CUMPLE_12 se ponen solas; úsalas para segmentar campañas.</div>
