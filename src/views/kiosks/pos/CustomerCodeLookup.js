@@ -76,7 +76,7 @@ function CustomerCodeLookup() {
           </ul>
           <div>En cinchos tampoco cubre:</div>
           <ul className="mb-0 pl-3">
-            <li>Agujeros extra hechos después de la compra.</li>
+            <li>Agujeros extra.</li>
             <li>Cinchos estirados por usarse en una talla que no es la de la persona.</li>
             <li>Hebillas rotas por golpes o mal uso.</li>
           </ul>
