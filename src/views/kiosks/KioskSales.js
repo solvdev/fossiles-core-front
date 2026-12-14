@@ -966,6 +966,7 @@ function KioskSales() {
         whatsappGender: checkoutData.whatsappGender || null,
         whatsappBirthDay: checkoutData.whatsappBirthDay || null,
         whatsappBirthMonth: checkoutData.whatsappBirthMonth || null,
+        whatsappBirthYear: checkoutData.whatsappBirthYear || null,
         customerCode: checkoutData.chargeWithoutDiscount ? null : (String(customerCode || "").trim() || null),
         paymentMethod: checkoutData.paymentMethod || "EFECTIVO",
         amountReceived: checkoutData.amountReceived,

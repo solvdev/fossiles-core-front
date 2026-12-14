@@ -65,6 +65,23 @@ function CustomerCodeLookup() {
         {rules?.birthdayEnabled
           && ` En los días de su cumpleaños el mismo código da ${rules.birthdayBenefit}, una vez por cumpleaños.`}
       </p>
+      <details className="mb-3" style={{ background: "#fbf6ee", border: "1px solid #e6d9c5", borderRadius: 8, padding: "10px 14px" }}>
+        <summary style={{ fontWeight: 600, cursor: "pointer", minHeight: 24 }}>Qué no cubre la garantía</summary>
+        <div className="mt-2" style={{ fontSize: 14 }}>
+          <div>La garantía cubre defectos de fabricación. No cubre:</div>
+          <ul className="mb-2 pl-3">
+            <li>Desgaste por el uso, raspaduras ni golpes.</li>
+            <li>Daño por agua o humedad: el cuero no es impermeable y no está hecho para mojarse.</li>
+            <li>Mal uso del producto.</li>
+          </ul>
+          <div>En cinchos tampoco cubre:</div>
+          <ul className="mb-0 pl-3">
+            <li>Agujeros extra hechos después de la compra.</li>
+            <li>Cinchos estirados por usarse en una talla que no es la de la persona.</li>
+            <li>Hebillas rotas por golpes o mal uso.</li>
+          </ul>
+        </div>
+      </details>
       <div className="d-flex mb-3" style={{ gap: 8 }}>
         <label htmlFor="pos-code-q" className="sr-only">Código, celular o número de venta</label>
         <Input
