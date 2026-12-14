@@ -484,6 +484,16 @@ export const searchCustomerCodes = async (q) => {
   return parseJson(response, "No se pudo buscar la garantía.");
 };
 
+/** Cliente que ya compró con ese celular: su código único y sus datos (el celular va en el cuerpo, no en la URL). */
+export const getCustomerByPhone = async (phone) => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/by-phone`, {
+    method: "POST",
+    headers: { ...headers(), "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  return parseJson(response, "No se pudo consultar el cliente.");
+};
+
 /** Reglas vigentes del descuento con código de cliente. */
 export const getCustomerCodeRules = async (kioskLocationId) => {
   const query = kioskLocationId ? `?kioskLocationId=${encodeURIComponent(kioskLocationId)}` : "";

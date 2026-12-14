@@ -14,9 +14,9 @@ import WaSettingsTab from "./WaSettingsTab";
 import "./WhatsAppCenter.css";
 
 const TABS = [
+  { key: "conversations", label: "Conversaciones" },
   { key: "overview", label: "Resumen" },
   { key: "results", label: "Resultados" },
-  { key: "conversations", label: "Conversaciones" },
   { key: "campaigns", label: "Campañas en línea" },
   { key: "kiosk", label: "Kioscos: garantía y remarketing" },
   { key: "photos", label: "Fotos por color" },
@@ -38,7 +38,7 @@ export const WA_MODE_BADGE = {
  */
 function WhatsAppCenter() {
   const location = useLocation();
-  const [tab, setTab] = useState(location.state?.waTab || "overview");
+  const [tab, setTab] = useState(location.state?.waTab || "conversations");
   const [alertsOn, setAlertsOn] = useState(isWaAlertsOn);
 
   // Clic en la notificación de «espera asesor»: abre Conversaciones aunque ya estés en esta pantalla.

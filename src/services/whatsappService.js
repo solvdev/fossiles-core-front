@@ -108,6 +108,10 @@ export const replyWaImage = async (contactId, file, text) => {
 };
 /** Chat en vivo: id del último mensaje guardado. Si cambia, hay algo nuevo que cargar. */
 export const getWaConversationsPulse = () => get("/conversations/pulse", {}, "No se pudo consultar si hay mensajes nuevos.");
+/** Pone o quita una etiqueta del chat (Venta en línea, Kiosco, Seguimiento, Requiere asesor). Devuelve la conversación. */
+export const setWaChatLabel = (contactId, tag, on) =>
+  send("POST", `/conversations/${contactId}/label`, { tag, on }, "No se pudo cambiar la etiqueta.");
+
 export const setWaBotPaused = (contactId, paused) =>
   send("POST", `/conversations/${contactId}/bot`, { paused }, "No se pudo cambiar el bot.");
 
@@ -128,6 +132,11 @@ export const saveWaRule = (id, body) =>
   id ? send("PUT", `/rules/${id}`, body, "No se pudo guardar la regla.") : send("POST", "/rules", body, "No se pudo crear la regla.");
 export const deleteWaRule = (id) => send("DELETE", `/rules/${id}`, undefined, "No se pudo borrar la regla.");
 export const sendWaWarranty = (id) => send("POST", `/warranties/${id}/send`, undefined, "No se pudo enviar la garantía.");
+export const getWaCodeDiscounts = () => get("/code-discounts", {}, "No se pudieron cargar los descuentos programados.");
+export const saveWaCodeDiscount = (id, body) =>
+  send(id ? "PUT" : "POST", id ? `/code-discounts/${id}` : "/code-discounts", body, "No se pudo guardar el descuento.");
+export const deleteWaCodeDiscount = (id) =>
+  send("DELETE", `/code-discounts/${id}`, undefined, "No se pudo quitar el descuento.");
 export const getWaWarranties = (search) => get("/warranties", { search }, "No se pudieron cargar las garantías.");
 // Fotos por color
 export const getWaPhotoSummary = () => get("/product-photos", {}, "No se pudo cargar el avance de fotos.");
@@ -152,6 +161,34 @@ export const scheduleWaCampaign = (id, scheduledAt) =>
 export const cancelWaCampaign = (id) => send("POST", `/campaigns/${id}/cancel`, undefined, "No se pudo cancelar la campaña.");
 
 // Utilidades de presentación
+/** Marca que pone el servidor a los errores que no se reintentan (experimento de Meta, opt-out). */
+export const WA_NO_RETRY_MARK = "[NO_REINTENTAR]";
+
+/**
+ * Traduce el error guardado de Meta a un motivo que se entiende sin conocer la API, y dice si sirve reintentar.
+ * 130472: experimento de Meta · 131050: el cliente no quiere marketing · 131049: límite de marketing por persona ·
+ * 131026: no entregable (casi siempre número sin WhatsApp).
+ */
+export const waErrorInfo = (error) => {
+  const raw = String(error || "");
+  const text = raw.replace(WA_NO_RETRY_MARK, "").trim();
+  const lower = text.toLowerCase();
+  let reason = null;
+  let noRetry = raw.includes(WA_NO_RETRY_MARK);
+  if (text.includes("130472") || lower.includes("part of an experiment")) {
+    reason = "Meta no entregó esta promoción: el número cayó en un experimento de Meta que retiene las plantillas de marketing. No depende de nosotros y reintentar no sirve.";
+    noRetry = true;
+  } else if (text.includes("131050")) {
+    reason = "El cliente pidió en WhatsApp no recibir promociones de este número. Reintentar no sirve.";
+    noRetry = true;
+  } else if (text.includes("131049")) {
+    reason = "Meta no entregó esta promoción por su límite de mensajes de marketing por persona. Se puede reintentar otro día.";
+  } else if (text.includes("131026") || lower.includes("message undeliverable")) {
+    reason = "Meta no pudo entregarlo. Lo más común: el número no tiene WhatsApp o está mal escrito. Confírmalo con el cliente antes de reintentar.";
+  }
+  return { text, reason, noRetry };
+};
+
 export const WA_STATUS_LABEL = {
   EN_COLA: "En cola",
   ENVIADO: "Enviado",

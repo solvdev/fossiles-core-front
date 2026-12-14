@@ -1,9 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Button, Card, CardHeader, CardBody, CardTitle, Row, Col, Table, Alert, Badge, Input, Label, FormGroup } from "reactstrap";
-import { getSuppliers, deleteSupplier, normalizeSupplierCode } from "services/supplierService";
+import { getSuppliers, deleteSupplier, normalizeSupplierCode, updateSupplier } from "services/supplierService";
 import SuppliersForm from "./SuppliersForm";
 import SupplierCodesImport from "./SupplierCodesImport";
 import { Kbd, useHotkeys } from "hooks/useKeyboard";
+
+const TERMS = [
+  { key: "CREDIT", label: "Crédito" },
+  { key: "CASH", label: "Contado" },
+  { key: "ALL", label: "Todos" },
+];
+const isCash = (s) => s.credit === false;
 
 const codeNumber = (code) => {
   const n = parseInt(String(code || "").replace(/^PV/i, ""), 10);
@@ -18,6 +25,8 @@ function SuppliersList() {
   const [showCodes, setShowCodes] = useState(false);
   const [selectedSupplierId, setSelectedSupplierId] = useState(null);
   const [filterSearch, setFilterSearch] = useState("");
+  const [terms, setTerms] = useState("CREDIT");
+  const [changingId, setChangingId] = useState(null);
   const [sortField, setSortField] = useState("code");
   const [sortDirection, setSortDirection] = useState("asc");
   const [active, setActive] = useState(0);
@@ -67,10 +76,27 @@ function SuppliersList() {
     }
   };
 
+  const changeTerms = async (s) => {
+    try {
+      setChangingId(s.id);
+      setError("");
+      const updated = await updateSupplier(s.id, { credit: isCash(s) });
+      setSuppliers((list) => list.map((x) => (x.id === s.id ? { ...x, credit: updated.credit !== false } : x)));
+    } catch (err) {
+      setError(err.message || "Error al cambiar el tipo de proveedor");
+    } finally {
+      setChangingId(null);
+    }
+  };
+
+  const cashCount = useMemo(() => suppliers.filter(isCash).length, [suppliers]);
+  const termCounts = { CREDIT: suppliers.length - cashCount, CASH: cashCount, ALL: suppliers.length };
+
   const filteredSuppliers = useMemo(() => {
     const searchLower = filterSearch.trim().toLowerCase();
     const asCode = normalizeSupplierCode(filterSearch);
     let filtered = suppliers.filter((s) => {
+      if (terms !== "ALL" && isCash(s) !== (terms === "CASH")) return false;
       if (!searchLower) return true;
       if (asCode && s.code === asCode) return true;
       return (
@@ -105,11 +131,11 @@ function SuppliersList() {
       });
     }
     return filtered;
-  }, [suppliers, filterSearch, sortField, sortDirection]);
+  }, [suppliers, filterSearch, terms, sortField, sortDirection]);
 
   useEffect(() => {
     setActive(0);
-  }, [filterSearch, sortField, sortDirection]);
+  }, [filterSearch, terms, sortField, sortDirection]);
 
   const move = (step) => {
     if (filteredSuppliers.length === 0) return;
@@ -231,6 +257,22 @@ function SuppliersList() {
                   </span>
                 </Col>
               </Row>
+              <div className="mb-3 d-flex align-items-center flex-wrap" role="group" aria-label="Tipo de proveedor" style={{ gap: 6 }}>
+                <span className="text-muted small mr-1">Ver proveedores de:</span>
+                {TERMS.map((t) => (
+                  <Button
+                    key={t.key}
+                    size="sm"
+                    color="primary"
+                    outline={terms !== t.key}
+                    className="btn-round m-0"
+                    aria-pressed={terms === t.key}
+                    onClick={() => setTerms(t.key)}
+                  >
+                    {t.label} ({termCounts[t.key]})
+                  </Button>
+                ))}
+              </div>
               {loading ? (
                 <div className="text-center">
                   <p>Cargando proveedores...</p>
@@ -241,9 +283,11 @@ function SuppliersList() {
                 </div>
               ) : filteredSuppliers.length === 0 ? (
                 <Alert color="info">
-                  No se encontraron proveedores que coincidan con la búsqueda.
-                  <Button color="link" onClick={() => setFilterSearch("")} className="p-0 ml-2">
-                    Limpiar filtro
+                  {terms === "CASH" && cashCount === 0
+                    ? "Todavía no hay proveedores de contado. Se marcan con «Pasar a contado» en la lista de crédito."
+                    : "No se encontraron proveedores que coincidan con la búsqueda."}
+                  <Button color="link" onClick={() => { setFilterSearch(""); setTerms("ALL"); }} className="p-0 ml-2">
+                    Ver todos
                   </Button>
                 </Alert>
               ) : (
@@ -260,7 +304,8 @@ function SuppliersList() {
                         {sortable("name", "Nombre")}
                         {sortable("nit", "NIT")}
                         {sortable("phone", "Teléfono")}
-                        {sortable("creditDays", "Crédito")}
+                        <th>Tipo</th>
+                        {sortable("creditDays", "Días de crédito")}
                         {sortable("status", "Estado")}
                         <th className="text-right">Acciones</th>
                       </tr>
@@ -285,7 +330,22 @@ function SuppliersList() {
                           </td>
                           <td>{s.nit}</td>
                           <td>{s.phone}</td>
-                          <td>{s.creditDays ?? 30} días</td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            {isCash(s) ? <Badge color="warning">Contado</Badge> : <Badge color="info">Crédito</Badge>}
+                            <Button
+                              color="link"
+                              size="sm"
+                              className="p-0 ml-2"
+                              disabled={changingId === s.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                changeTerms(s);
+                              }}
+                            >
+                              {isCash(s) ? "Pasar a crédito" : "Pasar a contado"}
+                            </Button>
+                          </td>
+                          <td>{isCash(s) ? "—" : `${s.creditDays ?? 30} días`}</td>
                           <td>
                             {s.status === "active" ? <Badge color="success">Activo</Badge> : <Badge color="secondary">Inactivo</Badge>}
                           </td>
