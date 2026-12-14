@@ -39,6 +39,8 @@ const ENTRECUEROS_PAYMENT_METHODS = [
 
 const WA_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const WA_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// Años de nacimiento que se ofrecen: del año en curso hacia atrás.
+const WA_BIRTH_YEARS = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i);
 
 function PosCheckoutModal({
   isOpen,
@@ -102,6 +104,7 @@ function PosCheckoutModal({
   const [whatsappGender, setWhatsappGender] = useState("");
   const [whatsappBirthDay, setWhatsappBirthDay] = useState("");
   const [whatsappBirthMonth, setWhatsappBirthMonth] = useState("");
+  const [whatsappBirthYear, setWhatsappBirthYear] = useState("");
   useEffect(() => {
     if (typeof onPhoneChange === "function") onPhoneChange(isOpen ? invoicePhone : "");
   }, [isOpen, invoicePhone, onPhoneChange]);
@@ -132,6 +135,7 @@ function PosCheckoutModal({
           setWhatsappBirthMonth((prev) => prev || String(found.birthMonth));
           setWhatsappBirthDay((prev) => prev || String(found.birthDay));
         }
+        if (found.birthYear) setWhatsappBirthYear((prev) => prev || String(found.birthYear));
         if (found.taxId && found.taxName && normalizeNit(taxIdRef.current || "CF") === "CF") {
           setCustomerTaxId(found.taxId);
           setCustomerName(formatFelCustomerName(found.taxName));
@@ -241,6 +245,7 @@ function PosCheckoutModal({
     setWhatsappGender("");
     setWhatsappBirthDay("");
     setWhatsappBirthMonth("");
+    setWhatsappBirthYear("");
     setInvoiceContactError("");
     setTaxLookupError("");
     setRequestInvoice(false);
@@ -505,6 +510,7 @@ function PosCheckoutModal({
       // El cumpleaños solo viaja completo: día y mes.
       whatsappBirthDay: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthDay) : null,
       whatsappBirthMonth: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthMonth) : null,
+      whatsappBirthYear: waProfileOk && whatsappBirthYear ? Number(whatsappBirthYear) : null,
       whatsappOffers: Boolean(wa?.active && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
@@ -752,13 +758,13 @@ function PosCheckoutModal({
                 </div>
                 <div>
                   <Label for="pos-wa-bday" className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>
-                    Cumpleaños (día y mes)
+                    Fecha de nacimiento (día, mes y año)
                   </Label>
                   <div className="d-flex" style={{ gap: 6 }}>
                     <Input
                       id="pos-wa-bday"
                       type="select"
-                      aria-label="Día del cumpleaños"
+                      aria-label="Día de nacimiento"
                       value={whatsappBirthDay}
                       onChange={(e) => setWhatsappBirthDay(e.target.value)}
                       disabled={saving}
@@ -771,7 +777,7 @@ function PosCheckoutModal({
                     </Input>
                     <Input
                       type="select"
-                      aria-label="Mes del cumpleaños"
+                      aria-label="Mes de nacimiento"
                       value={whatsappBirthMonth}
                       onChange={(e) => {
                         const month = e.target.value;
@@ -784,6 +790,19 @@ function PosCheckoutModal({
                       <option value="">Mes</option>
                       {WA_MONTHS.map((m, i) => (
                         <option key={m} value={i + 1}>{m}</option>
+                      ))}
+                    </Input>
+                    <Input
+                      type="select"
+                      aria-label="Año de nacimiento"
+                      value={whatsappBirthYear}
+                      onChange={(e) => setWhatsappBirthYear(e.target.value)}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 110 }}
+                    >
+                      <option value="">Año</option>
+                      {WA_BIRTH_YEARS.map((y) => (
+                        <option key={y} value={y}>{y}</option>
                       ))}
                     </Input>
                   </div>
