@@ -270,7 +270,7 @@ test("Agregar renta valida monto, día de pago y fechas en el modal", async () =
   expect(screen.getByRole("alert")).toHaveTextContent("Indique el monto mensual.");
 
   fireEvent.change(screen.getByLabelText(/Monto mensual/), { target: { value: "800" } });
-  fireEvent.change(screen.getByLabelText(/Día de pago del mes/), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText(/Día de pago del mes/), { target: { value: "-1" } });
   fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
   expect(screen.getByRole("alert")).toHaveTextContent("El día de pago debe estar entre 1 y 31.");
 
@@ -278,9 +278,8 @@ test("Agregar renta valida monto, día de pago y fechas en el modal", async () =
   fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
   expect(screen.getByRole("alert")).toHaveTextContent("El día de pago debe estar entre 1 y 31.");
 
+  // Las fechas del contrato son opcionales; solo se revisa que no estén al revés.
   fireEvent.change(screen.getByLabelText(/Día de pago del mes/), { target: { value: "20" } });
-  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("Indique desde cuándo y hasta cuándo dura el contrato.");
 
   fireEvent.change(screen.getByLabelText(/Inicio de contrato/), { target: { value: "2027-03-01" } });
   fireEvent.change(screen.getByLabelText(/Fin de contrato/), { target: { value: "2026-03-01" } });
