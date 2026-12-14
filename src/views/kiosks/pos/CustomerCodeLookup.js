@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { getCustomerCodeRules, searchCustomerCodes } from "services/kioskPosService";
+import { getCustomerCodeRules, registerWarrantyClaim, searchCustomerCodes } from "services/kioskPosService";
+import { showError, showSuccess } from "utils/notificationHelper";
+import ExchangeSlipWizard from "../returns/ExchangeSlipWizard";
 
 const WARRANTY = {
   ACTIVA: { label: "Garantía vigente", color: "#1e7a3e", bg: "#e3f4e8" },
@@ -16,6 +18,14 @@ const CODE = {
   NO_DISPONIBLE: "Código sin descuento",
 };
 
+const CLAIM_OPTIONS = [
+  ["CAMBIO", "Sí aplica: hacer el cambio"],
+  ["SIN_CAMBIO", "Sí aplica: sin cambio (reparación u otro)"],
+  ["RECHAZADA", "No aplica"],
+];
+
+const dateTime = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "—");
+
 const money = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (v) => (v ? String(v).slice(0, 10) : "—");
 const phoneLabel = (p) => {
@@ -27,8 +37,57 @@ const phoneLabel = (p) => {
  * POS > Garantías: el cliente da su código de cliente (o su celular, o el número de venta) y se ve su compra, si la
  * garantía está vigente y si el código todavía le da descuento. Ya no hace falta la factura impresa.
  */
-function CustomerCodeLookup() {
+function CustomerCodeLookup({ kioskLocationId, kioskCode, kioskName, isAdmin = false }) {
   const [q, setQ] = useState("");
+  // Reclamo que se está llenando: { warrantyId, saleId, productName, reason, option }.
+  const [claim, setClaim] = useState(null);
+  const [savingClaim, setSavingClaim] = useState(false);
+  // Cambio por garantía en curso (el asistente de Devoluciones y Cambios abierto sobre esta venta).
+  const [exchange, setExchange] = useState(null);
+
+  const setClaims = (warrantyId, claims) =>
+    setRows((prev) => (prev || []).map((w) => (w.id === warrantyId ? { ...w, claims } : w)));
+
+  const saveClaim = async (data, outcome, extra = "") => {
+    setSavingClaim(true);
+    try {
+      const claims = await registerWarrantyClaim(data.warrantyId, {
+        outcome,
+        reason: `${data.reason.trim()}${extra}`,
+        productName: data.productName || null,
+        kioskLocationId: kioskLocationId ? Number(kioskLocationId) : null,
+      });
+      setClaims(data.warrantyId, claims);
+      setClaim(null);
+      showSuccess("Reclamo registrado.");
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setSavingClaim(false);
+    }
+  };
+
+  const submitClaim = () => {
+    if (!claim.option) {
+      showError("Elige si la garantía aplica o no.");
+      return;
+    }
+    if (claim.reason.trim().length < 5) {
+      showError("Escribe qué le pasó al producto.");
+      return;
+    }
+    if (claim.option === "CAMBIO") {
+      if (!kioskLocationId) {
+        showError("Elige el kiosco que atiende el cambio.");
+        return;
+      }
+      // El reclamo se guarda cuando el cambio queda hecho; si se cierra el asistente no queda nada a medias.
+      setExchange(claim);
+      return;
+    }
+    void saveClaim(claim, claim.option === "RECHAZADA" ? "RECHAZADA" : "ACEPTADA",
+      claim.option === "SIN_CAMBIO" ? " · sin cambio de producto" : "");
+  };
   const [rows, setRows] = useState(null);
   const [rules, setRules] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -136,10 +195,125 @@ function CustomerCodeLookup() {
                   Usos: {w.redemptions.map((r) => `venta ${r.sale_number} (-${money(r.discount_amount)}${r.reverted_at ? ", anulada" : ""})`).join(" · ")}
                 </div>
               )}
+              {(w.claims || []).length > 0 && (
+                <div className="mt-2 pt-2" style={{ borderTop: "1px solid #eee" }}>
+                  <div className="small" style={{ fontWeight: 700 }}>
+                    Reclamos de esta compra ({w.claims.length})
+                  </div>
+                  {w.claims.map((c) => (
+                    <div key={c.id} className="small mt-1">
+                      <span style={{
+                        background: c.outcome === "ACEPTADA" ? "#e3f4e8" : "#f6e3e3",
+                        color: c.outcome === "ACEPTADA" ? "#1e7a3e" : "#a12d2d",
+                        borderRadius: 999, padding: "2px 8px", fontWeight: 600, marginRight: 6,
+                      }}>
+                        {c.outcome === "ACEPTADA" ? "Aceptada" : "No aplicó"}
+                      </span>
+                      {dateTime(c.created_at)} · {c.kiosk_name || "Sin kiosco"} · {c.created_by_name || "—"}
+                      <div className="text-muted">
+                        {c.product_name ? `${c.product_name}: ` : ""}{c.reason}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {w.claimsReady && w.warrantyState !== "PENDIENTE" && claim?.warrantyId !== w.id && (
+                <button
+                  type="button"
+                  className="btn btn-outline-primary btn-sm mt-2"
+                  style={{ minHeight: 40 }}
+                  onClick={() => setClaim({
+                    warrantyId: w.id,
+                    saleId: w.kiosk_sale_id,
+                    productName: (w.items || []).length === 1
+                      ? `${w.items[0].product_name}${w.items[0].color_name ? ` ${w.items[0].color_name}` : ""}` : "",
+                    reason: "",
+                    option: w.warrantyState === "ACTIVA" ? "" : "RECHAZADA",
+                  })}
+                >
+                  Registrar reclamo
+                </button>
+              )}
+              {claim?.warrantyId === w.id && (
+                <div className="mt-2 p-3" style={{ background: "#f7f9fb", border: "1px solid #dde3ea", borderRadius: 10 }}>
+                  <div style={{ fontWeight: 700 }} className="mb-2">Reclamo de garantía</div>
+                  {(w.items || []).length > 1 && (
+                    <div className="mb-2">
+                      <label htmlFor={`claim-prod-${w.id}`} className="small mb-1" style={{ fontWeight: 600 }}>¿Qué producto trae?</label>
+                      <Input
+                        id={`claim-prod-${w.id}`}
+                        type="select"
+                        value={claim.productName}
+                        onChange={(e) => setClaim({ ...claim, productName: e.target.value })}
+                      >
+                        <option value="">Elige el producto</option>
+                        {w.items.map((it, i) => {
+                          const name = `${it.product_name}${it.color_name ? ` ${it.color_name}` : ""}`;
+                          return <option key={i} value={name}>{name}</option>;
+                        })}
+                      </Input>
+                    </div>
+                  )}
+                  <label htmlFor={`claim-reason-${w.id}`} className="small mb-1" style={{ fontWeight: 600 }}>¿Qué le pasó al producto?</label>
+                  <Input
+                    id={`claim-reason-${w.id}`}
+                    type="textarea"
+                    rows={2}
+                    maxLength={400}
+                    value={claim.reason}
+                    onChange={(e) => setClaim({ ...claim, reason: e.target.value })}
+                    placeholder="Ej. Se descosió la costura del lado derecho"
+                  />
+                  <div className="small mt-2 mb-1" style={{ fontWeight: 600 }}>¿La garantía aplica?</div>
+                  <div className="d-flex flex-wrap" style={{ gap: 6 }} role="group" aria-label="Resultado del reclamo">
+                    {CLAIM_OPTIONS.filter(([value]) => w.warrantyState === "ACTIVA" || value === "RECHAZADA").map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={claim.option === value}
+                        onClick={() => setClaim({ ...claim, option: value })}
+                        style={{
+                          minHeight: 44, padding: "0 14px", borderRadius: 8, fontWeight: 600,
+                          border: `1px solid ${claim.option === value ? "#0b6e4f" : "#b9c4cf"}`,
+                          background: claim.option === value ? "#0b6e4f" : "#fff",
+                          color: claim.option === value ? "#fff" : "#28313f",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {w.warrantyState !== "ACTIVA" && (
+                    <div className="small text-muted mt-1">Esta garantía no está vigente: solo se puede registrar como «No aplica».</div>
+                  )}
+                  <div className="d-flex mt-3" style={{ gap: 8 }}>
+                    <button type="button" className="btn btn-primary" onClick={submitClaim} disabled={savingClaim}>
+                      {savingClaim ? <Spinner size="sm" /> : claim.option === "CAMBIO" ? "Continuar al cambio" : "Guardar reclamo"}
+                    </button>
+                    <button type="button" className="btn btn-link" onClick={() => setClaim(null)} disabled={savingClaim}>
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         );
       })}
+      <ExchangeSlipWizard
+        isOpen={exchange != null}
+        onClose={() => setExchange(null)}
+        kioskLocationId={kioskLocationId ? Number(kioskLocationId) : null}
+        kioskCode={kioskCode}
+        kioskName={kioskName}
+        isAdmin={isAdmin}
+        initialSaleQuery={exchange?.saleId ? String(exchange.saleId) : ""}
+        initialReason={exchange ? `Garantía: ${exchange.reason.trim()}`.slice(0, 200) : ""}
+        onCompleted={(result) => {
+          const slip = result?.slip?.slipNumber || result?.slip?.physicalSlipNumber;
+          if (exchange) void saveClaim(exchange, "ACEPTADA", slip ? ` · boleta de cambio ${slip}` : " · con boleta de cambio");
+        }}
+      />
     </div>
   );
 }

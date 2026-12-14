@@ -484,6 +484,16 @@ export const searchCustomerCodes = async (q) => {
   return parseJson(response, "No se pudo buscar la garantía.");
 };
 
+/** Registra el reclamo de una garantía (aceptada o no aplica) y devuelve el historial de reclamos de esa venta. */
+export const registerWarrantyClaim = async (warrantyId, payload) => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/${warrantyId}/claims`, {
+    method: "POST",
+    headers: { ...headers(), "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(response, "No se pudo registrar el reclamo.");
+};
+
 /** Cliente que ya compró con ese celular: su código único y sus datos (el celular va en el cuerpo, no en la URL). */
 export const getCustomerByPhone = async (phone) => {
   const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/by-phone`, {
