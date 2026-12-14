@@ -108,6 +108,10 @@ export const replyWaImage = async (contactId, file, text) => {
 };
 /** Chat en vivo: id del último mensaje guardado. Si cambia, hay algo nuevo que cargar. */
 export const getWaConversationsPulse = () => get("/conversations/pulse", {}, "No se pudo consultar si hay mensajes nuevos.");
+/** Pone o quita una etiqueta del chat (Venta en línea, Kiosco, Seguimiento, Requiere asesor). Devuelve la conversación. */
+export const setWaChatLabel = (contactId, tag, on) =>
+  send("POST", `/conversations/${contactId}/label`, { tag, on }, "No se pudo cambiar la etiqueta.");
+
 export const setWaBotPaused = (contactId, paused) =>
   send("POST", `/conversations/${contactId}/bot`, { paused }, "No se pudo cambiar el bot.");
 
@@ -160,18 +164,29 @@ export const cancelWaCampaign = (id) => send("POST", `/campaigns/${id}/cancel`, 
 /** Marca que pone el servidor a los errores que no se reintentan (experimento de Meta, opt-out). */
 export const WA_NO_RETRY_MARK = "[NO_REINTENTAR]";
 
-/** Traduce el error guardado de Meta a un motivo que se entiende sin conocer la API. */
+/**
+ * Traduce el error guardado de Meta a un motivo que se entiende sin conocer la API, y dice si sirve reintentar.
+ * 130472: experimento de Meta · 131050: el cliente no quiere marketing · 131049: límite de marketing por persona ·
+ * 131026: no entregable (casi siempre número sin WhatsApp).
+ */
 export const waErrorInfo = (error) => {
   const raw = String(error || "");
   const text = raw.replace(WA_NO_RETRY_MARK, "").trim();
   const lower = text.toLowerCase();
   let reason = null;
-  if (lower.includes("experiment") || text.includes("131049") || text.includes("131050")) {
-    reason = "Meta no entregó este mensaje: el número está en un experimento de Meta que retiene las plantillas de marketing. Reintentar no sirve.";
+  let noRetry = raw.includes(WA_NO_RETRY_MARK);
+  if (text.includes("130472") || lower.includes("part of an experiment")) {
+    reason = "Meta no entregó esta promoción: el número cayó en un experimento de Meta que retiene las plantillas de marketing. No depende de nosotros y reintentar no sirve.";
+    noRetry = true;
+  } else if (text.includes("131050")) {
+    reason = "El cliente pidió en WhatsApp no recibir promociones de este número. Reintentar no sirve.";
+    noRetry = true;
+  } else if (text.includes("131049")) {
+    reason = "Meta no entregó esta promoción por su límite de mensajes de marketing por persona. Se puede reintentar otro día.";
   } else if (text.includes("131026") || lower.includes("message undeliverable")) {
-    reason = "El número no recibe WhatsApp. Confirma el número con el cliente antes de volver a intentar.";
+    reason = "Meta no pudo entregarlo. Lo más común: el número no tiene WhatsApp o está mal escrito. Confírmalo con el cliente antes de reintentar.";
   }
-  return { text, reason, noRetry: raw.includes(WA_NO_RETRY_MARK) || reason !== null && lower.includes("experiment") };
+  return { text, reason, noRetry };
 };
 
 export const WA_STATUS_LABEL = {

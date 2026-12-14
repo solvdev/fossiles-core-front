@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, updateWaContact, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaChatLabel, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
@@ -281,16 +281,27 @@ function WaConversationsTab({ onChange }) {
   };
 
   /**
-   * Pone o quita una etiqueta. El servidor reemplaza la lista completa, así que se manda la lista entera con el cambio:
-   * las etiquetas que ya tenía el contacto (cumpleaños, cantidad de compras, etc.) no se pierden.
+   * Pone o quita una etiqueta. El servidor cambia solo esa etiqueta y basta el permiso con el que el asesor contesta.
+   * Si el servidor aún no tiene ese servicio (versión anterior), se guarda la lista completa como en Contactos.
    */
   const toggleLabel = async (tag) => {
     if (!contact) return;
     const current = splitWaTags(contact.tags);
-    const next = current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag];
+    const on = !current.includes(tag);
     try {
-      await updateWaContact(selected, { tags: next.join(",") });
-      setThread((prev) => (prev ? { ...prev, contact: { ...prev.contact, tags: next.join(",") } } : prev));
+      let data;
+      try {
+        data = await setWaChatLabel(selected, tag, on);
+      } catch (first) {
+        const next = on ? [...current, tag] : current.filter((t) => t !== tag);
+        try {
+          await updateWaContact(selected, { tags: next.join(",") });
+        } catch (second) {
+          throw first;
+        }
+        data = await getWaThread(selected);
+      }
+      if (liveRef.current.selected === selected) setThread(data);
       loadList(true);
       if (onChange) onChange();
     } catch (err) {
@@ -431,6 +442,11 @@ function WaConversationsTab({ onChange }) {
             </div>
             <div className="wa-label-bar" role="group" aria-label="Etiquetas de esta conversación">
               <span className="wa-label-title">Etiquetas</span>
+              {hasTag(contact, "NO_WHATSAPP") && (
+                <span className="wa-pill bad" title="Meta no pudo entregarle el último mensaje. Se quita sola si el cliente escribe.">
+                  Meta no le entrega
+                </span>
+              )}
               {WA_LABELS.map((l) => {
                 const on = hasTag(contact, l.tag);
                 return (
@@ -467,7 +483,7 @@ function WaConversationsTab({ onChange }) {
                       {formatWaDate(m.sent_at || m.scheduled_at || m.created_at)}
                       {m.direction === "OUT" ? ` · ${WA_STATUS_LABEL[m.status] || m.status}` : ""}
                     </span>
-                    {m.error && <span className="wa-error">{m.error}</span>}
+                    {m.error && <span className="wa-error">{waErrorInfo(m.error).reason || waErrorInfo(m.error).text}</span>}
                   </div>
                 );
               })}
