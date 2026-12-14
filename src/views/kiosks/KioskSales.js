@@ -1630,7 +1630,14 @@ function KioskSales() {
                     />
                   )}
 
-                  {activeTab === "GARANTIAS" && <CustomerCodeLookup />}
+                  {activeTab === "GARANTIAS" && (
+                    <CustomerCodeLookup
+                      kioskLocationId={selectedKioskId || context?.kioskId}
+                      kioskCode={selectedKioskCode || context?.kioskCode}
+                      kioskName={selectedKioskName}
+                      isAdmin={Boolean(context?.admin)}
+                    />
+                  )}
                   {activeTab === "CIERRES" && (
                     <PosCashClosuresTab
                       kioskLocationId={selectedKioskId || context?.kioskId}
