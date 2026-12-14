@@ -11,6 +11,7 @@ import {
   WA_PURPOSE_LABEL,
   WA_STATUS_TONE,
   WA_STATUS_LABEL,
+  waErrorInfo,
 } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 
@@ -139,11 +140,11 @@ function WaLogTab() {
                   <td className="wa-body-cell">
                     {m.template_name && <div className="sub">Plantilla: {m.template_name}</div>}
                     {m.body}
-                    {m.error && <div className="wa-error">{m.error}</div>}
+                    {m.error && <ErrorNote error={m.error} />}
                   </td>
                   <td><span className={`wa-pill ${WA_STATUS_TONE[m.status] || ""}`}>{WA_STATUS_LABEL[m.status] || m.status}</span></td>
                   <td className="text-nowrap">
-                    {["FALLIDO", "OMITIDO"].includes(m.status) && m.direction === "OUT" && (
+                    {["FALLIDO", "OMITIDO"].includes(m.status) && m.direction === "OUT" && !waErrorInfo(m.error).noRetry && (
                       <button type="button" className="wa-link mr-2" onClick={() => act(() => retryWaMessage(m.id), "Reencolado.")}>
                         Reintentar
                       </button>
@@ -165,6 +166,17 @@ function WaLogTab() {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Motivo claro del error de Meta, con el texto original debajo. */
+function ErrorNote({ error }) {
+  const info = waErrorInfo(error);
+  return (
+    <div className="wa-error">
+      {info.reason && <div className="wa-error-reason">{info.reason}</div>}
+      <div className="sub">{info.text}</div>
     </div>
   );
 }
