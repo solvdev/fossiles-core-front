@@ -157,6 +157,23 @@ export const scheduleWaCampaign = (id, scheduledAt) =>
 export const cancelWaCampaign = (id) => send("POST", `/campaigns/${id}/cancel`, undefined, "No se pudo cancelar la campaña.");
 
 // Utilidades de presentación
+/** Marca que pone el servidor a los errores que no se reintentan (experimento de Meta, opt-out). */
+export const WA_NO_RETRY_MARK = "[NO_REINTENTAR]";
+
+/** Traduce el error guardado de Meta a un motivo que se entiende sin conocer la API. */
+export const waErrorInfo = (error) => {
+  const raw = String(error || "");
+  const text = raw.replace(WA_NO_RETRY_MARK, "").trim();
+  const lower = text.toLowerCase();
+  let reason = null;
+  if (lower.includes("experiment") || text.includes("131049") || text.includes("131050")) {
+    reason = "Meta no entregó este mensaje: el número está en un experimento de Meta que retiene las plantillas de marketing. Reintentar no sirve.";
+  } else if (text.includes("131026") || lower.includes("message undeliverable")) {
+    reason = "El número no recibe WhatsApp. Confirma el número con el cliente antes de volver a intentar.";
+  }
+  return { text, reason, noRetry: raw.includes(WA_NO_RETRY_MARK) || reason !== null && lower.includes("experiment") };
+};
+
 export const WA_STATUS_LABEL = {
   EN_COLA: "En cola",
   ENVIADO: "Enviado",
