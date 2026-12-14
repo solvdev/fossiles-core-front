@@ -1,11 +1,29 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaContactBlocked, splitWaTags, updateWaContact, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
-const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Facebook", "Instagram", "Bloqueados"];
+const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Seguimiento", "Facebook", "Instagram", "Bloqueados"];
+
+/**
+ * Etiquetas que el asesor puede poner desde el chat (se guardan en wa_contact.tags). KIOSCO y VENTA_LINEA las pone el
+ * sistema según por dónde entró el cliente; el asesor puede corregirlas y así separar venta en línea de lo de kiosco.
+ */
+const WA_LABELS = [
+  { tag: "VENTA_LINEA", text: "Venta en línea", tone: "info" },
+  { tag: "KIOSCO", text: "Kiosco", tone: "ok" },
+  { tag: "SEGUIMIENTO", text: "Seguimiento", tone: "warn" },
+  { tag: "REQUIERE_ASESOR", text: "Requiere asesor", tone: "bad" },
+];
+
+const hasTag = (c, tag) => splitWaTags(c?.tags).includes(tag);
+
+/** Kiosco o venta en línea: manda la etiqueta del asesor; si no hay, lo que indica el canal por el que escribió. */
+const isKioskChat = (c) => hasTag(c, "KIOSCO") || (!hasTag(c, "VENTA_LINEA") && c.last_channel === "KIOSCO");
+const isOnlineChat = (c) => hasTag(c, "VENTA_LINEA")
+  || (!hasTag(c, "KIOSCO") && waNetworkOf(c.phone) === "WHATSAPP" && c.last_channel !== "KIOSCO");
 
 /** Quién habló en cada burbuja: cliente, asistente de IA, asesor o una plantilla automática. */
 const bubbleKind = (m) => {
@@ -262,6 +280,24 @@ function WaConversationsTab({ onChange }) {
     }
   };
 
+  /**
+   * Pone o quita una etiqueta. El servidor reemplaza la lista completa, así que se manda la lista entera con el cambio:
+   * las etiquetas que ya tenía el contacto (cumpleaños, cantidad de compras, etc.) no se pierden.
+   */
+  const toggleLabel = async (tag) => {
+    if (!contact) return;
+    const current = splitWaTags(contact.tags);
+    const next = current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag];
+    try {
+      await updateWaContact(selected, { tags: next.join(",") });
+      setThread((prev) => (prev ? { ...prev, contact: { ...prev.contact, tags: next.join(",") } } : prev));
+      loadList(true);
+      if (onChange) onChange();
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+
   const toggleBlocked = async () => {
     const c = thread?.contact;
     const block = !c?.blocked_at;
@@ -284,8 +320,9 @@ function WaConversationsTab({ onChange }) {
     // Los bloqueados salen de la bandeja y solo se ven en su filtro.
     if (filter === "Bloqueados") return Boolean(c.blocked_at);
     if (c.blocked_at) return false;
-    if (filter === "Kioscos") return c.last_channel === "KIOSCO";
-    if (filter === "Venta en línea") return waNetworkOf(c.phone) === "WHATSAPP" && c.last_channel !== "KIOSCO";
+    if (filter === "Kioscos") return isKioskChat(c);
+    if (filter === "Venta en línea") return isOnlineChat(c);
+    if (filter === "Seguimiento") return hasTag(c, "SEGUIMIENTO");
     if (filter === "Facebook") return waNetworkOf(c.phone) === "FACEBOOK";
     if (filter === "Instagram") return waNetworkOf(c.phone) === "INSTAGRAM";
     return true;
@@ -359,6 +396,7 @@ function WaConversationsTab({ onChange }) {
                 <span className="pills">
                   <span className={`wa-pill ${waNetworkOf(c.phone) === "WHATSAPP" ? "" : "info"}`}>{waChannelLabel(c.last_channel)}</span>
                   <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
+                  {tags.includes("SEGUIMIENTO") && <span className="wa-pill warn">Seguimiento</span>}
                 </span>
               </button>
             );
@@ -372,7 +410,8 @@ function WaConversationsTab({ onChange }) {
         ) : (
           <>
             <div className="wa-thread-head">
-              <div>
+              <span className="wa-avatar" aria-hidden="true">{(contact.name || formatWaPhone(contact.phone) || "?").trim().charAt(0).toUpperCase()}</span>
+              <div className="wa-thread-who">
                 <div className="who">{contact.name || "Sin nombre"}</div>
                 <div className="sub">
                   {formatWaPhone(contact.phone)} · {social ? `${waChannelLabel(contact.last_channel)} (sin celular${contact.customer_phone ? `; dio ${formatWaPhone(contact.customer_phone)}` : ""})`
@@ -389,6 +428,19 @@ function WaConversationsTab({ onChange }) {
                   {blocked ? "Desbloquear" : "Bloquear contacto"}
                 </button>
               </div>
+            </div>
+            <div className="wa-label-bar" role="group" aria-label="Etiquetas de esta conversación">
+              <span className="wa-label-title">Etiquetas</span>
+              {WA_LABELS.map((l) => {
+                const on = hasTag(contact, l.tag);
+                return (
+                  <button key={l.tag} type="button" aria-pressed={on}
+                    className={`wa-label-chip ${l.tone} ${on ? "is-on" : ""}`} onClick={() => toggleLabel(l.tag)}
+                    title={on ? `Quitar la etiqueta ${l.text}` : `Poner la etiqueta ${l.text}`}>
+                    {on ? "✓ " : "+ "}{l.text}
+                  </button>
+                );
+              })}
             </div>
             {banner && <div className={`wa-banner ${banner.tone}`}>{banner.text}</div>}
             <div className="wa-thread-msgs">
