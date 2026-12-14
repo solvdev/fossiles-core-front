@@ -479,3 +479,28 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-res-more > summary { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; cursor: pointer; }
 .wa-res-more > summary:focus-visible { outline: 2px solid var(--wa-accent); outline-offset: -2px; }
 @media (max-width: 576px) { .wa-res-funnel .lbl { flex-basis: 100%; } }
+
+/* Motivo claro de un error de Meta en la bitácora */
+.wa-error-reason { font-weight: 600; color: var(--wa-warn); margin-bottom: 2px; }
+
+/* Conversaciones: encabezado del hilo, avatar y etiquetas del asesor */
+.wa-thread-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wa-thread-who { flex: 1 1 200px; min-width: 0; }
+.wa-thread-who .who { font-weight: 700; color: var(--wa-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-thread-who .sub { font-size: 12px; color: var(--wa-gray); }
+.wa-avatar {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--wa-accent-soft); color: var(--wa-accent-ink); font-weight: 700; font-size: 16px;
+}
+.wa-label-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--wa-line-soft); }
+.wa-label-title { font-size: 12px; font-weight: 700; color: var(--wa-gray); margin-right: 4px; text-transform: uppercase; letter-spacing: .03em; }
+.wa-label-chip {
+  min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px dashed #b9c0cb; background: #fff;
+  color: var(--wa-gray); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.wa-label-chip:hover { border-style: solid; color: var(--wa-ink); }
+.wa-label-chip.is-on.info { background: var(--wa-info-soft); color: var(--wa-info); border: 1px solid var(--wa-info); }
+.wa-label-chip.is-on.ok { background: var(--wa-accent-soft); color: var(--wa-accent-ink); border: 1px solid var(--wa-accent); }
+.wa-label-chip.is-on.warn { background: var(--wa-warn-soft); color: var(--wa-warn); border: 1px solid var(--wa-warn); }
+.wa-label-chip.is-on.bad { background: var(--wa-bad-soft); color: var(--wa-bad); border: 1px solid var(--wa-bad); }
+.wa-label-chip:focus-visible { outline: 2px solid var(--wa-info); outline-offset: 2px; }
