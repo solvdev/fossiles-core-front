@@ -350,6 +350,15 @@ export const getKioskPromotions = async (activeOnly = true, kioskLocationId) => 
   return parseJson(response, "No se pudieron cargar las promociones.");
 };
 
+/** Promociones que ya terminaron (solo administradores), para facturar ventas atrasadas. */
+export const getPastKioskPromotions = async (kioskLocationId) => {
+  const response = await fetch(
+    `${API_URL}/kiosk-pos/promotions/past${toQuery({ kioskLocationId })}`,
+    { headers: headers() }
+  );
+  return parseJson(response, "No se pudieron cargar las promociones anteriores.");
+};
+
 export const createKioskPromotion = async (payload) => {
   const response = await fetch(`${API_URL}/kiosk-pos/promotions`, {
     method: "POST",

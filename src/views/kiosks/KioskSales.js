@@ -28,6 +28,7 @@ import {
   getCurrentCashSession,
   getKioskPosContext,
   getKioskPromotions,
+  getPastKioskPromotions,
   getKioskProductAvailability,
   getKioskSaleById,
   getMyKioskSales,
@@ -139,6 +140,8 @@ function KioskSales() {
   const [sales, setSales] = useState([]);
   const [promotions, setPromotions] = useState([]);
   const [adminPromotions, setAdminPromotions] = useState([]);
+  // Promociones que ya terminaron: solo administración las puede cobrar.
+  const [pastPromotions, setPastPromotions] = useState([]);
   const [selectedPromotionId, setSelectedPromotionId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const [catalogView, setCatalogView] = useState("PRODUCTS");
@@ -322,6 +325,7 @@ function KioskSales() {
       if (ctx?.kioskId) setSelectedKioskId(String(ctx.kioskId));
       setPromotions(Array.isArray(promoRows) ? promoRows : []);
       await Promise.all([
+        loadPastPromotions(ctx, kioskLocationId || ctx?.kioskId),
         loadCashSession(kioskLocationId || ctx?.kioskId),
         loadPendingDepositSummary(kioskLocationId || ctx?.kioskId),
         loadPendingReceiptCount(kioskLocationId || ctx?.kioskId),
@@ -333,6 +337,19 @@ function KioskSales() {
       showError(err.message || "No se pudo cargar la pantalla POS.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadPastPromotions = async (ctx, kioskLocationId) => {
+    if (!ctx?.canUsePastPromotions) {
+      setPastPromotions([]);
+      return;
+    }
+    try {
+      const rows = await getPastKioskPromotions(kioskLocationId);
+      setPastPromotions(Array.isArray(rows) ? rows : []);
+    } catch {
+      setPastPromotions([]);
     }
   };
 
@@ -654,7 +671,12 @@ function KioskSales() {
         (line) => Number(line.quantity || 0) + siblingQty(lines, line) > Number(line.availableQty || 0)
       );
       setCart(isEntrecuerosPos ? applyEntrecuerosCartPrices(lines) : lines);
-      setSelectedPromotionId(parsed.selectedPromotionId);
+      // Una promoción que este usuario ya no puede usar (venció o la eligió administración) se quita.
+      setSelectedPromotionId(
+        resolveSelectedPromotion(parsed.selectedPromotionId, [...checkoutPromotions, ...pastPromotions])
+          ? parsed.selectedPromotionId
+          : ""
+      );
       setNotes(parsed.notes);
       setComments(parsed.comments);
       setHeldModalOpen(false);
@@ -718,8 +740,8 @@ function KioskSales() {
   );
 
   const selectedPromotion = useMemo(
-    () => resolveSelectedPromotion(selectedPromotionId, checkoutPromotions),
-    [checkoutPromotions, selectedPromotionId]
+    () => resolveSelectedPromotion(selectedPromotionId, [...checkoutPromotions, ...pastPromotions]),
+    [checkoutPromotions, pastPromotions, selectedPromotionId]
   );
 
   // ¿Hay promociones dinámicas en juego? Entonces el descuento del carrito lo calcula el back
@@ -1599,6 +1621,8 @@ function KioskSales() {
                         estimatedDiscount={cartTotals.discount}
                         estimatedTotal={cartTotals.estimated}
                         promotions={checkoutPromotions}
+                        pastPromotions={pastPromotions}
+                        canUsePastPromotions={Boolean(context?.canUsePastPromotions)}
                         selectedPromotionId={selectedPromotionId}
                         onPromotionChange={setSelectedPromotionId}
                         notes={notes}
