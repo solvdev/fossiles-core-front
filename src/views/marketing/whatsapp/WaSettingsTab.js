@@ -7,6 +7,7 @@ import WaMenuImage from "./WaMenuImage";
 import WaCatalogSync from "./WaCatalogSync";
 import WaBotTests from "./WaBotTests";
 import WaBotRules from "./WaBotRules";
+import WaBotDocuments from "./WaBotDocuments";
 
 const MODES = [
   ["OFF", "Apagado", "No sale ningún mensaje; las ventas no dejan factura ni oferta pendientes."],
@@ -272,6 +273,7 @@ function WaSettingsTab({ onSaved }) {
     ["redes", "Facebook e Instagram", fbOn || igOn ? [fbOn && "Messenger", igOn && "Instagram"].filter(Boolean).join(" y ") : "Apagado",
       fbOn || igOn ? "ok" : ""],
     ["respuestas", "Lo que dice el bot", "Tienda, pedido y temas", ""],
+    ["documentos", "Documentos del bot", "Preguntas frecuentes y habilidades", ""],
     ["reglas", "Reglas del bot", "Qué ofrece y cuándo pasa a asesor", ""],
     ["probar", "Probar el bot", "Chat de prueba", ""],
     ["pruebas", "Pruebas del bot", "Preguntas difíciles guardadas", ""],
@@ -737,6 +739,13 @@ function WaSettingsTab({ onSaved }) {
             </Panel>
           )}
 
+          {current === "documentos" && (
+            <Panel title="Documentos del bot"
+              help="Sube un documento con preguntas y respuestas frecuentes, o con habilidades (qué hacer paso a paso en cada situación). El bot lo tiene presente en cada respuesta. Los precios, colores y tallas de productos los sigue tomando del sistema.">
+              <WaBotDocuments />
+            </Panel>
+          )}
+
           {current === "reglas" && (
             <Panel title="Reglas del bot"
               help="Reglas que crea Marketing sin subir el sistema: qué productos no se ofrecen, cómo se nombran, qué colores se fabrican, qué kioscos cuentan, cuándo pasar a un asesor e instrucciones extra. Se guardan una por una y el bot las usa desde ya.">
@@ -751,7 +760,7 @@ function WaSettingsTab({ onSaved }) {
             </Panel>
           )}
 
-          {current !== "probar" && current !== "pruebas" && (
+          {current !== "probar" && current !== "pruebas" && current !== "documentos" && (
             <div className={`wa-savebar ${dirty ? "is-dirty" : ""}`}>
               <button type="button" className="wa-btn primary" onClick={save} disabled={saving || !dirty || !data.tablesReady}>
                 {saving ? <Spinner size="sm" /> : "Guardar cambios"}
