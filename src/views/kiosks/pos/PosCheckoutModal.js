@@ -42,6 +42,25 @@ const WA_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 // Años de nacimiento que se ofrecen: del año en curso hacia atrás.
 const WA_BIRTH_YEARS = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i);
 
+
+// Pago MIXTO: hasta 4 tarjetas distintas (la 1 más tres adicionales).
+const MAX_MIXED_CARDS = 4;
+const EMPTY_CARDS = [];
+
+// Tarjetas 2 a 4 del pago mixto en el formato del back (card2..., card3..., card4...).
+const mixExtraCardsPayload = (cards) => {
+  const payload = {};
+  [2, 3, 4].forEach((slot) => {
+    const card = cards[slot - 2];
+    payload[`card${slot}Amount`] = card ? Number(card.amount) : null;
+    payload[`card${slot}AuthNumber`] = card ? card.authNumber.trim() : null;
+    payload[`card${slot}Last4`] = card ? card.last4.trim() : null;
+    payload[`card${slot}Brand`] = card ? card.brand.trim() : null;
+    payload[`card${slot}VoucherAmount`] = card ? Number(card.voucherAmount) : null;
+  });
+  return payload;
+};
+
 function PosCheckoutModal({
   isOpen,
   onClose,
@@ -94,6 +113,8 @@ function PosCheckoutModal({
   const [card2Last4, setCard2Last4] = useState("");
   const [card2Brand, setCard2Brand] = useState(DEFAULT_POS_CARD_BRAND);
   const [card2VoucherAmount, setCard2VoucherAmount] = useState("");
+  // Pago MIXTO: tarjetas 2 a 4 (la tarjeta 1 usa los campos de arriba).
+  const [mixExtraCards, setMixExtraCards] = useState([]);
   const [chargeWithoutDiscount, setChargeWithoutDiscount] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [customerTaxId, setCustomerTaxId] = useState("CF");
@@ -235,6 +256,7 @@ function PosCheckoutModal({
     setCard2Last4("");
     setCard2Brand(DEFAULT_POS_CARD_BRAND);
     setCard2VoucherAmount("");
+    setMixExtraCards([]);
     setChargeWithoutDiscount(Boolean(lockFinalPrices));
     setNotesOpen(Boolean(notes));
     setCustomerTaxId("CF");
@@ -375,9 +397,40 @@ function PosCheckoutModal({
       || Number(card2Amount || 0) <= 0
       || Math.abs(Number(card1Amount || 0) + Number(card2Amount || 0) - checkoutTotal) > 0.009
     );
-  const mixtoInvalid =
-    paymentMethod === "MIXTO"
-    && Math.abs(Number(cashAmount || 0) + Number(cardAmount || 0) - checkoutTotal) > 0.009;
+  // En MIXTO se pueden cobrar hasta 4 tarjetas distintas: la 1 más las adicionales.
+  const mixExtras = paymentMethod === "MIXTO" && !entrecueros ? mixExtraCards : EMPTY_CARDS;
+  const mixExtrasTotal = mixExtras.reduce((sum, card) => sum + Number(card.amount || 0), 0);
+  const mixCardsTotal = Number(cardAmount || 0) + mixExtrasTotal;
+  const mixRemaining = checkoutTotal - Number(cashAmount || 0) - mixCardsTotal;
+  const mixtoInvalid = paymentMethod === "MIXTO" && Math.abs(mixRemaining) > 0.009;
+  const mixExtrasIncomplete = mixExtras.some(
+    (card) =>
+      !(Number(card.amount || 0) > 0)
+      || !card.authNumber.trim()
+      || !/^\d{4}$/.test(card.last4.trim())
+      || !card.brand.trim()
+      || !(Number(card.voucherAmount || 0) > 0)
+  ) || (mixExtras.length > 0 && !(Number(cardAmount || 0) > 0));
+  const updateMixExtraCard = (index, patch) =>
+    setMixExtraCards((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
+  const addMixExtraCard = () =>
+    setMixExtraCards((prev) =>
+      prev.length >= MAX_MIXED_CARDS - 1
+        ? prev
+        : [
+          ...prev,
+          {
+            // Propone lo que falta por cubrir, editable.
+            amount: mixRemaining > 0.009 ? mixRemaining.toFixed(2) : "",
+            voucherAmount: mixRemaining > 0.009 ? mixRemaining.toFixed(2) : "",
+            authNumber: "",
+            last4: "",
+            brand: DEFAULT_POS_CARD_BRAND,
+          },
+        ]
+    );
+  const removeMixExtraCard = (index) =>
+    setMixExtraCards((prev) => prev.filter((_, i) => i !== index));
   const card2DataIncomplete =
     paymentMethod === "TARJETA"
     && splitTwoCards
@@ -387,7 +440,7 @@ function PosCheckoutModal({
       || !card2Brand.trim()
       || !(Number(card2VoucherAmount || 0) > 0)
     );
-  const cardDataIncomplete = card1DataIncomplete || card2DataIncomplete;
+  const cardDataIncomplete = card1DataIncomplete || card2DataIncomplete || mixExtrasIncomplete;
 
   const voucher1Diff = requiresCardData
     ? Number(cardVoucherAmount || 0) - expectedCard1Amount
@@ -477,23 +530,31 @@ function PosCheckoutModal({
           ? checkoutTotal
           : paymentMethod === "TARJETA" && splitTwoCards
             ? Number(card1Amount)
-            : cardAmount
-              ? Number(cardAmount)
-              : null,
+            : mixExtras.length > 0
+              // MIXTO con varias tarjetas: va el total de tarjeta; el desglose en card2..card4.
+              ? Number(mixCardsTotal.toFixed(2))
+              : cardAmount
+                ? Number(cardAmount)
+                : null,
       cardAuthNumber: (requiresCardData || requiresTransferRef) ? cardAuthNumber.trim() : null,
       cardLast4: requiresCardData ? cardLast4.trim() : null,
       cardBrand: requiresCardData ? cardBrand.trim() : null,
       cardVoucherAmount: requiresCardData ? Number(cardVoucherAmount) : null,
-      card2Amount:
-        paymentMethod === "TARJETA" && splitTwoCards ? Number(card2Amount) : null,
-      card2AuthNumber:
-        paymentMethod === "TARJETA" && splitTwoCards ? card2AuthNumber.trim() : null,
-      card2Last4:
-        paymentMethod === "TARJETA" && splitTwoCards ? card2Last4.trim() : null,
-      card2Brand:
-        paymentMethod === "TARJETA" && splitTwoCards ? card2Brand.trim() : null,
-      card2VoucherAmount:
-        paymentMethod === "TARJETA" && splitTwoCards ? Number(card2VoucherAmount) : null,
+      ...(mixExtras.length > 0
+        ? mixExtraCardsPayload(mixExtras)
+        : {
+          ...mixExtraCardsPayload([]),
+          card2Amount:
+            paymentMethod === "TARJETA" && splitTwoCards ? Number(card2Amount) : null,
+          card2AuthNumber:
+            paymentMethod === "TARJETA" && splitTwoCards ? card2AuthNumber.trim() : null,
+          card2Last4:
+            paymentMethod === "TARJETA" && splitTwoCards ? card2Last4.trim() : null,
+          card2Brand:
+            paymentMethod === "TARJETA" && splitTwoCards ? card2Brand.trim() : null,
+          card2VoucherAmount:
+            paymentMethod === "TARJETA" && splitTwoCards ? Number(card2VoucherAmount) : null,
+        }),
       promotionId: noDiscount ? null : (selectedPromotionId || null),
       chargeWithoutDiscount: noDiscount,
       notes: notes || null,
@@ -1238,7 +1299,9 @@ function PosCheckoutModal({
                 />
               </div>
               <div>
-                <Label className="kiosk-pos-label">{entrecueros ? "Transferencia (parte)" : "Tarjeta (parte)"}</Label>
+                <Label className="kiosk-pos-label">
+                  {entrecueros ? "Transferencia (parte)" : mixExtras.length > 0 ? "Tarjeta 1 (parte)" : "Tarjeta (parte)"}
+                </Label>
                 <Input
                   className="kiosk-pos-input-lg"
                   type="number"
@@ -1331,6 +1394,122 @@ function PosCheckoutModal({
                 <strong>{formatVoucherDiffAlert(voucher1Diff, expectedCard1Amount)}</strong>
               </div>
             )}
+            {mixExtras.map((card, index) => {
+              const cardNumber = index + 2;
+              const voucherDiff = Number(card.voucherAmount || 0) - Number(card.amount || 0);
+              return (
+                <div key={`mix-card-${cardNumber}`} className="mt-3">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <div className="kiosk-pos-label mb-0">Tarjeta {cardNumber}</div>
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm text-danger p-0"
+                      onClick={() => removeMixExtraCard(index)}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                  <div className="kiosk-pos-mixto-grid">
+                    <div>
+                      <Label className="kiosk-pos-label">Tarjeta {cardNumber} (parte)</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={card.amount}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          // El voucher se propone igual al monto; se edita si el terminal cobró distinto.
+                          updateMixExtraCard(index, {
+                            amount: value,
+                            voucherAmount: Number(value || 0) > 0 ? Number(value).toFixed(2) : "",
+                          });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <Label className="kiosk-pos-label">Marca de tarjeta</Label>
+                      <Input
+                        type="select"
+                        className="kiosk-pos-input-lg"
+                        value={card.brand}
+                        onChange={(e) => updateMixExtraCard(index, { brand: e.target.value })}
+                      >
+                        {POS_CARD_BRANDS.map((brand) => (
+                          <option key={`mix-${cardNumber}-${brand.value}`} value={brand.value}>
+                            {brand.label}
+                          </option>
+                        ))}
+                      </Input>
+                    </div>
+                    <div>
+                      <Label className="kiosk-pos-label">Número de voucher</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        value={card.authNumber}
+                        onChange={(e) => updateMixExtraCard(index, { authNumber: e.target.value })}
+                        placeholder="Ej: 123456"
+                      />
+                    </div>
+                    <div>
+                      <Label className="kiosk-pos-label">Últimos 4 dígitos de la tarjeta</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        value={card.last4}
+                        onChange={(e) =>
+                          updateMixExtraCard(index, { last4: e.target.value.replace(/\D/g, "").slice(0, 4) })
+                        }
+                        placeholder="0000"
+                        maxLength={4}
+                        inputMode="numeric"
+                      />
+                    </div>
+                    <div className="full-width">
+                      <Label className="kiosk-pos-label">Monto del voucher</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={card.voucherAmount}
+                        onChange={(e) => updateMixExtraCard(index, { voucherAmount: e.target.value })}
+                        placeholder={Number(card.amount || 0) > 0 ? Number(card.amount).toFixed(2) : "0.00"}
+                      />
+                    </div>
+                  </div>
+                  {Number(card.amount || 0) > 0 && Math.abs(voucherDiff) > 0.009 && (
+                    <div
+                      className="alert alert-warning py-2 mt-2 mb-0"
+                      role="alert"
+                      style={{ fontSize: "0.9rem" }}
+                    >
+                      <strong>{formatVoucherDiffAlert(voucherDiff, Number(card.amount || 0))}</strong>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {!entrecueros && requiresCardData && mixExtraCards.length < MAX_MIXED_CARDS - 1 && (
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm mt-3"
+                onClick={addMixExtraCard}
+              >
+                + Agregar otra tarjeta ({mixExtraCards.length + 1} de {MAX_MIXED_CARDS})
+              </button>
+            )}
+            {mixExtras.length > 0 && (
+              <div className="text-muted small mt-2">
+                Efectivo {formatCurrency(Number(cashAmount || 0))} + {mixExtras.length + 1} tarjetas{" "}
+                {formatCurrency(mixCardsTotal)}
+                {Math.abs(mixRemaining) > 0.009
+                  ? mixRemaining > 0
+                    ? ` · Falta ${formatCurrency(mixRemaining)}`
+                    : ` · Sobra ${formatCurrency(-mixRemaining)}`
+                  : " · Completo"}
+              </div>
+            )}
             <div className="kiosk-pos-change-box mt-3">
               <div className="kiosk-pos-change-label">Cambio efectivo</div>
               {changePreview > 0 ? (
@@ -1396,7 +1575,7 @@ function PosCheckoutModal({
         )}
         {!cashInsufficient && !cardDataIncomplete && !transferRefIncomplete && mixtoInvalid && (
           <p className="kiosk-pos-confirm-hint">
-            Efectivo + {entrecueros ? "transferencia" : "tarjeta"} deben sumar el total ({formatCurrency(checkoutTotal)})
+            Efectivo + {entrecueros ? "transferencia" : mixExtras.length > 0 ? "tarjetas" : "tarjeta"} deben sumar el total ({formatCurrency(checkoutTotal)})
           </p>
         )}
         {!cashInsufficient && !cardDataIncomplete && splitAmountsInvalid && (
