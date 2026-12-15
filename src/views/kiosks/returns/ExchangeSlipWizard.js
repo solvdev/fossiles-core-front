@@ -103,7 +103,14 @@ const dedupeSellableInventory = (rows) => {
   return Array.from(byKey.values());
 };
 
-function ExchangeSlipWizard({ isOpen, onClose, kioskLocationId, kioskCode, kioskName, isAdmin = false, onCompleted }) {
+/**
+ * {@code initialSaleQuery} / {@code initialReason}: cuando se abre desde Garantías ya viene la venta (su id) y el
+ * motivo; la encargada solo elige si el cambio es con o sin diferencia y toca Buscar.
+ */
+function ExchangeSlipWizard({
+  isOpen, onClose, kioskLocationId, kioskCode, kioskName, isAdmin = false, onCompleted,
+  initialSaleQuery = "", initialReason = "",
+}) {
   // Administración edita precios en cualquier kiosco (el back lo valida igual); Miraflores (A15) también.
   const canEditPrices =
     Boolean(isAdmin)
@@ -150,7 +157,7 @@ function ExchangeSlipWizard({ isOpen, onClose, kioskLocationId, kioskCode, kiosk
     setStep(1);
     setDifferenceMode(DIFFERENCE_NONE);
     setExchangeMode("SALE");
-    setSaleQuery("");
+    setSaleQuery(String(initialSaleQuery || ""));
     setSale(null);
     setReturnedSelection({});
     setProducts([]);
@@ -171,14 +178,14 @@ function ExchangeSlipWizard({ isOpen, onClose, kioskLocationId, kioskCode, kiosk
     setPreview(null);
     setEditReturnedUnitPrices({});
     setEditGivenUnitPrices({});
-    setReason("");
+    setReason(String(initialReason || ""));
     setObservations("");
     setPhysicalSlipNumber("");
     setCheckoutOpen(false);
     setPendingFelSale(null);
     setPendingCompleteResult(null);
     setError("");
-  }, [isOpen]);
+  }, [isOpen, initialSaleQuery, initialReason]);
 
   useEffect(() => {
     if (!isOpen) return;
