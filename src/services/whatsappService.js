@@ -71,6 +71,18 @@ export const previewWaMenuImage = async (spec) =>
   );
 export const getWaMessageMenuImage = async (id) =>
   imageUrl(await fetch(`${BASE}/messages/${id}/menu`, { headers: getAuthHeader() }), "No se pudo cargar el menú.");
+// Documentos del bot (preguntas frecuentes y habilidades)
+export const getWaBotDocuments = () => get("/bot-documents", {}, "No se pudieron cargar los documentos del bot.");
+/** Lee el archivo (Excel, .docx, .pdf, .md, .txt) y devuelve { title, file_name, content, structured, skippedSheets }; no guarda. */
+export const extractWaBotDocument = async (file) => {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(`${BASE}/bot-documents/extract`, { method: "POST", headers: getAuthHeader(), body: form });
+  return parseJson(response, `No se pudo leer «${file.name}».`);
+};
+export const saveWaBotDocument = (body) => send("PUT", "/bot-documents", body, "No se pudo guardar el documento.");
+export const deleteWaBotDocument = (id) => send("DELETE", `/bot-documents/${id}`, undefined, "No se pudo borrar el documento.");
+
 export const getWaInfoTopics = () => get("/info-topics", {}, "No se pudieron cargar los temas de la tienda.");
 export const saveWaInfoTopic = (body) => send("PUT", "/info-topics", body, "No se pudo guardar el tema.");
 export const deleteWaInfoTopic = (id) => send("DELETE", `/info-topics/${id}`, undefined, "No se pudo borrar el tema.");
