@@ -535,6 +535,11 @@ function WaSettingsTab({ onSaved }) {
                     <Input id="wa-s-ad" type="number" min={1} max={90} {...bind("RESULTS_ATTRIBUTION_DAYS")} />
                     <span className="wa-hint">En Resultados: si el mismo celular compra dentro de estos días después de un mensaje, la venta cuenta para ese mensaje.</span>
                   </div>
+                  <div className="wa-field">
+                    <label htmlFor="wa-s-dfrom">Sexo y edad de compradores: contar desde</label>
+                    <Input id="wa-s-dfrom" type="date" {...bind("RESULTS_DEMOGRAPHICS_FROM")} />
+                    <span className="wa-hint">En Resultados, «¿Quién compra en los kioscos?» no cuenta ventas de antes de este día, que es cuando el remarketing llegó a todos los kioscos.</span>
+                  </div>
                 </div>
               </Block>
 
