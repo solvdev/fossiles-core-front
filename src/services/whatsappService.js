@@ -156,6 +156,9 @@ export const getWaWarranties = (search) => get("/warranties", { search }, "No se
 export const getWaPhotoSummary = () => get("/product-photos", {}, "No se pudo cargar el avance de fotos.");
 export const getWaProductPhotos = (productId) => get(`/product-photos/${productId}`, {}, "No se pudieron cargar las fotos.");
 export const addWaProductPhoto = (body) => send("POST", "/product-photos", body, "No se pudo guardar la foto.");
+export const setWaProductPhotoSide = (id, side) =>
+  send("PUT", `/product-photos/photo/${id}/side`, { side }, "No se pudo marcar el lado de la foto.");
+export const reorderWaProductPhotos = (ids) => send("PUT", "/product-photos/order", { ids }, "No se pudo cambiar el orden de las fotos.");
 export const deleteWaProductPhoto = (id) => send("DELETE", `/product-photos/photo/${id}`, undefined, "No se pudo borrar la foto.");
 export const lookupWaProducts = (q, categoryId) =>
   get("/lookup/products", categoryId ? { q, categoryId } : { q }, "No se pudieron buscar productos.");
