@@ -73,7 +73,7 @@ export const getWaMessageMenuImage = async (id) =>
   imageUrl(await fetch(`${BASE}/messages/${id}/menu`, { headers: getAuthHeader() }), "No se pudo cargar el menú.");
 // Documentos del bot (preguntas frecuentes y habilidades)
 export const getWaBotDocuments = () => get("/bot-documents", {}, "No se pudieron cargar los documentos del bot.");
-/** Lee el archivo (.md, .txt, .docx, .pdf) y devuelve { title, file_name, content }; no guarda. */
+/** Lee el archivo (Excel, .docx, .pdf, .md, .txt) y devuelve { title, file_name, content, structured, skippedSheets }; no guarda. */
 export const extractWaBotDocument = async (file) => {
   const form = new FormData();
   form.append("file", file);

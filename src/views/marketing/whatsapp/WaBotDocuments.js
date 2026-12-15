@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { FormGroup, Input, Label, Spinner } from "reactstrap";
 import { deleteWaBotDocument, extractWaBotDocument, getWaBotDocuments, saveWaBotDocument } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
-import { FAQ, newEntry, parseSaved, SKILL, splitDocument, toMarkdown } from "./waBotDocumentFormat";
+import { FAQ, faqGroups, newEntry, parseSaved, SKILL, splitDocument, toMarkdown } from "./waBotDocumentFormat";
 
 const MAX_FILE_MB = 6;
 
@@ -38,6 +38,7 @@ const blank = (extra = {}) => ({
 
 const letters = (n) => Number(n || 0).toLocaleString("es-GT");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const simple = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const missing = (e) => !e.title.trim() || !e.body.trim();
 
 const fromServer = (d) => ({
@@ -53,6 +54,8 @@ function Entry({ entry, canJoin, open, onToggle, onChange, onRemove, onJoin }) {
   const id = `wa-bde-${entry.key}`;
   const skill = entry.kind === SKILL;
   const incomplete = missing(entry);
+  // Se aplica al salir del campo: mientras escribe, la pregunta no debe saltar de categoría.
+  const [group, setGroup] = useState(entry.group || "");
   return (
     <div style={{ borderTop: "1px solid var(--wa-line)", padding: "10px 0" }}>
       <button type="button" onClick={onToggle} aria-expanded={open}
@@ -69,6 +72,13 @@ function Entry({ entry, canJoin, open, onToggle, onChange, onRemove, onJoin }) {
             <Input id={`${id}-t`} value={entry.title} onChange={(e) => onChange({ ...entry, title: e.target.value })}
               placeholder={skill ? "Ayudar a elegir un regalo" : "¿Hacen envíos a toda Guatemala?"} />
           </div>
+          {!skill && (
+            <div className="wa-field">
+              <label htmlFor={`${id}-g`}>Categoría (opcional)</label>
+              <Input id={`${id}-g`} value={group} maxLength={120} placeholder="Costos y cobertura de envío" onChange={(e) => setGroup(e.target.value)}
+                onBlur={() => group.trim() !== (entry.group || "") && onChange({ ...entry, group: group.trim() })} />
+            </div>
+          )}
           <div className="wa-field">
             <label htmlFor={`${id}-b`}>{skill ? "Cuándo usarla y qué pasos seguir" : "Respuesta"}</label>
             <Input id={`${id}-b`} type="textarea" rows={skill ? 6 : 4} value={entry.body}
@@ -76,7 +86,7 @@ function Entry({ entry, canJoin, open, onToggle, onChange, onRemove, onJoin }) {
               placeholder={skill ? "Cuándo: el cliente…\nPasos:\n1. …" : "Sí, enviamos a todo el país."} />
           </div>
           <div className="d-flex flex-wrap" style={{ gap: 16 }}>
-            <button type="button" className="wa-link" onClick={() => onChange({ ...entry, kind: skill ? FAQ : SKILL })}>
+            <button type="button" className="wa-link" onClick={() => onChange({ ...entry, kind: skill ? FAQ : SKILL, group: "" })}>
               {skill ? "Pasar a preguntas" : "Pasar a habilidades"}
             </button>
             {canJoin && <button type="button" className="wa-link" onClick={onJoin}>Unir con la anterior</button>}
@@ -91,14 +101,18 @@ function Entry({ entry, canJoin, open, onToggle, onChange, onRemove, onJoin }) {
 function BotDocument({ doc, onChange, onSaved, onDeleted }) {
   const [busy, setBusy] = useState(false);
   const [openEntry, setOpenEntry] = useState(null);
+  const [openGroups, setOpenGroups] = useState({});
+  const [search, setSearch] = useState("");
   const ids = `wa-bd-${doc.key}`;
   const faqs = doc.entries.filter((e) => e.kind === FAQ);
   const skills = doc.entries.filter((e) => e.kind === SKILL);
   const incomplete = doc.entries.filter(missing).length;
 
   const setEntries = (entries) => onChange({ ...doc, entries, dirty: true });
-  const add = (kind) => {
-    const entry = newEntry(kind);
+  const add = (kind, inGroup = "") => {
+    const entry = newEntry(kind, "", "", inGroup);
+    setSearch("");
+    setOpenGroups((g) => ({ ...g, [inGroup]: true }));
     setEntries([...doc.entries, entry]);
     setOpenEntry(entry.key);
   };
@@ -140,19 +154,51 @@ function BotDocument({ doc, onChange, onSaved, onDeleted }) {
     }
   };
 
-  const group = (title, list, kind, addLabel) => (
-    <div>
-      <div className="wa-label" style={{ marginBottom: 6 }}>{title} ({list.length})</div>
-      {list.map((e, i) => (
+  const groups = faqGroups(doc.entries);
+  const query = simple(search.trim());
+  const matches = (e) => !query || simple(`${e.title} ${e.body}`).includes(query);
+
+  const rows = (list) => (
+    <>
+      {list.map((e, i) => matches(e) && (
         <Entry key={e.key} entry={e} open={openEntry === e.key} canJoin={i > 0}
           onToggle={() => setOpenEntry(openEntry === e.key ? null : e.key)}
           onChange={(next) => setEntries(doc.entries.map((x) => (x.key === e.key ? next : x)))}
           onRemove={() => setEntries(doc.entries.filter((x) => x.key !== e.key))}
           onJoin={() => join(e, list[i - 1])} />
       ))}
-      <button type="button" className="wa-btn sm" style={{ marginTop: 6 }} onClick={() => add(kind)}>{addLabel}</button>
-    </div>
+    </>
   );
+
+  /** Categoría plegable; al buscar se abren las que tienen resultados. Con una sola no hace falta plegar. */
+  const category = ([name, list]) => {
+    const found = list.filter(matches).length;
+    if (query && !found) return null;
+    const label = name || (groups.length > 1 ? "Sin categoría" : "Preguntas frecuentes");
+    const open = groups.length === 1 || !!query || !!openGroups[name];
+    const pending = list.filter(missing).length;
+    return (
+      <div key={name}>
+        {groups.length === 1 ? (
+          <div className="wa-label" style={{ marginBottom: 6 }}>{label} ({list.length})</div>
+        ) : (
+          <button type="button" aria-expanded={open} onClick={() => setOpenGroups((g) => ({ ...g, [name]: !g[name] }))}
+            className="d-flex align-items-center"
+            style={{ gap: 8, width: "100%", minHeight: 36, border: 0, padding: 0, background: "none", textAlign: "left", color: "inherit" }}>
+            <span aria-hidden="true" style={{ width: 12 }}>{open ? "▾" : "▸"}</span>
+            <span className="wa-label" style={{ flex: 1 }}>{label} ({query ? `${found} de ${list.length}` : list.length})</span>
+            {pending > 0 && <span className="wa-pill warn">{plural(pending, "incompleta", "incompletas")}</span>}
+          </button>
+        )}
+        {open && (
+          <div style={{ paddingLeft: groups.length > 1 ? 20 : 0 }}>
+            {rows(list)}
+            {!query && <button type="button" className="wa-btn sm" style={{ marginTop: 6 }} onClick={() => add(FAQ, name)}>Agregar pregunta</button>}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="wa-subcard">
@@ -167,8 +213,24 @@ function BotDocument({ doc, onChange, onSaved, onDeleted }) {
       </div>
       {doc.open ? (
         <>
-          {group("Preguntas frecuentes", faqs, FAQ, "Agregar pregunta")}
-          {group("Habilidades", skills, SKILL, "Agregar habilidad")}
+          {doc.entries.length > 10 && (
+            <div className="wa-field">
+              <label htmlFor={`${ids}-q`} className="wa-sr">Buscar en el documento</label>
+              <Input id={`${ids}-q`} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar en preguntas y respuestas" />
+            </div>
+          )}
+          {query && !doc.entries.some(matches) && <div className="wa-hint">Nada coincide con «{search.trim()}».</div>}
+          {groups.map(category)}
+          {!query && !groups.length && (
+            <button type="button" className="wa-btn sm" style={{ alignSelf: "flex-start" }} onClick={() => add(FAQ)}>Agregar pregunta</button>
+          )}
+          {(!query || skills.some(matches)) && (
+            <div>
+              <div className="wa-label" style={{ marginBottom: 6 }}>Habilidades ({skills.length})</div>
+              {rows(skills)}
+              {!query && <button type="button" className="wa-btn sm" style={{ marginTop: 6 }} onClick={() => add(SKILL)}>Agregar habilidad</button>}
+            </div>
+          )}
         </>
       ) : (
         <button type="button" className="wa-link" style={{ alignSelf: "flex-start" }} onClick={() => onChange({ ...doc, open: true })}>
@@ -197,7 +259,7 @@ function BotDocument({ doc, onChange, onSaved, onDeleted }) {
   );
 }
 
-/** Documentos que el bot recibe como contexto: preguntas frecuentes y habilidades (.md, .txt, Word o PDF). */
+/** Documentos que el bot recibe como contexto: preguntas frecuentes y habilidades (Excel, Word, PDF, .md o .txt). */
 export default function WaBotDocuments() {
   const [data, setData] = useState(null);
   const [docs, setDocs] = useState([]);
@@ -226,7 +288,10 @@ export default function WaBotDocuments() {
       }
       try {
         const read = await extractWaBotDocument(f);
-        setDocs((list) => [...list, blank({ title: read.title, file_name: read.file_name, entries: splitDocument(read.content) })]);
+        setDocs((list) => [...list, blank({ title: read.title, file_name: read.file_name, entries: read.structured ? parseSaved(read.content) : splitDocument(read.content) })]);
+        if (read.skippedSheets?.length) {
+          showSuccess(`No se usaron estas hojas porque no tienen columnas de pregunta y respuesta: ${read.skippedSheets.join(", ")}.`);
+        }
       } catch (e) {
         showError(e.message);
       }
@@ -256,7 +321,7 @@ export default function WaBotDocuments() {
       <div className="d-flex flex-wrap align-items-center" style={{ gap: 8 }}>
         <label className="wa-btn primary mb-0" style={{ cursor: "pointer" }}>
           {reading ? <Spinner size="sm" /> : "Subir documento"}
-          <input type="file" accept=".md,.markdown,.txt,.docx,.pdf" multiple hidden disabled={reading || !data.ready}
+          <input type="file" accept=".xlsx,.xls,.docx,.pdf,.md,.markdown,.txt" multiple hidden disabled={reading || !data.ready}
             onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ""; addFiles(files); }} />
         </label>
         <button type="button" className="wa-btn outline" disabled={!data.ready} onClick={() => setDocs((list) => [...list, blank()])}>
@@ -265,8 +330,8 @@ export default function WaBotDocuments() {
         <button type="button" className="wa-btn" onClick={downloadTemplate}>Descargar plantilla .md</button>
       </div>
       <span className="wa-hint">
-        Acepta .md, .txt, Word (.docx) y PDF con texto. Al subirlo se separa en preguntas y habilidades para que las revises antes de guardar;
-        con el formato de la plantilla queda exacto. En uso: {letters(used)} de {letters(data.maxTotal)} letras entre los documentos
+        Acepta Excel, Word (.docx), PDF con texto, .md y .txt. Al subirlo se separa en preguntas y habilidades para que las revises antes de
+        guardar. En Excel, cada fila es una pregunta: usa los encabezados Categoría, Pregunta y Respuesta. En uso: {letters(used)} de {letters(data.maxTotal)} letras entre los documentos
         activos. El bot los lee en cada respuesta, así que entre más largos, más cuesta la IA.
       </span>
       {docs.length === 0 && <div className="wa-hint">Todavía no hay documentos.</div>}
