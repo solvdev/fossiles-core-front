@@ -46,6 +46,22 @@ const WA_BIRTH_YEARS = Array.from({ length: 100 }, (_, i) => new Date().getFullY
 
 
 const EMPTY_CARDS = [];
+const EMPTY_PROMOTIONS = [];
+
+const formatPromoDate = (ymd) => {
+  const [y, m, d] = String(ymd || "").slice(0, 10).split("-");
+  return y && m && d ? `${d}/${m}/${y}` : "";
+};
+
+/** Nombre + hasta cuándo estuvo vigente, para distinguir promociones repetidas. */
+const formatPastPromotionLabel = (promo) => {
+  const end = formatPromoDate(promo?.endDate);
+  const start = formatPromoDate(promo?.startDate);
+  let when = "desactivada";
+  if (end) when = start ? `del ${start} al ${end}` : `hasta el ${end}`;
+  else if (start) when = `desde el ${start}, desactivada`;
+  return `${formatPromotionOptionLabel(promo)} (${when})`;
+};
 
 
 function PosCheckoutModal({
@@ -56,6 +72,9 @@ function PosCheckoutModal({
   estimatedDiscount,
   estimatedTotal,
   promotions,
+  /** Promociones que ya terminaron: solo llegan si el usuario es administrador. */
+  pastPromotions = EMPTY_PROMOTIONS,
+  canUsePastPromotions = false,
   selectedPromotionId,
   onPromotionChange,
   notes,
@@ -447,6 +466,18 @@ function PosCheckoutModal({
         label: formatPromotionOptionLabel(promo),
       })),
     [promotions]
+  );
+
+  const pastPromotionOptions = useMemo(
+    () =>
+      (pastPromotions || []).map((promo) => ({
+        value: String(promo.id),
+        label: formatPastPromotionLabel(promo),
+      })),
+    [pastPromotions]
+  );
+  const pastPromotionSelected = pastPromotionOptions.some(
+    (option) => option.value === String(selectedPromotionId || "")
   );
 
   const nitInvalid =
@@ -966,7 +997,7 @@ function PosCheckoutModal({
               </button>
             </div>
             <FilterableSelect
-              value={selectedPromotionId}
+              value={pastPromotionSelected ? "" : selectedPromotionId}
               onChange={onPromotionChange}
               options={promotionOptions}
               placeholder="Buscar promoción..."
@@ -974,6 +1005,29 @@ function PosCheckoutModal({
               inputClassName="kiosk-pos-promo-select"
               disabled={noDiscount}
             />
+            {canUsePastPromotions && (
+              <div className="mt-2">
+                <Label className="kiosk-pos-label">Promoción anterior (solo administración)</Label>
+                <FilterableSelect
+                  value={pastPromotionSelected ? selectedPromotionId : ""}
+                  onChange={onPromotionChange}
+                  options={pastPromotionOptions}
+                  placeholder={
+                    pastPromotionOptions.length
+                      ? "Buscar una promoción que ya terminó..."
+                      : "No hay promociones anteriores en este kiosco"
+                  }
+                  emptyLabel="Sin promoción anterior"
+                  inputClassName="kiosk-pos-promo-select"
+                  disabled={noDiscount || !pastPromotionOptions.length}
+                />
+                {pastPromotionSelected && !noDiscount && !estimatingDiscount && !(checkoutDiscount > 0) && (
+                  <div className="text-danger small mt-1">
+                    Esta promoción no da descuento con estos productos o esta forma de pago.
+                  </div>
+                )}
+              </div>
+            )}
             {checkoutDiscount > 0 && (
               <div className="kiosk-pos-promo-discount">Descuento aplicado: -{formatCurrency(checkoutDiscount)}</div>
             )}
