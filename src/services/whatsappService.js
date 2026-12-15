@@ -43,6 +43,8 @@ const send = async (method, path, body, message) => {
 export const getWaOverview = () => get("/overview", {}, "No se pudo cargar el resumen.");
 /** Ventas generadas por los mensajes (embudo por tipo y campañas) y costo de la IA. params: from, to, days, includeTest. */
 export const getWaResults = (params) => get("/results", params, "No se pudieron cargar los resultados.");
+/** Sexo y edad de quienes compran en kiosco (solo agregados). params: from, to, kioskId, includeTest. */
+export const getWaDemographics = (params) => get("/results/demographics", params, "No se pudo cargar el perfil de compradores.");
 
 // Configuración
 export const getWaSettings = () => get("/settings", {}, "No se pudo cargar la configuración.");
