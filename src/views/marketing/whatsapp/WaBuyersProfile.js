@@ -35,12 +35,17 @@ const levelOf = (people) => {
 
 const total = (rows, measure) => rows.reduce((a, r) => a + Number(r[measure] || 0), 0);
 
-/** El segmento que más compra, o null si la muestra es chica o hay empate. */
+/**
+ * El segmento que más compra, o null si la muestra es chica o la ventaja sobre el segundo puede ser casualidad
+ * (95 % de confianza, contando personas: 23 contra 19 no alcanza, 60 contra 36 sí).
+ */
 const leader = (rows, measure, people) => {
   if (levelOf(people) !== "ok") return null;
-  const sorted = [...rows].sort((a, b) => Number(b[measure]) - Number(a[measure]));
-  if (!sorted.length || (sorted[1] && Number(sorted[0][measure]) === Number(sorted[1][measure]))) return null;
-  return sorted[0];
+  const [first, second] = [...rows].sort((a, b) => Number(b[measure]) - Number(a[measure]));
+  if (!first) return null;
+  const lead = Number(first.people) - Number(second ? second.people : 0);
+  const both = Number(first.people) + Number(second ? second.people : 0);
+  return lead > 0 && lead * lead > 3.84 * both ? first : null;
 };
 
 /** Barras de una dimensión (sexo o edad). */
@@ -192,6 +197,12 @@ function WaBuyersProfile({ from, to, includeTest }) {
             <div className="wa-banner ok">
               {topGender && <span>Compran más: <b>{GENDER[topGender.gender]}</b> ({pct(topGender[measure], total(gender, measure))}). </span>}
               {topAge && <span>Edad que más compra: <b>{ageLabel(topAge.age)}</b> ({pct(topAge[measure], total(age, measure))}).</span>}
+            </div>
+          )}
+
+          {!topGender && !fewGender && (
+            <div className="wa-banner info">
+              Todavía no hay una diferencia clara entre mujeres y hombres: con {num(cov.people_gender)} personas puede ser casualidad.
             </div>
           )}
 
