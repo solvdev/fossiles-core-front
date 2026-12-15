@@ -13,6 +13,8 @@ import {
   normalizeNit,
   POS_CARD_BRANDS,
   DEFAULT_POS_CARD_BRAND,
+  MAX_MIXED_CARDS,
+  extraCardsPayload,
   isEntrecuerosPosMode,
   describeEntrecuerosPriceState,
 } from "./posUtils";
@@ -43,23 +45,8 @@ const WA_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const WA_BIRTH_YEARS = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i);
 
 
-// Pago MIXTO: hasta 4 tarjetas distintas (la 1 más tres adicionales).
-const MAX_MIXED_CARDS = 4;
 const EMPTY_CARDS = [];
 
-// Tarjetas 2 a 4 del pago mixto en el formato del back (card2..., card3..., card4...).
-const mixExtraCardsPayload = (cards) => {
-  const payload = {};
-  [2, 3, 4].forEach((slot) => {
-    const card = cards[slot - 2];
-    payload[`card${slot}Amount`] = card ? Number(card.amount) : null;
-    payload[`card${slot}AuthNumber`] = card ? card.authNumber.trim() : null;
-    payload[`card${slot}Last4`] = card ? card.last4.trim() : null;
-    payload[`card${slot}Brand`] = card ? card.brand.trim() : null;
-    payload[`card${slot}VoucherAmount`] = card ? Number(card.voucherAmount) : null;
-  });
-  return payload;
-};
 
 function PosCheckoutModal({
   isOpen,
@@ -541,9 +528,9 @@ function PosCheckoutModal({
       cardBrand: requiresCardData ? cardBrand.trim() : null,
       cardVoucherAmount: requiresCardData ? Number(cardVoucherAmount) : null,
       ...(mixExtras.length > 0
-        ? mixExtraCardsPayload(mixExtras)
+        ? extraCardsPayload(mixExtras)
         : {
-          ...mixExtraCardsPayload([]),
+          ...extraCardsPayload([]),
           card2Amount:
             paymentMethod === "TARJETA" && splitTwoCards ? Number(card2Amount) : null,
           card2AuthNumber:

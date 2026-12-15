@@ -916,6 +916,23 @@ export const formatSaleDepositReference = (sale) => {
 
 export const hasSplitCardPayment = (sale) => Number(sale?.card2Amount ?? 0) > 0;
 
+// Pago MIXTO: hasta 4 tarjetas distintas (la 1 más tres adicionales).
+export const MAX_MIXED_CARDS = 4;
+
+// Tarjetas 2 a 4 en el formato del back (card2..., card3..., card4...).
+export const extraCardsPayload = (cards) => {
+  const payload = {};
+  [2, 3, 4].forEach((slot) => {
+    const card = cards[slot - 2];
+    payload[`card${slot}Amount`] = card ? Number(card.amount) : null;
+    payload[`card${slot}AuthNumber`] = card ? card.authNumber.trim() : null;
+    payload[`card${slot}Last4`] = card ? card.last4.trim() : null;
+    payload[`card${slot}Brand`] = card ? card.brand.trim() : null;
+    payload[`card${slot}VoucherAmount`] = card ? Number(card.voucherAmount) : null;
+  });
+  return payload;
+};
+
 // Tarjetas 2 a 4 con monto (pago TARJETA dividido o MIXTO con varias tarjetas).
 export const getSaleExtraCards = (sale) =>
   [2, 3, 4]
