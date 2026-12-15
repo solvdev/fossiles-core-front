@@ -101,7 +101,7 @@ const ProgressCell = ({ progress }) => {
   );
 };
 
-/** Ventas que ya no se despachan: en «Envíos» solo salen si se elige ese estado en el filtro. */
+/** Ventas que ya no se despachan: en «Envíos» solo salen al buscar o al elegir ese estado en el filtro. */
 const NON_DISPATCH_STATUSES = ["ANULADA", "CANCELADO", "DEVOLUCION"];
 
 // Estados no válidos como destino de un CAMBIO (el envío ya no existe operativamente)
@@ -1338,12 +1338,14 @@ function OnlineSales() {
   const isDispatchedStatus = (status) => status === "ENVIADO" || status === "ENTREGADO";
 
   const shipmentSales = useMemo(() => {
+    const words = fold(filterQuery).trim().split(/\s+/).filter(Boolean);
+    // Quien busca un envío concreto debe encontrarlo aunque esté anulado.
+    const includeClosed = words.length > 0 && !filterShipmentPending;
     let result = (sales || []).filter(s =>
-      filterStatus ? s.status === filterStatus : !NON_DISPATCH_STATUSES.includes(s.status)
+      filterStatus ? s.status === filterStatus : includeClosed || !NON_DISPATCH_STATUSES.includes(s.status)
     );
     if (filterCarrier) result = result.filter(s => carrierOf(s.shippingCarrier).key === filterCarrier);
     if (filterShipmentPending) result = result.filter(s => !s.shipmentNumber && !isDispatchedStatus(s.status));
-    const words = fold(filterQuery).trim().split(/\s+/).filter(Boolean);
     if (words.length > 0) {
       result = result.filter((s) => {
         const text = fold([s.customerName, s.phone, s.address, s.shipmentNumber, s.guideNumber, s.saleNumber].join(" | "));
