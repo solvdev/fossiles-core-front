@@ -45,10 +45,11 @@ function CardPaymentDetail({
   brand2,
   voucherAmount2,
   voucherDiff2,
+  extraCards = [],
 }) {
   const hasCard1 = auth || last4 || brand || voucherAmount != null;
   const hasCard2 = auth2 || last4_2 || brand2 || voucherAmount2 != null;
-  if (!hasCard1 && !hasCard2) return null;
+  if (!hasCard1 && !hasCard2 && extraCards.length === 0) return null;
   const fmt = (b, l, a, voucher, diff) => {
     const parts = [b, l ? `****${l}` : null, a ? `Auth: ${a}` : null];
     if (voucher != null && voucher !== "") {
@@ -68,6 +69,9 @@ function CardPaymentDetail({
     <div className="kma-card-detail">
       {hasCard1 && <div>{fmt(brand, last4, auth, voucherAmount, voucherDiff)}</div>}
       {hasCard2 && <div>{fmt(brand2, last4_2, auth2, voucherAmount2, voucherDiff2)}</div>}
+      {extraCards.map((card) => (
+        <div key={card.slot}>{fmt(card.brand, card.last4, card.auth, card.voucherAmount, card.voucherDiff)}</div>
+      ))}
     </div>
   );
 }
@@ -886,6 +890,16 @@ export default function KioskMovementsAccounting() {
                             brand2={m.card2Brand}
                             voucherAmount2={m.card2VoucherAmount}
                             voucherDiff2={m.card2VoucherDifference}
+                            extraCards={[3, 4]
+                              .filter((slot) => Number(m[`card${slot}Amount`] || 0) > 0)
+                              .map((slot) => ({
+                                slot,
+                                auth: m[`card${slot}AuthNumber`],
+                                last4: m[`card${slot}Last4`],
+                                brand: m[`card${slot}Brand`],
+                                voucherAmount: m[`card${slot}VoucherAmount`],
+                                voucherDiff: m[`card${slot}VoucherDifference`],
+                              }))}
                           />
                         </td>
                         <td>

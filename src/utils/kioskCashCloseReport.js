@@ -150,7 +150,7 @@ export const buildKioskCashCloseReportBodyHtml = (report) => {
   const disbursements = Array.isArray(report?.disbursements) ? report.disbursements : [];
   const voucherDiffSales = sales.filter((line) => {
     const d1 = Number(line?.cardVoucherDifference || 0);
-    const d2 = Number(line?.card2VoucherDifference || 0);
+    const d2 = extraCardsVoucherDifference(line);
     return Math.abs(d1) > 0.009 || Math.abs(d2) > 0.009 || String(line?.voucherDifferenceNote || "").trim();
   });
 
@@ -165,14 +165,14 @@ export const buildKioskCashCloseReportBodyHtml = (report) => {
 
   const voucherDiffRows = voucherDiffSales.map((line) => {
     const note = line.voucherDifferenceNote
-      || formatCashCloseVoucherDiffLine(line.cardVoucherDifference, line.card2VoucherDifference);
+      || formatCashCloseVoucherDiffLine(line.cardVoucherDifference, extraCardsVoucherDifference(line));
     return `
     <tr class="voucher-diff">
       <td>${escapeHtml(line.saleNumber || "—")}</td>
       <td>${escapeHtml(line.invoiceNumber || "—")}</td>
       <td>${escapeHtml(note || "—")}</td>
       <td class="num amount">${escapeHtml(formatCashCloseMoneyQ(
-        Number(line.cardVoucherDifference || 0) + Number(line.card2VoucherDifference || 0)
+        Number(line.cardVoucherDifference || 0) + extraCardsVoucherDifference(line)
       ))}</td>
       <td>${escapeHtml(formatCashCloseDateTime(line.soldAt))}</td>
     </tr>`;
@@ -319,6 +319,12 @@ export const buildKioskCashCloseReportBodyHtml = (report) => {
   </div>`;
 };
 
+// Diferencia de voucher de las tarjetas 2 a 4 (pago dividido o mixto con varias tarjetas).
+const extraCardsVoucherDifference = (line) =>
+  Number(line?.card2VoucherDifference || 0)
+  + Number(line?.card3VoucherDifference || 0)
+  + Number(line?.card4VoucherDifference || 0);
+
 const formatCashCloseVoucherDiffLine = (diff1, diff2) => {
   const parts = [];
   const d1 = Number(diff1 || 0);
@@ -327,7 +333,7 @@ const formatCashCloseVoucherDiffLine = (diff1, diff2) => {
     parts.push(`Dif. ${formatCashCloseMoneyQ(Math.abs(d1))} ${d1 > 0 ? "de más" : "de menos"}`);
   }
   if (Math.abs(d2) > 0.009) {
-    parts.push(`Tarjeta 2: Dif. ${formatCashCloseMoneyQ(Math.abs(d2))} ${d2 > 0 ? "de más" : "de menos"}`);
+    parts.push(`Otras tarjetas: Dif. ${formatCashCloseMoneyQ(Math.abs(d2))} ${d2 > 0 ? "de más" : "de menos"}`);
   }
   return parts.join(" · ");
 };
@@ -422,7 +428,7 @@ export const exportKioskCashCloseToExcel = (report) => {
 
   const voucherDiffSales = sales.filter((line) => {
     const d1 = Number(line?.cardVoucherDifference || 0);
-    const d2 = Number(line?.card2VoucherDifference || 0);
+    const d2 = extraCardsVoucherDifference(line);
     return Math.abs(d1) > 0.009 || Math.abs(d2) > 0.009 || String(line?.voucherDifferenceNote || "").trim();
   });
   if (voucherDiffSales.length > 0) {
@@ -434,7 +440,7 @@ export const exportKioskCashCloseToExcel = (report) => {
         line.saleNumber || "—",
         line.invoiceNumber || "—",
         line.voucherDifferenceNote || "—",
-        Number(line.cardVoucherDifference || 0) + Number(line.card2VoucherDifference || 0),
+        Number(line.cardVoucherDifference || 0) + extraCardsVoucherDifference(line),
         formatCashCloseDateTime(line.soldAt),
       ]);
     });
