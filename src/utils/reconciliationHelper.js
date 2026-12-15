@@ -64,6 +64,8 @@ export const EVENT_LABELS = {
   REABIERTO: "Reabierto",
   EXCLUIDO: "Excluido",
   REINCORPORADO: "Reincorporado",
+  REBAJA_ESTADO_CAMBIADO: "Cambió el motivo de la rebaja",
+  ESTADO_VENTA_TRAS_LIQUIDAR: "Anulada o devuelta después de liquidar",
   OBSERVACION: "Observación",
   AJUSTE_PROPUESTO: "Ajuste propuesto",
   AJUSTE_AUTORIZADO: "Ajuste autorizado",
@@ -108,12 +110,16 @@ export const canBulkReconcile = (row) =>
 
 /**
  * Una venta se puede liquidar cuando el monto cuadra al centavo: ya conciliada, o solo con avisos (los avisos se aceptan al
- * liquidar y quedan en el historial). Con diferencia, falla crítica, sin pago o excluida no entra nunca.
+ * liquidar y quedan en el historial). Con diferencia, falla crítica, sin pago o excluida a mano no entra nunca.
  */
 export const canSettle = (row) =>
   !!row && !row.batchId && row.status !== "EXCLUIDO"
   && (RECONCILED_STATUSES.includes(row.status) || (row.status === "PENDIENTE_REVISION" && Number(row.difference) === 0))
   && Number(row.pendingBalance) === 0;
+
+/** Devuelta o anulada en Ventas en línea o en el libro (no a mano aquí): entra sola a la liquidación de su mes, en Q0. */
+export const isRebate = (row) =>
+  !!row && row.status === "EXCLUIDO" && String(row.excludedReason || "").startsWith("Venta en estado ");
 
 /** Lo que se ve al escribir el monto, antes de guardar. Sin tolerancia: un centavo de diferencia ya no cuadra. */
 export const draftResult = (expected, amount) => {

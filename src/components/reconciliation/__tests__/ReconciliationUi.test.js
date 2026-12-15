@@ -449,9 +449,10 @@ describe("Conciliación de ventas en línea (interfaz)", () => {
       expect(byText("tr", "ENVL-01606").textContent).toContain("+Q5.00 a favor");
     });
 
-    it("las ventas anuladas aparecen en la lista con su motivo y se pueden reincorporar", async () => {
+    it("las ventas anuladas aparecen en la lista con su motivo; solo las anuladas a mano se reincorporan aquí", async () => {
       const anulada = row({ id: 8, shipmentNumber: "ENVL-01608", status: "EXCLUIDO", hasReceipts: false, received: 0, excludedReason: "Venta en estado ANULADA" });
-      api.getCases.mockImplementation(async (filters, opts) => (opts && opts.size === 200 ? { rows: [], total: 0, page: 0, size: 200 } : { rows: [anulada], total: 1, page: 0, size: 50 }));
+      const aMano = { ...anulada, id: 9, shipmentNumber: "ENVL-01609", excludedReason: "El cliente ya no la quiso" };
+      api.getCases.mockImplementation(async (filters, opts) => (opts && opts.size === 200 ? { rows: [], total: 0, page: 0, size: 200 } : { rows: [anulada, aMano], total: 2, page: 0, size: 50 }));
       api.includeCase.mockResolvedValue({});
       await mount();
       await flush();
@@ -462,8 +463,37 @@ describe("Conciliación de ventas en línea (interfaz)", () => {
       expect(tr.textContent).toContain("Venta en estado ANULADA");
       expect(tr.querySelector('input[type="checkbox"]')).toBeNull();      // no se liquida
       expect(document.querySelector('[aria-label="Anular ENVL-01608"]')).toBeNull();
-      await click(document.querySelector('[aria-label="Reincorporar ENVL-01608"]'));
-      expect(api.includeCase).toHaveBeenCalledWith(8);
+      expect(document.querySelector('[aria-label="Reincorporar ENVL-01608"]')).toBeNull();   // se corrige en Ventas o en el libro
+      await click(document.querySelector('[aria-label="Reincorporar ENVL-01609"]'));
+      expect(api.includeCase).toHaveBeenCalledWith(9);
+    });
+
+    it("un mes ya liquidado deja liquidar en Q0 las anuladas que faltaban", async () => {
+      const anulada = row({ id: 8, shipmentNumber: "ENVL-01608", status: "EXCLUIDO", hasReceipts: false, received: 0, expected: 545, difference: 0, pendingBalance: 0, excludedReason: "Venta en estado ANULADA" });
+      api.getCases.mockImplementation(async (filters, opts) => ({ rows: [anulada], total: 1, page: 0, size: (opts && opts.size) || 50 }));
+      api.settleCases.mockResolvedValue({ close: { alreadyClosed: false, batch: { id: 9, code: "LC-1" }, closedCases: 1 }, acceptedWithWarnings: 0, skipped: [] });
+      await mount();
+      await flush();
+      expect(container.textContent).toContain("Falta liquidar 1 anulada o devuelta en Q0.");
+      await click(byText("button", "Liquidar 1 · Q0.00"));
+      await click(byText("button", "Sí, liquidar y descargar"));
+      await flush();
+      expect(api.settleCases).toHaveBeenCalledWith([8], expect.any(String));
+    });
+
+    it("al buscar un ENVL se busca en todas las fechas y también en lo liquidado", async () => {
+      jest.useFakeTimers();
+      try {
+        await mount();
+        await typeInto(document.querySelector("#rs-q"), "1375");
+        await act(async () => { jest.advanceTimersByTime(400); });
+      } finally {
+        jest.useRealTimers();
+      }
+      await flush();
+      const calls = api.getCases.mock.calls.filter(([, o]) => o && o.size === 50);
+      expect(calls[calls.length - 1][0]).toEqual({ carrier: "", q: "1375", status: "", batch: "" });
+      expect(container.textContent).toContain("en todas las fechas");
     });
 
     it("Anular pide el motivo y saca la venta de la conciliación", async () => {

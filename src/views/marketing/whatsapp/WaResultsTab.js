@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
 import { formatWaDate, formatWaPhone, getWaResults } from "services/whatsappService";
 import { showError } from "utils/notificationHelper";
+import WaBuyersProfile from "./WaBuyersProfile";
 
 const num = (v) => Number(v || 0).toLocaleString("es-GT");
 const q = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -121,7 +122,7 @@ function DayBars({ title, rows, valueOf, format, tone, summary }) {
   );
 }
 
-/** Título de cada uno de los tres bloques: la pregunta que responde. */
+/** Título de cada bloque: la pregunta que responde. */
 function Section({ n, title, hint }) {
   return (
     <div className="wa-res-section">
@@ -136,6 +137,7 @@ function Section({ n, title, hint }) {
 
 /**
  * Resultados, en tres preguntas: ¿está saliendo bien el envío?, ¿está trayendo ventas? y ¿qué funciona mejor?
+ * Más una cuarta, aparte, sobre quién compra en los kioscos (WaBuyersProfile).
  * Una compra cuenta si el mismo celular compró dentro de N días después del mensaje (la que sigue a una factura, desde
  * el día siguiente). El porcentaje de recompra se mide solo sobre mensajes que ya cumplieron esos N días.
  */
@@ -732,6 +734,10 @@ function WaResultsTab() {
               )}
             </div>
           )}
+
+          <Section n="4" title="¿Quién compra en los kioscos?"
+            hint="Sexo y edad de quien pagó, según lo que se anota en caja. Son todas las ventas de kiosco, hayan recibido mensaje o no." />
+          <WaBuyersProfile from={filters.from} to={filters.to} includeTest={filters.includeTest} />
 
           {showBot && (
             <details className="wa-card flush wa-res-more">
