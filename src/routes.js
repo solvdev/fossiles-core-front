@@ -1770,7 +1770,7 @@ const routes = [
         },
       },
       {
-        // Mismos permisos que «Fotos por color»: las fotos son compartidas.
+        // Mismos permisos que WhatsApp: el bot usa estas mismas fotos.
         path: "/tienda-en-linea",
         name: "Tienda en línea",
         mini: "TL",
