@@ -350,6 +350,15 @@ export const getKioskPromotions = async (activeOnly = true, kioskLocationId) => 
   return parseJson(response, "No se pudieron cargar las promociones.");
 };
 
+/** Promociones que ya terminaron (solo administradores), para facturar ventas atrasadas. */
+export const getPastKioskPromotions = async (kioskLocationId) => {
+  const response = await fetch(
+    `${API_URL}/kiosk-pos/promotions/past${toQuery({ kioskLocationId })}`,
+    { headers: headers() }
+  );
+  return parseJson(response, "No se pudieron cargar las promociones anteriores.");
+};
+
 export const createKioskPromotion = async (payload) => {
   const response = await fetch(`${API_URL}/kiosk-pos/promotions`, {
     method: "POST",
@@ -474,4 +483,39 @@ export const listInternalCountHistory = async (kioskLocationId) => {
     { headers: headers() }
   );
   return parseJson(response, "No se pudo cargar el historial de conteos internos.");
+};
+
+/** Garantía por código de cliente (FOS-7K3P), celular o número de venta/factura. */
+export const searchCustomerCodes = async (q) => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/search?q=${encodeURIComponent(q || "")}`, {
+    headers: headers(),
+  });
+  return parseJson(response, "No se pudo buscar la garantía.");
+};
+
+/** Registra el reclamo de una garantía (aceptada o no aplica) y devuelve el historial de reclamos de esa venta. */
+export const registerWarrantyClaim = async (warrantyId, payload) => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/${warrantyId}/claims`, {
+    method: "POST",
+    headers: { ...headers(), "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(response, "No se pudo registrar el reclamo.");
+};
+
+/** Cliente que ya compró con ese celular: su código único y sus datos (el celular va en el cuerpo, no en la URL). */
+export const getCustomerByPhone = async (phone) => {
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/by-phone`, {
+    method: "POST",
+    headers: { ...headers(), "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  return parseJson(response, "No se pudo consultar el cliente.");
+};
+
+/** Reglas vigentes del descuento con código de cliente. */
+export const getCustomerCodeRules = async (kioskLocationId) => {
+  const query = kioskLocationId ? `?kioskLocationId=${encodeURIComponent(kioskLocationId)}` : "";
+  const response = await fetch(`${API_URL}/kiosk-pos/customer-codes/rules${query}`, { headers: headers() });
+  return parseJson(response, "No se pudieron cargar las reglas del código.");
 };

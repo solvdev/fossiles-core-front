@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Input, Label, Modal, ModalBody } from "reactstrap";
 import FilterableSelect from "components/distribution/FilterableSelect";
-import { lookupTaxpayerByNit } from "services/kioskPosService";
+import { getCustomerByPhone, lookupTaxpayerByNit } from "services/kioskPosService";
 import { formatPromotionOptionLabel } from "utils/productAudienceHelper";
 import {
   formatCurrency,
@@ -13,6 +13,8 @@ import {
   normalizeNit,
   POS_CARD_BRANDS,
   DEFAULT_POS_CARD_BRAND,
+  MAX_MIXED_CARDS,
+  extraCardsPayload,
   isEntrecuerosPosMode,
   describeEntrecuerosPriceState,
 } from "./posUtils";
@@ -37,6 +39,31 @@ const ENTRECUEROS_PAYMENT_METHODS = [
   { value: "MIXTO", label: "Mixto" },
 ];
 
+const WA_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const WA_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// Años de nacimiento que se ofrecen: del año en curso hacia atrás.
+const WA_BIRTH_YEARS = Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i);
+
+
+const EMPTY_CARDS = [];
+const EMPTY_PROMOTIONS = [];
+
+const formatPromoDate = (ymd) => {
+  const [y, m, d] = String(ymd || "").slice(0, 10).split("-");
+  return y && m && d ? `${d}/${m}/${y}` : "";
+};
+
+/** Nombre + hasta cuándo estuvo vigente, para distinguir promociones repetidas. */
+const formatPastPromotionLabel = (promo) => {
+  const end = formatPromoDate(promo?.endDate);
+  const start = formatPromoDate(promo?.startDate);
+  let when = "desactivada";
+  if (end) when = start ? `del ${start} al ${end}` : `hasta el ${end}`;
+  else if (start) when = `desde el ${start}, desactivada`;
+  return `${formatPromotionOptionLabel(promo)} (${when})`;
+};
+
+
 function PosCheckoutModal({
   isOpen,
   onClose,
@@ -45,6 +72,9 @@ function PosCheckoutModal({
   estimatedDiscount,
   estimatedTotal,
   promotions,
+  /** Promociones que ya terminaron: solo llegan si el usuario es administrador. */
+  pastPromotions = EMPTY_PROMOTIONS,
+  canUsePastPromotions = false,
   selectedPromotionId,
   onPromotionChange,
   notes,
@@ -61,6 +91,13 @@ function PosCheckoutModal({
   onPaymentMethodChange,
   promotionHints = [],
   estimatingDiscount = false,
+  /** Código de cliente (garantía de una compra anterior): descuento solo con el mismo celular. */
+  customerCode = "",
+  onCustomerCodeChange,
+  onPhoneChange,
+  customerCodeInfo = null,
+  /** WhatsApp: qué está activo (factura, ofertas, descuento con código). Null o apagado = cobro de siempre. */
+  wa = null,
 }) {
   const [paymentMethod, setPaymentMethod] = useState("EFECTIVO");
   useEffect(() => {
@@ -82,13 +119,87 @@ function PosCheckoutModal({
   const [card2Last4, setCard2Last4] = useState("");
   const [card2Brand, setCard2Brand] = useState(DEFAULT_POS_CARD_BRAND);
   const [card2VoucherAmount, setCard2VoucherAmount] = useState("");
+  // Pago MIXTO: tarjetas 2 a 4 (la tarjeta 1 usa los campos de arriba).
+  const [mixExtraCards, setMixExtraCards] = useState([]);
   const [chargeWithoutDiscount, setChargeWithoutDiscount] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [customerTaxId, setCustomerTaxId] = useState("CF");
   const [customerName, setCustomerName] = useState("CONSUMIDOR FINAL");
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoicePhone, setInvoicePhone] = useState("");
+  const [whatsappName, setWhatsappName] = useState("");
+  const [whatsappGender, setWhatsappGender] = useState("");
+  const [whatsappBirthDay, setWhatsappBirthDay] = useState("");
+  const [whatsappBirthMonth, setWhatsappBirthMonth] = useState("");
+  const [whatsappBirthYear, setWhatsappBirthYear] = useState("");
+  useEffect(() => {
+    if (typeof onPhoneChange === "function") onPhoneChange(isOpen ? invoicePhone : "");
+  }, [isOpen, invoicePhone, onPhoneChange]);
   const [invoiceContactError, setInvoiceContactError] = useState("");
+  // Cliente que ya compró con este celular: su código es único y sus datos se llenan solos.
+  const [knownCustomer, setKnownCustomer] = useState(null);
+  const [autoCodeNote, setAutoCodeNote] = useState("");
+  const autoCodeRef = useRef("");
+  const taxIdRef = useRef(customerTaxId);
+  taxIdRef.current = customerTaxId;
+  const waActive = Boolean(wa?.active);
+  const phoneDigits = String(invoicePhone || "").replace(/\D/g, "");
+  const phoneKey = waActive && isOpen && phoneDigits.length >= 8 ? phoneDigits.slice(-8) : "";
+  useEffect(() => {
+    setKnownCustomer(null);
+    setAutoCodeNote("");
+    if (!phoneKey) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const found = await getCustomerByPhone(phoneKey);
+        if (cancelled || !found?.found) return;
+        setKnownCustomer(found);
+        // Solo se llena lo que la encargada no haya escrito ya.
+        setWhatsappName((prev) => prev || found.name || "");
+        setWhatsappGender((prev) => prev || found.gender || "");
+        if (found.birthDay && found.birthMonth) {
+          setWhatsappBirthMonth((prev) => prev || String(found.birthMonth));
+          setWhatsappBirthDay((prev) => prev || String(found.birthDay));
+        }
+        if (found.birthYear) setWhatsappBirthYear((prev) => prev || String(found.birthYear));
+        if (found.taxId && found.taxName && normalizeNit(taxIdRef.current || "CF") === "CF") {
+          setCustomerTaxId(found.taxId);
+          setCustomerName(formatFelCustomerName(found.taxName));
+        }
+      } catch (err) {
+        // Sin conexión con el módulo de WhatsApp el cobro sigue igual, llenado a mano.
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phoneKey]);
+  // Si hoy su código tiene un descuento programado, se pone solo en el cobro.
+  const knownCode = knownCustomer?.code || "";
+  const knownHasDiscount = Boolean(knownCustomer?.discounts?.length);
+  useEffect(() => {
+    if (!knownCode || !knownHasDiscount || lockFinalPrices) return;
+    if (String(customerCode || "").trim() || typeof onCustomerCodeChange !== "function") return;
+    if (autoCodeRef.current === `${phoneKey}:${knownCode}`) return; // ya se puso una vez: si la borran, no vuelve
+    autoCodeRef.current = `${phoneKey}:${knownCode}`;
+    onCustomerCodeChange(knownCode);
+  }, [knownCode, knownHasDiscount, lockFinalPrices, customerCode, onCustomerCodeChange, phoneKey]);
+  // Un código puesto por el sistema que al final no aplica (p. ej. compra mínima) se quita solo: no debe trabar el cobro.
+  const codeBlocked = Boolean(customerCodeInfo?.blocking);
+  const codeBlockedMessage = customerCodeInfo?.message || "";
+  useEffect(() => {
+    if (!codeBlocked || !knownCode || estimatingDiscount) return;
+    if (autoCodeRef.current !== `${phoneKey}:${knownCode}`) return;
+    if (String(customerCode || "").trim().toUpperCase() !== knownCode.toUpperCase()) return;
+    if (typeof onCustomerCodeChange !== "function") return;
+    setAutoCodeNote(codeBlockedMessage);
+    onCustomerCodeChange("");
+  }, [codeBlocked, codeBlockedMessage, knownCode, estimatingDiscount, customerCode, onCustomerCodeChange, phoneKey]);
+  useEffect(() => {
+    if (!isOpen) autoCodeRef.current = "";
+  }, [isOpen]);
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
   const [taxLookupError, setTaxLookupError] = useState("");
   const [requestInvoice, setRequestInvoice] = useState(false);
@@ -151,12 +262,18 @@ function PosCheckoutModal({
     setCard2Last4("");
     setCard2Brand(DEFAULT_POS_CARD_BRAND);
     setCard2VoucherAmount("");
+    setMixExtraCards([]);
     setChargeWithoutDiscount(Boolean(lockFinalPrices));
     setNotesOpen(Boolean(notes));
     setCustomerTaxId("CF");
     setCustomerName("CONSUMIDOR FINAL");
     setInvoiceEmail("");
     setInvoicePhone("");
+    setWhatsappName("");
+    setWhatsappGender("");
+    setWhatsappBirthDay("");
+    setWhatsappBirthMonth("");
+    setWhatsappBirthYear("");
     setInvoiceContactError("");
     setTaxLookupError("");
     setRequestInvoice(false);
@@ -286,9 +403,40 @@ function PosCheckoutModal({
       || Number(card2Amount || 0) <= 0
       || Math.abs(Number(card1Amount || 0) + Number(card2Amount || 0) - checkoutTotal) > 0.009
     );
-  const mixtoInvalid =
-    paymentMethod === "MIXTO"
-    && Math.abs(Number(cashAmount || 0) + Number(cardAmount || 0) - checkoutTotal) > 0.009;
+  // En MIXTO se pueden cobrar hasta 4 tarjetas distintas: la 1 más las adicionales.
+  const mixExtras = paymentMethod === "MIXTO" && !entrecueros ? mixExtraCards : EMPTY_CARDS;
+  const mixExtrasTotal = mixExtras.reduce((sum, card) => sum + Number(card.amount || 0), 0);
+  const mixCardsTotal = Number(cardAmount || 0) + mixExtrasTotal;
+  const mixRemaining = checkoutTotal - Number(cashAmount || 0) - mixCardsTotal;
+  const mixtoInvalid = paymentMethod === "MIXTO" && Math.abs(mixRemaining) > 0.009;
+  const mixExtrasIncomplete = mixExtras.some(
+    (card) =>
+      !(Number(card.amount || 0) > 0)
+      || !card.authNumber.trim()
+      || !/^\d{4}$/.test(card.last4.trim())
+      || !card.brand.trim()
+      || !(Number(card.voucherAmount || 0) > 0)
+  ) || (mixExtras.length > 0 && !(Number(cardAmount || 0) > 0));
+  const updateMixExtraCard = (index, patch) =>
+    setMixExtraCards((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
+  const addMixExtraCard = () =>
+    setMixExtraCards((prev) =>
+      prev.length >= MAX_MIXED_CARDS - 1
+        ? prev
+        : [
+          ...prev,
+          {
+            // Propone lo que falta por cubrir, editable.
+            amount: mixRemaining > 0.009 ? mixRemaining.toFixed(2) : "",
+            voucherAmount: mixRemaining > 0.009 ? mixRemaining.toFixed(2) : "",
+            authNumber: "",
+            last4: "",
+            brand: DEFAULT_POS_CARD_BRAND,
+          },
+        ]
+    );
+  const removeMixExtraCard = (index) =>
+    setMixExtraCards((prev) => prev.filter((_, i) => i !== index));
   const card2DataIncomplete =
     paymentMethod === "TARJETA"
     && splitTwoCards
@@ -298,7 +446,7 @@ function PosCheckoutModal({
       || !card2Brand.trim()
       || !(Number(card2VoucherAmount || 0) > 0)
     );
-  const cardDataIncomplete = card1DataIncomplete || card2DataIncomplete;
+  const cardDataIncomplete = card1DataIncomplete || card2DataIncomplete || mixExtrasIncomplete;
 
   const voucher1Diff = requiresCardData
     ? Number(cardVoucherAmount || 0) - expectedCard1Amount
@@ -318,6 +466,18 @@ function PosCheckoutModal({
         label: formatPromotionOptionLabel(promo),
       })),
     [promotions]
+  );
+
+  const pastPromotionOptions = useMemo(
+    () =>
+      (pastPromotions || []).map((promo) => ({
+        value: String(promo.id),
+        label: formatPastPromotionLabel(promo),
+      })),
+    [pastPromotions]
+  );
+  const pastPromotionSelected = pastPromotionOptions.some(
+    (option) => option.value === String(selectedPromotionId || "")
   );
 
   const nitInvalid =
@@ -362,7 +522,23 @@ function PosCheckoutModal({
       }
     }
     setInvoiceContactError("");
+    const codeText = String(customerCode || "").trim();
+    if (codeText && !noDiscount) {
+      if (String(invoicePhone || "").replace(/\D/g, "").length < 8) {
+        setInvoiceContactError("El código de cliente solo vale con el celular de su compra: ingrésalo arriba o borra el código.");
+        return;
+      }
+      if (estimatingDiscount || !customerCodeInfo) {
+        setInvoiceContactError("Revisando el código de cliente… intenta de nuevo en un momento.");
+        return;
+      }
+      if (customerCodeInfo.blocking) {
+        setInvoiceContactError(`${customerCodeInfo.message} Borra el código para cobrar sin él.`);
+        return;
+      }
+    }
 
+    const waProfileOk = Boolean(wa?.active) && String(invoicePhone || "").replace(/\D/g, "").length >= 8;
     onConfirm({
       paymentMethod,
       amountReceived: amountReceived ? Number(amountReceived) : null,
@@ -372,23 +548,31 @@ function PosCheckoutModal({
           ? checkoutTotal
           : paymentMethod === "TARJETA" && splitTwoCards
             ? Number(card1Amount)
-            : cardAmount
-              ? Number(cardAmount)
-              : null,
+            : mixExtras.length > 0
+              // MIXTO con varias tarjetas: va el total de tarjeta; el desglose en card2..card4.
+              ? Number(mixCardsTotal.toFixed(2))
+              : cardAmount
+                ? Number(cardAmount)
+                : null,
       cardAuthNumber: (requiresCardData || requiresTransferRef) ? cardAuthNumber.trim() : null,
       cardLast4: requiresCardData ? cardLast4.trim() : null,
       cardBrand: requiresCardData ? cardBrand.trim() : null,
       cardVoucherAmount: requiresCardData ? Number(cardVoucherAmount) : null,
-      card2Amount:
-        paymentMethod === "TARJETA" && splitTwoCards ? Number(card2Amount) : null,
-      card2AuthNumber:
-        paymentMethod === "TARJETA" && splitTwoCards ? card2AuthNumber.trim() : null,
-      card2Last4:
-        paymentMethod === "TARJETA" && splitTwoCards ? card2Last4.trim() : null,
-      card2Brand:
-        paymentMethod === "TARJETA" && splitTwoCards ? card2Brand.trim() : null,
-      card2VoucherAmount:
-        paymentMethod === "TARJETA" && splitTwoCards ? Number(card2VoucherAmount) : null,
+      ...(mixExtras.length > 0
+        ? extraCardsPayload(mixExtras)
+        : {
+          ...extraCardsPayload([]),
+          card2Amount:
+            paymentMethod === "TARJETA" && splitTwoCards ? Number(card2Amount) : null,
+          card2AuthNumber:
+            paymentMethod === "TARJETA" && splitTwoCards ? card2AuthNumber.trim() : null,
+          card2Last4:
+            paymentMethod === "TARJETA" && splitTwoCards ? card2Last4.trim() : null,
+          card2Brand:
+            paymentMethod === "TARJETA" && splitTwoCards ? card2Brand.trim() : null,
+          card2VoucherAmount:
+            paymentMethod === "TARJETA" && splitTwoCards ? Number(card2VoucherAmount) : null,
+        }),
       promotionId: noDiscount ? null : (selectedPromotionId || null),
       chargeWithoutDiscount: noDiscount,
       notes: notes || null,
@@ -400,6 +584,13 @@ function PosCheckoutModal({
           : String(customerName || "").trim(),
       invoiceEmail: normalizedEmail || null,
       invoicePhone: String(invoicePhone || "").trim() || null,
+      whatsappName: String(whatsappName || "").trim() || null,
+      whatsappGender: waProfileOk ? whatsappGender || null : null,
+      // El cumpleaños solo viaja completo: día y mes.
+      whatsappBirthDay: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthDay) : null,
+      whatsappBirthMonth: waProfileOk && whatsappBirthDay && whatsappBirthMonth ? Number(whatsappBirthMonth) : null,
+      whatsappBirthYear: waProfileOk && whatsappBirthYear ? Number(whatsappBirthYear) : null,
+      whatsappOffers: Boolean(wa?.active && String(invoicePhone || "").replace(/\D/g, "").length >= 8),
       requestInvoice: entrecueros ? Boolean(requestInvoice) : true,
       shippingSheetNumber: entrecueros ? String(shippingSheetNumber || "").trim() : null,
     });
@@ -585,6 +776,191 @@ function PosCheckoutModal({
             placeholder="Ej. 50212345678"
             disabled={saving}
           />
+          {wa?.active && String(invoicePhone || "").replace(/\D/g, "").length >= 8 && (
+            <div
+              className="mt-2 rounded"
+              style={{ background: "#e3f3ec", border: "1px solid #b5dec9", padding: "12px 14px", color: "#0a4f39" }}
+            >
+              <div className="d-flex" style={{ gap: 10 }}>
+                <i className="fa fa-whatsapp" style={{ color: "#0b6e4f", fontSize: 20, marginTop: 1 }} aria-hidden="true" />
+                <div>
+                  {wa.invoiceActive && (
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      Al certificar, el cliente recibe por WhatsApp su factura y su garantía de {wa.warrantyMonths} meses.
+                    </div>
+                  )}
+                </div>
+              </div>
+              {knownCustomer && (
+                <div
+                  className="mt-2 rounded"
+                  style={{ background: "#fff", border: "1px solid #b5dec9", padding: "8px 12px", fontSize: 13 }}
+                  role="status"
+                >
+                  <div style={{ fontWeight: 700 }}>
+                    Cliente que ya compró{knownCustomer.name ? `: ${knownCustomer.name}` : ""} · código {knownCustomer.code}
+                  </div>
+                  <div>
+                    Es su código de siempre: no se le genera otro y le llega el mismo con esta factura.
+                    {Number(knownCustomer.purchases) > 0 ? ` Compras anteriores: ${knownCustomer.purchases}.` : ""}
+                  </div>
+                  {(knownCustomer.discounts || []).map((text) => (
+                    <div key={text} style={{ fontWeight: 600, color: "#0b6e4f" }}>🎁 {text}</div>
+                  ))}
+                </div>
+              )}
+              <div className="d-flex flex-wrap mt-2" style={{ gap: 16 }}>
+                <div>
+                  <div className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>¿Hombre o mujer?</div>
+                  <div className="d-flex" style={{ gap: 6 }} role="group" aria-label="Sexo del cliente">
+                    {[["HOMBRE", "Hombre"], ["MUJER", "Mujer"]].map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={whatsappGender === value}
+                        disabled={saving}
+                        onClick={() => setWhatsappGender(whatsappGender === value ? "" : value)}
+                        style={{
+                          minHeight: 44,
+                          padding: "0 16px",
+                          borderRadius: 8,
+                          fontWeight: 600,
+                          border: `1px solid ${whatsappGender === value ? "#0b6e4f" : "#b5dec9"}`,
+                          background: whatsappGender === value ? "#0b6e4f" : "#fff",
+                          color: whatsappGender === value ? "#fff" : "#0a4f39",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <Label for="pos-wa-bday" className="small mb-1" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    Fecha de nacimiento (día, mes y año)
+                  </Label>
+                  <div className="d-flex" style={{ gap: 6 }}>
+                    <Input
+                      id="pos-wa-bday"
+                      type="select"
+                      aria-label="Día de nacimiento"
+                      value={whatsappBirthDay}
+                      onChange={(e) => setWhatsappBirthDay(e.target.value)}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 90 }}
+                    >
+                      <option value="">Día</option>
+                      {Array.from({ length: WA_MONTH_DAYS[Number(whatsappBirthMonth) - 1] || 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </Input>
+                    <Input
+                      type="select"
+                      aria-label="Mes de nacimiento"
+                      value={whatsappBirthMonth}
+                      onChange={(e) => {
+                        const month = e.target.value;
+                        setWhatsappBirthMonth(month);
+                        if (month && Number(whatsappBirthDay) > WA_MONTH_DAYS[Number(month) - 1]) setWhatsappBirthDay("");
+                      }}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 150 }}
+                    >
+                      <option value="">Mes</option>
+                      {WA_MONTHS.map((m, i) => (
+                        <option key={m} value={i + 1}>{m}</option>
+                      ))}
+                    </Input>
+                    <Input
+                      type="select"
+                      aria-label="Año de nacimiento"
+                      value={whatsappBirthYear}
+                      onChange={(e) => setWhatsappBirthYear(e.target.value)}
+                      disabled={saving}
+                      style={{ minHeight: 44, width: 110 }}
+                    >
+                      <option value="">Año</option>
+                      {WA_BIRTH_YEARS.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </Input>
+                  </div>
+                </div>
+              </div>
+              <div className="small mt-1" style={{ color: "#245e49" }}>
+                {wa.birthdayEnabled
+                  ? `Opcionales. En su cumpleaños recibe un saludo y ${wa.birthdayBenefit} con su código.`
+                  : "Opcionales. Sirven para mandarle ofertas que sí le interesen y saludarle en su cumpleaños."}
+              </div>
+              {normalizeNit(customerTaxId) === "CF" && (
+                <>
+                  <Label for="pos-wa-name" className="small mb-1 mt-2" style={{ fontWeight: 600, color: "#0a4f39" }}>
+                    ¿Cómo se llama el cliente? (para saludarle por WhatsApp)
+                  </Label>
+                  <Input
+                    id="pos-wa-name"
+                    className="kiosk-pos-input-lg"
+                    value={whatsappName}
+                    onChange={(e) => setWhatsappName(e.target.value)}
+                    placeholder="Ej. María"
+                    disabled={saving}
+                  />
+                  <div className="small mt-1" style={{ color: "#245e49" }}>
+                    La factura sigue saliendo a CF; el nombre solo se usa en el mensaje. Si lo dejas vacío dice «¡Hola 👋!».
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {wa?.invoiceActive && String(invoicePhone || "").replace(/\D/g, "").length < 8 && (
+            <div className="mt-2 small text-muted">
+              Con el celular, el cliente recibe su factura y su garantía por WhatsApp. Sin celular, la venta sigue igual.
+            </div>
+          )}
+          {!lockFinalPrices && (
+            <>
+              <Label for="pos-customer-code" className="kiosk-pos-label mt-3 small mb-1">
+                Código de cliente <span className="text-muted">(opcional)</span>
+              </Label>
+              <Input
+                id="pos-customer-code"
+                className="kiosk-pos-input-lg"
+                value={customerCode}
+                onChange={(e) => typeof onCustomerCodeChange === "function"
+                  && onCustomerCodeChange(e.target.value.toUpperCase())}
+                placeholder="Ej. FOS-7K3P"
+                autoComplete="off"
+                disabled={saving || noDiscount}
+              />
+              {String(customerCode || "").trim() && (
+                String(invoicePhone || "").replace(/\D/g, "").length < 8 ? (
+                  <div className="small mt-1 text-warning">
+                    Ingresa el celular del cliente: el código solo vale con el mismo celular de su compra.
+                  </div>
+                ) : estimatingDiscount || !customerCodeInfo ? (
+                  <div className="small mt-1 text-muted">Revisando el código…</div>
+                ) : (
+                  <div
+                    className={`small mt-1 ${customerCodeInfo.applied ? "text-success" : customerCodeInfo.blocking ? "text-danger" : "text-muted"}`}
+                    role="status"
+                  >
+                    {customerCodeInfo.applied
+                      ? `✓ ${customerCodeInfo.name ? `${customerCodeInfo.name} · ` : ""}${customerCodeInfo.message} Descuento: Q ${customerCodeInfo.discount.toFixed(2)}`
+                      : customerCodeInfo.message}
+                  </div>
+                )
+              )}
+              {!String(customerCode || "").trim() && (
+                <div className="small mt-1 text-muted">
+                  {autoCodeNote
+                    ? `El código ${knownCode} no da descuento en esta compra: ${autoCodeNote}`
+                    : knownCode
+                      ? `Su código es ${knownCode}. Escríbelo solo si hoy tiene un descuento.`
+                      : "Con el celular del cliente aparece solo su código si ya compró antes."}
+                </div>
+              )}
+            </>
+          )}
           {invoiceContactError && <div className="text-danger small mt-1">{invoiceContactError}</div>}
           <div className="text-muted small mt-2">
             Al confirmar se genera la venta y se certifica la factura electrónica de una vez.
@@ -621,7 +997,7 @@ function PosCheckoutModal({
               </button>
             </div>
             <FilterableSelect
-              value={selectedPromotionId}
+              value={pastPromotionSelected ? "" : selectedPromotionId}
               onChange={onPromotionChange}
               options={promotionOptions}
               placeholder="Buscar promoción..."
@@ -629,6 +1005,29 @@ function PosCheckoutModal({
               inputClassName="kiosk-pos-promo-select"
               disabled={noDiscount}
             />
+            {canUsePastPromotions && (
+              <div className="mt-2">
+                <Label className="kiosk-pos-label">Promoción anterior (solo administración)</Label>
+                <FilterableSelect
+                  value={pastPromotionSelected ? selectedPromotionId : ""}
+                  onChange={onPromotionChange}
+                  options={pastPromotionOptions}
+                  placeholder={
+                    pastPromotionOptions.length
+                      ? "Buscar una promoción que ya terminó..."
+                      : "No hay promociones anteriores en este kiosco"
+                  }
+                  emptyLabel="Sin promoción anterior"
+                  inputClassName="kiosk-pos-promo-select"
+                  disabled={noDiscount || !pastPromotionOptions.length}
+                />
+                {pastPromotionSelected && !noDiscount && !estimatingDiscount && !(checkoutDiscount > 0) && (
+                  <div className="text-danger small mt-1">
+                    Esta promoción no da descuento con estos productos o esta forma de pago.
+                  </div>
+                )}
+              </div>
+            )}
             {checkoutDiscount > 0 && (
               <div className="kiosk-pos-promo-discount">Descuento aplicado: -{formatCurrency(checkoutDiscount)}</div>
             )}
@@ -941,7 +1340,9 @@ function PosCheckoutModal({
                 />
               </div>
               <div>
-                <Label className="kiosk-pos-label">{entrecueros ? "Transferencia (parte)" : "Tarjeta (parte)"}</Label>
+                <Label className="kiosk-pos-label">
+                  {entrecueros ? "Transferencia (parte)" : mixExtras.length > 0 ? "Tarjeta 1 (parte)" : "Tarjeta (parte)"}
+                </Label>
                 <Input
                   className="kiosk-pos-input-lg"
                   type="number"
@@ -1034,6 +1435,122 @@ function PosCheckoutModal({
                 <strong>{formatVoucherDiffAlert(voucher1Diff, expectedCard1Amount)}</strong>
               </div>
             )}
+            {mixExtras.map((card, index) => {
+              const cardNumber = index + 2;
+              const voucherDiff = Number(card.voucherAmount || 0) - Number(card.amount || 0);
+              return (
+                <div key={`mix-card-${cardNumber}`} className="mt-3">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <div className="kiosk-pos-label mb-0">Tarjeta {cardNumber}</div>
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm text-danger p-0"
+                      onClick={() => removeMixExtraCard(index)}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                  <div className="kiosk-pos-mixto-grid">
+                    <div>
+                      <Label className="kiosk-pos-label">Tarjeta {cardNumber} (parte)</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={card.amount}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          // El voucher se propone igual al monto; se edita si el terminal cobró distinto.
+                          updateMixExtraCard(index, {
+                            amount: value,
+                            voucherAmount: Number(value || 0) > 0 ? Number(value).toFixed(2) : "",
+                          });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <Label className="kiosk-pos-label">Marca de tarjeta</Label>
+                      <Input
+                        type="select"
+                        className="kiosk-pos-input-lg"
+                        value={card.brand}
+                        onChange={(e) => updateMixExtraCard(index, { brand: e.target.value })}
+                      >
+                        {POS_CARD_BRANDS.map((brand) => (
+                          <option key={`mix-${cardNumber}-${brand.value}`} value={brand.value}>
+                            {brand.label}
+                          </option>
+                        ))}
+                      </Input>
+                    </div>
+                    <div>
+                      <Label className="kiosk-pos-label">Número de voucher</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        value={card.authNumber}
+                        onChange={(e) => updateMixExtraCard(index, { authNumber: e.target.value })}
+                        placeholder="Ej: 123456"
+                      />
+                    </div>
+                    <div>
+                      <Label className="kiosk-pos-label">Últimos 4 dígitos de la tarjeta</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        value={card.last4}
+                        onChange={(e) =>
+                          updateMixExtraCard(index, { last4: e.target.value.replace(/\D/g, "").slice(0, 4) })
+                        }
+                        placeholder="0000"
+                        maxLength={4}
+                        inputMode="numeric"
+                      />
+                    </div>
+                    <div className="full-width">
+                      <Label className="kiosk-pos-label">Monto del voucher</Label>
+                      <Input
+                        className="kiosk-pos-input-lg"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={card.voucherAmount}
+                        onChange={(e) => updateMixExtraCard(index, { voucherAmount: e.target.value })}
+                        placeholder={Number(card.amount || 0) > 0 ? Number(card.amount).toFixed(2) : "0.00"}
+                      />
+                    </div>
+                  </div>
+                  {Number(card.amount || 0) > 0 && Math.abs(voucherDiff) > 0.009 && (
+                    <div
+                      className="alert alert-warning py-2 mt-2 mb-0"
+                      role="alert"
+                      style={{ fontSize: "0.9rem" }}
+                    >
+                      <strong>{formatVoucherDiffAlert(voucherDiff, Number(card.amount || 0))}</strong>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {!entrecueros && requiresCardData && mixExtraCards.length < MAX_MIXED_CARDS - 1 && (
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm mt-3"
+                onClick={addMixExtraCard}
+              >
+                + Agregar otra tarjeta ({mixExtraCards.length + 1} de {MAX_MIXED_CARDS})
+              </button>
+            )}
+            {mixExtras.length > 0 && (
+              <div className="text-muted small mt-2">
+                Efectivo {formatCurrency(Number(cashAmount || 0))} + {mixExtras.length + 1} tarjetas{" "}
+                {formatCurrency(mixCardsTotal)}
+                {Math.abs(mixRemaining) > 0.009
+                  ? mixRemaining > 0
+                    ? ` · Falta ${formatCurrency(mixRemaining)}`
+                    : ` · Sobra ${formatCurrency(-mixRemaining)}`
+                  : " · Completo"}
+              </div>
+            )}
             <div className="kiosk-pos-change-box mt-3">
               <div className="kiosk-pos-change-label">Cambio efectivo</div>
               {changePreview > 0 ? (
@@ -1099,7 +1616,7 @@ function PosCheckoutModal({
         )}
         {!cashInsufficient && !cardDataIncomplete && !transferRefIncomplete && mixtoInvalid && (
           <p className="kiosk-pos-confirm-hint">
-            Efectivo + {entrecueros ? "transferencia" : "tarjeta"} deben sumar el total ({formatCurrency(checkoutTotal)})
+            Efectivo + {entrecueros ? "transferencia" : mixExtras.length > 0 ? "tarjetas" : "tarjeta"} deben sumar el total ({formatCurrency(checkoutTotal)})
           </p>
         )}
         {!cashInsufficient && !cardDataIncomplete && splitAmountsInvalid && (

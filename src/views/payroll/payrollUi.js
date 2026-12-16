@@ -4,12 +4,13 @@ import { formatAmount } from "utils/payrollPrintHtml";
 
 export const GROUP_LABELS = {
   PLANTA: "Planta (5 y 20)",
-  ADMINISTRACION: "Administración y kioscos (15 y fin de mes)",
+  ADMINISTRACION: "Administración (15 y fin de mes)",
+  KIOSCOS: "Kioscos (15 y fin de mes)",
 };
-export const GROUP_SHORT = { PLANTA: "Planta", ADMINISTRACION: "Administración y kioscos" };
-/** Administración y kioscos cobran en las mismas fechas, pero se ven por separado: tres secciones en total. */
 export const SECTIONS = { PLANTA: "Planta", KIOSCOS: "Kioscos", ADMINISTRACION: "Administración" };
-export const sectionOf = (payGroup, kiosk) => (payGroup === "PLANTA" ? "PLANTA" : kiosk ? "KIOSCOS" : "ADMINISTRACION");
+export const GROUP_SHORT = SECTIONS;
+/** Las líneas de Kioscos de una planilla histórica pueden conservar el grupo Administración. */
+export const sectionOf = (payGroup, kiosk) => (payGroup === "ADMINISTRACION" && kiosk ? "KIOSCOS" : payGroup);
 export const STATUS_LABELS = { BORRADOR: "Borrador", APROBADA: "Aprobada", PAGADA: "Pagada", ANULADA: "Anulada" };
 
 /** Formas de pago tal como las manda el servidor, con su nombre corto, icono y color de gráfica. */

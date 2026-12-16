@@ -146,6 +146,7 @@ import { KIOSK_SALES_BY_CATEGORY_ROLE_NAME_TOKENS } from "config/kioskSalesByCat
 import PurchaseReports from "views/reports/PurchaseReports.js";
 import PhaseGeneralReports from "views/reports/PhaseGeneralReports.js";
 import KioskFinancialsReports from "views/kiosks/finance/KioskFinancialsReports.js";
+import WhatsAppCenter from "views/marketing/whatsapp/WhatsAppCenter.js";
 import KioskImportWizard from "views/kiosks/finance/KioskImportWizard.js";
 
 // Configuración General
@@ -1579,6 +1580,7 @@ const routes = [
         component: <PayrollRuns />,
         layout: "/admin",
         module: "CONTABILIDAD",
+        payrollRuns: true,
         permissions: {
           view: "PLANILLA.CORRIDAS.VER",
           create: "PLANILLA.CORRIDAS.CREAR",
@@ -1742,6 +1744,28 @@ const routes = [
         module: "KIOSCOS",
         permissions: {
           view: "KIOSCOS.FINANZAS.IMPORTAR",
+        },
+      },
+    ],
+  },
+  // 13b. MARKETING (WhatsApp: factura + garantía kioscos, remarketing, campañas y chatbot)
+  {
+    collapse: true,
+    name: "Marketing",
+    icon: "nc-icon nc-send",
+    state: "marketingCollapse",
+    module: "MARKETING",
+    views: [
+      {
+        path: "/whatsapp",
+        name: "WhatsApp y Chatbot",
+        mini: "WA",
+        component: <WhatsAppCenter />,
+        layout: "/admin",
+        module: "MARKETING",
+        permissions: {
+          view: "MARKETING.WHATSAPP.VER",
+          edit: "MARKETING.WHATSAPP.EDITAR",
         },
       },
     ],

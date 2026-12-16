@@ -32,6 +32,10 @@ import {
   POS_CARD_BRANDS,
   DEFAULT_POS_CARD_BRAND,
   formatSaleCardPaymentDetail,
+  MAX_MIXED_CARDS,
+  extraCardsPayload,
+  getSaleExtraCards,
+  getSaleFirstCardAmount,
   canCertifyKioskSaleFel,
   canVoidKioskSale,
 } from "./posUtils";
@@ -83,6 +87,8 @@ function PosSaleDetailModal({
   const [cardLast4, setCardLast4] = useState("");
   const [cardBrand, setCardBrand] = useState(DEFAULT_POS_CARD_BRAND);
   const [cardVoucherAmount, setCardVoucherAmount] = useState("");
+  // Tarjetas 2 a 4; cardAmount es el monto propio de la tarjeta 1.
+  const [extraCards, setExtraCards] = useState([]);
   const [savingPayment, setSavingPayment] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [voidConfirmOpen, setVoidConfirmOpen] = useState(false);
@@ -97,20 +103,6 @@ function PosSaleDetailModal({
 
   useEffect(() => {
     if (!sale) return;
-    setPaymentMethod(String(sale.paymentMethod || "EFECTIVO").toUpperCase());
-    setAmountReceived(sale.amountReceived != null ? String(sale.amountReceived) : "");
-    setCashAmount(sale.cashAmount != null ? String(sale.cashAmount) : "");
-    setCardAmount(sale.cardAmount != null ? String(sale.cardAmount) : "");
-    setCardAuthNumber(sale.cardAuthNumber || "");
-    setCardLast4(sale.cardLast4 || "");
-    setCardBrand(sale.cardBrand || DEFAULT_POS_CARD_BRAND);
-    setCardVoucherAmount(
-      sale.cardVoucherAmount != null
-        ? String(sale.cardVoucherAmount)
-        : sale.cardAmount != null
-          ? String(sale.cardAmount)
-          : ""
-    );
     setDepositSlipNumber(sale.depositSlipNumber || "");
     setDepositBank(sale.depositBank || "GT_CONTINENTAL");
     setEditingPayment(false);
@@ -118,6 +110,30 @@ function PosSaleDetailModal({
   }, [sale?.id, sale?.paymentMethod, sale?.depositSlipNumber, sale?.depositBank]);
 
   if (!isOpen) return null;
+
+  // Se carga cada vez que se abre la corrección: cancelar a medias no deja tarjetas quitadas.
+  const openPaymentEditor = () => {
+    const firstCardAmount = getSaleFirstCardAmount(sale);
+    const firstCardText = firstCardAmount > 0 ? firstCardAmount.toFixed(2) : "";
+    setPaymentMethod(String(sale.paymentMethod || "EFECTIVO").toUpperCase());
+    setAmountReceived(sale.amountReceived != null ? String(sale.amountReceived) : "");
+    setCashAmount(sale.cashAmount != null ? String(sale.cashAmount) : "");
+    setCardAmount(firstCardText);
+    setCardAuthNumber(sale.cardAuthNumber || "");
+    setCardLast4(sale.cardLast4 || "");
+    setCardBrand(sale.cardBrand || DEFAULT_POS_CARD_BRAND);
+    setCardVoucherAmount(sale.cardVoucherAmount != null ? String(sale.cardVoucherAmount) : firstCardText);
+    setExtraCards(
+      getSaleExtraCards(sale).map((card) => ({
+        amount: String(card.amount),
+        voucherAmount: String(card.voucherAmount ?? card.amount),
+        authNumber: card.authNumber || "",
+        last4: card.last4 || "",
+        brand: card.brand || DEFAULT_POS_CARD_BRAND,
+      }))
+    );
+    setEditingPayment(true);
+  };
 
   const isVoid = String(sale?.status || "").toUpperCase() === "VOID";
   const canEditPayment =
@@ -144,14 +160,52 @@ function PosSaleDetailModal({
     Number(sale?.cashSessionId) === Number(cashSession.id);
   const requiresCardData =
     paymentMethod === "TARJETA" || (paymentMethod === "MIXTO" && Number(cardAmount || 0) > 0);
+  // Tarjeta se puede dividir en dos; Mixto acepta hasta cuatro.
+  const maxCards = paymentMethod === "MIXTO" ? MAX_MIXED_CARDS : paymentMethod === "TARJETA" ? 2 : 0;
+  const activeExtraCards = maxCards > 0 ? extraCards : [];
+  const hasExtraCards = activeExtraCards.length > 0;
+  const cardsTotal =
+    Number(cardAmount || 0) + activeExtraCards.reduce((sum, card) => sum + Number(card.amount || 0), 0);
+  const paymentRemaining =
+    Number(sale?.totalAmount || 0) - cardsTotal - (paymentMethod === "MIXTO" ? Number(cashAmount || 0) : 0);
   const cardDataIncomplete =
-    requiresCardData
-    && (
-      !cardAuthNumber.trim()
-      || !/^\d{4}$/.test(cardLast4.trim())
-      || !cardBrand.trim()
-      || !(Number(cardVoucherAmount || 0) > 0)
+    (requiresCardData
+      && (
+        !cardAuthNumber.trim()
+        || !/^\d{4}$/.test(cardLast4.trim())
+        || !cardBrand.trim()
+        || !(Number(cardVoucherAmount || 0) > 0)
+      ))
+    || activeExtraCards.some(
+      (card) =>
+        !card.authNumber.trim()
+        || !/^\d{4}$/.test(card.last4.trim())
+        || !card.brand.trim()
+        || !(Number(card.voucherAmount || 0) > 0)
     );
+  let paymentError = "";
+  if (hasExtraCards && activeExtraCards.length + 1 > maxCards) {
+    paymentError = `El pago con Tarjeta acepta hasta ${maxCards} tarjetas: quita las que sobran o usa Mixto.`;
+  } else if (cardDataIncomplete) {
+    paymentError = "Indica marca, número de voucher, últimos 4 dígitos y monto del voucher.";
+  } else if (
+    hasExtraCards
+    && (!(Number(cardAmount || 0) > 0) || activeExtraCards.some((card) => !(Number(card.amount || 0) > 0)))
+  ) {
+    paymentError = "Cada tarjeta debe llevar un monto mayor a cero.";
+  } else if ((paymentMethod === "MIXTO" || hasExtraCards) && Math.abs(paymentRemaining) > 0.009) {
+    paymentError = `El pago debe sumar ${formatCurrency(sale?.totalAmount)}: ${
+      paymentRemaining > 0 ? "falta" : "sobra"
+    } ${formatCurrency(Math.abs(paymentRemaining))}.`;
+  }
+
+  const updateExtraCard = (index, patch) =>
+    setExtraCards((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
+  const addExtraCard = () =>
+    setExtraCards((prev) => [
+      ...prev,
+      { amount: "", voucherAmount: "", authNumber: "", last4: "", brand: DEFAULT_POS_CARD_BRAND },
+    ]);
 
   const handleRegisterDeposit = async () => {
     if (!sale?.id || !depositSlipNumber.trim()) {
@@ -260,8 +314,8 @@ function PosSaleDetailModal({
 
   const handleSavePayment = async () => {
     if (!sale?.id) return;
-    if (cardDataIncomplete) {
-      showError("Indica marca, número de voucher, últimos 4 dígitos y monto del voucher.");
+    if (paymentError) {
+      showError(paymentError);
       return;
     }
     try {
@@ -272,11 +326,18 @@ function PosSaleDetailModal({
           paymentMethod,
           amountReceived: amountReceived !== "" ? Number(amountReceived) : null,
           cashAmount: cashAmount !== "" ? Number(cashAmount) : null,
-          cardAmount: cardAmount !== "" ? Number(cardAmount) : null,
+          // En Mixto va el total de tarjeta; en Tarjeta dividida, solo el de la tarjeta 1.
+          cardAmount:
+            paymentMethod === "MIXTO" && hasExtraCards
+              ? Number(cardsTotal.toFixed(2))
+              : cardAmount !== ""
+                ? Number(cardAmount)
+                : null,
           cardAuthNumber: requiresCardData ? cardAuthNumber.trim() : null,
           cardLast4: requiresCardData ? cardLast4.trim() : null,
           cardBrand: requiresCardData ? cardBrand.trim() : null,
           cardVoucherAmount: requiresCardData ? Number(cardVoucherAmount) : null,
+          ...extraCardsPayload(activeExtraCards),
         },
         kioskLocationId ? Number(kioskLocationId) : undefined
       );
@@ -417,7 +478,7 @@ function PosSaleDetailModal({
             {canEditPayment && (
               <div className="mb-3 p-3 border rounded">
                 {!editingPayment ? (
-                  <Button color="info" size="sm" outline onClick={() => setEditingPayment(true)}>
+                  <Button color="info" size="sm" outline onClick={openPaymentEditor}>
                     Corregir pago
                   </Button>
                 ) : (
@@ -459,7 +520,7 @@ function PosSaleDetailModal({
                           />
                         </div>
                         <div className="col-md-6">
-                          <Label className="kiosk-pos-label">Tarjeta</Label>
+                          <Label className="kiosk-pos-label">{hasExtraCards ? "Tarjeta 1" : "Tarjeta"}</Label>
                           <Input
                             type="number"
                             min="0"
@@ -469,6 +530,19 @@ function PosSaleDetailModal({
                           />
                         </div>
                       </div>
+                    )}
+                    {paymentMethod === "TARJETA" && hasExtraCards && (
+                      <>
+                        <Label className="kiosk-pos-label">Monto tarjeta 1</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={cardAmount}
+                          onChange={(e) => setCardAmount(e.target.value)}
+                          className="mb-2"
+                        />
+                      </>
                     )}
                     {requiresCardData && (
                       <div className="row">
@@ -516,18 +590,91 @@ function PosSaleDetailModal({
                         </div>
                       </div>
                     )}
-                    {cardDataIncomplete && (
-                      <p className="text-danger small mt-1 mb-0">
-                        Indica marca, número de voucher, últimos 4 dígitos y monto del voucher.
-                      </p>
+                    {activeExtraCards.map((card, index) => (
+                      <div key={`extra-card-${index + 2}`} className="mt-3 pt-2 border-top">
+                        <div className="d-flex justify-content-between align-items-center mb-1">
+                          <strong>Tarjeta {index + 2}</strong>
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm text-danger p-0 m-0"
+                            onClick={() => setExtraCards((prev) => prev.filter((_, i) => i !== index))}
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                        <div className="row">
+                          <div className="col-md-4">
+                            <Label className="kiosk-pos-label">Monto</Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={card.amount}
+                              onChange={(e) =>
+                                updateExtraCard(index, { amount: e.target.value, voucherAmount: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div className="col-md-4">
+                            <Label className="kiosk-pos-label">Marca de tarjeta</Label>
+                            <Input
+                              type="select"
+                              value={card.brand}
+                              onChange={(e) => updateExtraCard(index, { brand: e.target.value })}
+                            >
+                              {POS_CARD_BRANDS.map((brand) => (
+                                <option key={brand.value} value={brand.value}>
+                                  {brand.label}
+                                </option>
+                              ))}
+                            </Input>
+                          </div>
+                          <div className="col-md-4">
+                            <Label className="kiosk-pos-label">Número de voucher</Label>
+                            <Input
+                              value={card.authNumber}
+                              onChange={(e) => updateExtraCard(index, { authNumber: e.target.value })}
+                              placeholder="Ej: 123456"
+                            />
+                          </div>
+                          <div className="col-md-4">
+                            <Label className="kiosk-pos-label">Últimos 4 dígitos</Label>
+                            <Input
+                              value={card.last4}
+                              onChange={(e) =>
+                                updateExtraCard(index, { last4: e.target.value.replace(/\D/g, "").slice(0, 4) })
+                              }
+                              placeholder="0000"
+                              maxLength={4}
+                              inputMode="numeric"
+                            />
+                          </div>
+                          <div className="col-md-4">
+                            <Label className="kiosk-pos-label">Monto del voucher</Label>
+                            <Input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              value={card.voucherAmount}
+                              onChange={(e) => updateExtraCard(index, { voucherAmount: e.target.value })}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {requiresCardData && activeExtraCards.length + 1 < maxCards && (
+                      <Button color="secondary" size="sm" outline onClick={addExtraCard}>
+                        + Agregar otra tarjeta ({activeExtraCards.length + 1} de {maxCards})
+                      </Button>
                     )}
+                    {paymentError && <p className="text-danger small mt-1 mb-0">{paymentError}</p>}
                     <div className="mt-2">
                       <Button
                         color="success"
                         size="sm"
                         className="mr-2"
                         onClick={handleSavePayment}
-                        disabled={savingPayment || cardDataIncomplete}
+                        disabled={savingPayment || Boolean(paymentError)}
                       >
                         {savingPayment ? <Spinner size="sm" /> : "Guardar pago"}
                       </Button>

@@ -34,7 +34,7 @@ function Sidebar(props) {
   const sidebar = React.useRef();
   const navigate = useNavigate();
   const location = useLocation();
-  const { hasPermission, roles, loading: permissionsLoading, user: authUser } = useAuth();
+  const { hasPermission, roles, payrollAccess, loading: permissionsLoading, user: authUser } = useAuth();
   
   // Obtener datos del usuario
   const userData = getUserData();
@@ -98,11 +98,11 @@ function Sidebar(props) {
 
       if (prop.collapse) {
         return (prop.views || []).some((view) =>
-          isSidebarRouteVisible(view, hasPermission, roles)
+          isSidebarRouteVisible(view, hasPermission, roles, payrollAccess)
         );
       }
 
-      return isSidebarRouteVisible(prop, hasPermission, roles);
+      return isSidebarRouteVisible(prop, hasPermission, roles, payrollAccess);
     });
   };
 
@@ -127,7 +127,7 @@ function Sidebar(props) {
           accessibleViews = prop.views.filter(view => view.showInSidebar !== false);
         } else {
           accessibleViews = prop.views.filter((view) =>
-            isSidebarRouteVisible(view, hasPermission, roles)
+            isSidebarRouteVisible(view, hasPermission, roles, payrollAccess)
           );
         }
         

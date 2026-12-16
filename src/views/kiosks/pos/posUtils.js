@@ -916,6 +916,45 @@ export const formatSaleDepositReference = (sale) => {
 
 export const hasSplitCardPayment = (sale) => Number(sale?.card2Amount ?? 0) > 0;
 
+// Pago MIXTO: hasta 4 tarjetas distintas (la 1 más tres adicionales).
+export const MAX_MIXED_CARDS = 4;
+
+// Tarjetas 2 a 4 en el formato del back (card2..., card3..., card4...).
+export const extraCardsPayload = (cards) => {
+  const payload = {};
+  [2, 3, 4].forEach((slot) => {
+    const card = cards[slot - 2];
+    payload[`card${slot}Amount`] = card ? Number(card.amount) : null;
+    payload[`card${slot}AuthNumber`] = card ? card.authNumber.trim() : null;
+    payload[`card${slot}Last4`] = card ? card.last4.trim() : null;
+    payload[`card${slot}Brand`] = card ? card.brand.trim() : null;
+    payload[`card${slot}VoucherAmount`] = card ? Number(card.voucherAmount) : null;
+  });
+  return payload;
+};
+
+// Tarjetas 2 a 4 con monto (pago TARJETA dividido o MIXTO con varias tarjetas).
+export const getSaleExtraCards = (sale) =>
+  [2, 3, 4]
+    .map((slot) => ({
+      slot,
+      amount: sale?.[`card${slot}Amount`],
+      authNumber: sale?.[`card${slot}AuthNumber`],
+      last4: sale?.[`card${slot}Last4`],
+      brand: sale?.[`card${slot}Brand`],
+      voucherAmount: sale?.[`card${slot}VoucherAmount`],
+      voucherDifference: sale?.[`card${slot}VoucherDifference`],
+    }))
+    .filter((card) => Number(card.amount ?? 0) > 0);
+
+// Monto de la tarjeta 1: en MIXTO cardAmount es el total de tarjeta, así que se le restan las demás.
+export const getSaleFirstCardAmount = (sale) => {
+  const card = Number(sale?.cardAmount ?? 0);
+  if (normalizeSalePaymentMethod(sale?.paymentMethod) !== "MIXTO") return card;
+  const extras = getSaleExtraCards(sale).reduce((sum, extra) => sum + Number(extra.amount || 0), 0);
+  return Math.max(0, card - extras);
+};
+
 const formatSingleCardDetail = (brand, authNumber, last4, amount) => {
   const parts = [];
   if (brand) parts.push(String(brand));
@@ -939,40 +978,34 @@ export const formatSaleCardPaymentDetail = (sale) => {
     }
     return `Voucher ${formatCurrency(v)}`;
   };
+  const extraCards = getSaleExtraCards(sale);
+  const firstCardAmount = getSaleFirstCardAmount(sale);
   const card1Parts = [
     formatSingleCardDetail(
       sale.cardBrand,
       sale.cardAuthNumber,
       sale.cardLast4,
-      hasSplitCardPayment(sale) ? sale.cardAmount : null
+      extraCards.length > 0 ? firstCardAmount : null
     ),
     fmtVoucher(
       sale.cardVoucherAmount,
-      sale.cardAmount,
+      firstCardAmount,
       sale.cardVoucherDifference
     ),
   ].filter(Boolean);
   const card1 = card1Parts.join(" · ");
-  if (!hasSplitCardPayment(sale)) {
+  if (extraCards.length === 0) {
     return card1;
   }
-  const card2Parts = [
-    formatSingleCardDetail(
-      sale.card2Brand,
-      sale.card2AuthNumber,
-      sale.card2Last4,
-      sale.card2Amount
-    ),
-    fmtVoucher(
-      sale.card2VoucherAmount,
-      sale.card2Amount,
-      sale.card2VoucherDifference
-    ),
-  ].filter(Boolean);
-  const card2 = card2Parts.join(" · ");
   const lines = [];
   if (card1) lines.push(`Tarjeta 1: ${card1}`);
-  if (card2) lines.push(`Tarjeta 2: ${card2}`);
+  extraCards.forEach((extra) => {
+    const detail = [
+      formatSingleCardDetail(extra.brand, extra.authNumber, extra.last4, extra.amount),
+      fmtVoucher(extra.voucherAmount, extra.amount, extra.voucherDifference),
+    ].filter(Boolean).join(" · ");
+    if (detail) lines.push(`Tarjeta ${extra.slot}: ${detail}`);
+  });
   return lines.join(" | ");
 };
 

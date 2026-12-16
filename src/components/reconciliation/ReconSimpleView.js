@@ -8,7 +8,7 @@ import {
 import { createClientRequestId } from "services/customerAccountService";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 import {
-  CARRIER_LABELS, METHOD_LABELS, RECONCILED_STATUSES, canSettle, draftResult, draftsToItems, formatQ, labelOf,
+  CARRIER_LABELS, METHOD_LABELS, RECONCILED_STATUSES, canSettle, isRebate, draftResult, draftsToItems, formatQ, labelOf,
 } from "utils/reconciliationHelper";
 
 const PAGE_SIZE = 50;
@@ -25,7 +25,7 @@ const NO_EXPAND = "button,input,select,a,label,.dropdown-menu,.recon-noexpand";
 
 /** Lo que el usuario necesita saber de una fila ya guardada, en palabras. */
 export const rowResult = (r) => {
-  if (r.status === "EXCLUIDO") return { tone: "muted", text: "Anulada" };
+  if (r.status === "EXCLUIDO") return { tone: "muted", text: `${/^Venta en estado DEVOLUCI/.test(r.excludedReason || "") ? "Devuelta" : "Anulada"}${r.batchCode ? ` (${r.batchCode})` : ""}` };
   if (r.batchCode) return { tone: "success", text: `✓ Liquidada (${r.batchCode})` };
   if (RECONCILED_STATUSES.includes(r.status)) return { tone: "success", text: "✓ Cuadra" };
   if (!r.hasReceipts) return { tone: "muted", text: "Falta registrar el pago" };
@@ -247,16 +247,16 @@ const storeDrafts = (userKey, drafts) => {
   } catch (e) { /* sin almacenamiento disponible, solo se pierde la copia */ }
 };
 
-/** Trae todas las ventas del período que ya se pueden liquidar (puede pasar de una página). */
+/** Trae todas las ventas del período que ya se pueden liquidar, y las anuladas o devueltas que entran en Q0 (puede pasar de una página). */
 const fetchSettleable = async (period) => {
   const rows = [];
   for (let page = 0; page < 10; page += 1) {
     // eslint-disable-next-line no-await-in-loop
-    const res = await getCases({ ...period, status: `${RECONCILED_STATUSES.join(",")},PENDIENTE_REVISION`, batch: "NONE" }, { page, size: ELIGIBLE_PAGE, sort: "saleDate", dir: "asc" });
+    const res = await getCases({ ...period, status: `${RECONCILED_STATUSES.join(",")},PENDIENTE_REVISION,EXCLUIDO`, batch: "NONE" }, { page, size: ELIGIBLE_PAGE, sort: "saleDate", dir: "asc" });
     rows.push(...res.rows);
     if (rows.length >= res.total || res.rows.length === 0) break;
   }
-  return rows.filter(canSettle);
+  return { ready: rows.filter(canSettle), rebates: rows.filter((r) => isRebate(r) && !r.batchId) };
 };
 
 /**
@@ -272,6 +272,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
   const [sort, setSort] = useState({ key: "saleDate", dir: "asc" });
   const [summary, setSummary] = useState(null);
   const [ready, setReady] = useState([]);
+  const [rebates, setRebates] = useState([]);   // anuladas o devueltas sin lote: se liquidan solas en Q0
   const [deselected, setDeselected] = useState(() => new Set());
   const [drafts, setDrafts] = useState(() => loadStoredDrafts(userKey));
   const [rowErrors, setRowErrors] = useState({});
@@ -289,6 +290,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
   const synced = useRef("");
 
   const period = { from: filters.from, to: filters.to, carrier: filters.carrier };
+  const searching = (filters.q || "").trim() !== "";
 
   // Momento 1: traer del sistema las ventas del período. Es idempotente: las que ya están no se duplican.
   useEffect(() => {
@@ -297,7 +299,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
     synced.current = key;
     setSyncing(true);
     generateCases(filters.from, filters.to)
-      .then((r) => { if (r && r.created > 0) onChanged(); })
+      .then((r) => { if (r && (r.created > 0 || r.updated > 0)) onChanged(); })
       .catch((e) => showError(e.message))
       .finally(() => setSyncing(false));
   }, [filters.from, filters.to, perms.reconcile]);
@@ -313,19 +315,23 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
     let alive = true;
     setLoading(true);
     setError("");
-    const base = { ...period, q: filters.q };
+    // Con algo escrito en Buscar se busca en todas las fechas y también en lo ya liquidado: un ENVL se encuentra esté donde esté.
+    const list = searching
+      ? { carrier: filters.carrier, q: filters.q, status: show === "differences" ? SHOW[show].status : "", batch: "" }
+      : { ...period, status: SHOW[show].status, batch: SHOW[show].batch };
     Promise.all([
-      getCases({ ...base, status: SHOW[show].status, batch: SHOW[show].batch }, { page, size: PAGE_SIZE, sort: sort.key, dir: sort.dir }),
+      getCases(list, { page, size: PAGE_SIZE, sort: sort.key, dir: sort.dir }),
       getDashboard(period),
       fetchSettleable(period),
     ])
-      .then(([list, dash, settleable]) => {
+      .then(([found, dash, settleable]) => {
         if (!alive) return;
-        setRows(list.rows);
-        setTotal(list.total);
+        setRows(found.rows);
+        setTotal(found.total);
         setSummary(dash);
-        setReady(settleable);
-        if (onRowsLoaded) onRowsLoaded(list.rows.map((r) => r.id));
+        setReady(settleable.ready);
+        setRebates(settleable.rebates);
+        if (onRowsLoaded) onRowsLoaded(found.rows.map((r) => r.id));
       })
       .catch((e) => alive && setError(e.message))
       .finally(() => alive && setLoading(false));
@@ -474,9 +480,12 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
   };
 
   // Momento 3: liquidar solo lo elegido.
-  const isChecked = (r) => canSettle(r) && !deselected.has(r.id);
+  const readyIds = useMemo(() => new Set(ready.map((r) => r.id)), [ready]);   // buscando puede salir una venta de otro período
+  const isChecked = (r) => readyIds.has(r.id) && !deselected.has(r.id);
   const toggleCheck = (id) => setDeselected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const chosen = ready.filter((r) => !deselected.has(r.id));
+  const settleIds = [...chosen, ...rebates].map((r) => r.id);
+  const rebateText = rebates.length === 1 ? "1 anulada o devuelta en Q0" : `${rebates.length} anuladas o devueltas en Q0`;
   const chosenTotal = chosen.reduce((a, r) => a + Number(r.expected || 0), 0);
   const withWarnings = chosen.filter((r) => r.status === "PENDIENTE_REVISION").length;
   const allChecked = ready.length > 0 && chosen.length === ready.length;
@@ -485,7 +494,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
   const settle = async () => {
     setSettling(true);
     try {
-      const r = await settleCases(chosen.map((x) => x.id), confirmKey);
+      const r = await settleCases(settleIds, confirmKey);
       setDone(r);
       setConfirmKey(null);
       setDeselected(new Set());
@@ -511,7 +520,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
   const unsaved = draftItems.length;
   const readyTotal = ready.reduce((a, r) => a + Number(r.expected || 0), 0);
   // El paso donde queda trabajo: primero lo que falta por cuadrar y, cuando ya no queda, liquidar.
-  const nowStep = totalCases === 0 ? 1 : unsaved > 0 || pendingCount > ready.length ? 2 : ready.length > 0 ? 3 : null;
+  const nowStep = totalCases === 0 ? 1 : unsaved > 0 || pendingCount > ready.length ? 2 : ready.length + rebates.length > 0 ? 3 : null;
   const segments = summary ? [
     { key: "ok", label: "✓ Cuadran", value: Number(summary.reconciled || 0) },
     { key: "pending", label: "Por revisar", value: Number(summary.pending || 0) },
@@ -585,6 +594,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
       </div>
 
       {error && <Alert color="danger">{error}</Alert>}
+      {searching && <p className="text-muted mb-2" role="status">Buscando «{filters.q.trim()}» en todas las fechas, también en lo ya liquidado.</p>}
       <div className="recon-table-wrap">
         <Table className="recon-table recon-liq mb-0">
           <thead>
@@ -608,8 +618,10 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
             {loading && rows.length === 0 && <tr><td colSpan={10} className="text-center p-4"><Spinner size="sm" /> Cargando…</td></tr>}
             {!loading && rows.length === 0 && !error && (
               <tr><td colSpan={10}><div className="recon-empty">
-                {show === "pending" && totalCases > 0
+                {show === "pending" && !searching && totalCases > 0
                   ? <><h5>✓ No queda nada por liquidar en este período</h5><p>Todo lo que cuadraba ya se liquidó.</p></>
+                  : searching
+                    ? <><h5>No se encontró «{filters.q.trim()}»</h5><p>Si la venta es de un mes que aún no se ha abierto aquí, elija ese mes arriba para traerla. Si todavía no se envía ni se anula, aún no entra a conciliación.</p></>
                   : <><h5>No hay ventas aquí</h5><p>No hay ventas despachadas en este período o con esta búsqueda.</p></>}
               </div></td></tr>
             )}
@@ -628,7 +640,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
                 <React.Fragment key={r.id}>
                   <tr className={rowClass} onClick={(e) => { if (!e.target.closest(NO_EXPAND)) toggleRow(r.id); }} aria-expanded={open}>
                     <td className="recon-noexpand">
-                      {canSettle(r) && <Input type="checkbox" className="recon-check" aria-label={`Liquidar ${name}`} checked={isChecked(r)} disabled={!perms.close} onChange={() => toggleCheck(r.id)} />}
+                      {readyIds.has(r.id) && <Input type="checkbox" className="recon-check" aria-label={`Liquidar ${name}`} checked={isChecked(r)} disabled={!perms.close} onChange={() => toggleCheck(r.id)} />}
                     </td>
                     <td className="recon-date" title={r.saleDate || undefined}>{shortDate(r.saleDate)}</td>
                     <td>
@@ -668,7 +680,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
                         </div>
                       )}
                       {r.status === "EXCLUIDO" && r.excludedReason && <div className="recon-sub">{r.excludedReason}</div>}
-                      {r.status === "EXCLUIDO" && !r.batchCode && perms.reconcile && (
+                      {r.status === "EXCLUIDO" && !r.batchCode && !isRebate(r) && perms.reconcile && (
                         <Button size="sm" color="link" className="py-0 px-0" aria-label={`Reincorporar ${name}`} onClick={() => reinstate(r)}>Reincorporar</Button>
                       )}
                       {rowErrors[r.id] && <div className="recon-sub recon-bad">{rowErrors[r.id]}</div>}
@@ -734,6 +746,7 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
         <div className="recon-dock is-confirm">
           <span>
             Se liquidarán <strong>{chosen.length}</strong> ventas por <strong>{formatQ(chosenTotal)}</strong> del {filters.from} al {filters.to}
+            {rebates.length > 0 ? `, más ${rebateText}` : ""}
             {withWarnings > 0 ? `; ${withWarnings} llevan avisos que se aceptan y quedan anotados en su historial` : ""}.
             {" "}Quedan bloqueadas y se descarga el Excel. Lo que no está marcado sigue pendiente.
           </span>
@@ -755,12 +768,12 @@ const ReconSimpleView = ({ userKey, filters, onFilters, version, perms, openId, 
           <div className="group">
             <small className="text-muted">
               {unsaved > 0 ? "Guarde los montos escritos antes de liquidar."
-                : ready.length === 0 ? "Aún no hay ventas que cuadren para liquidar."
+                : ready.length === 0 ? (rebates.length > 0 ? `Falta liquidar ${rebateText}.` : "Aún no hay ventas que cuadren para liquidar.")
                   : `${ready.length - chosen.length > 0 ? `${ready.length - chosen.length} sin marcar. ` : ""}${pendingCount > ready.length ? `${pendingCount - ready.length} venta(s) por cuadrar quedarán para después.` : "Todo el período cuadra."}`}
               {!perms.close && " Liquidar requiere el permiso de cierre."}
             </small>
-            <Button color="primary" outline={unsaved > 0} disabled={!perms.close || chosen.length === 0 || unsaved > 0} onClick={() => setConfirmKey(`liquidar-${createClientRequestId()}`)}>
-              Liquidar {chosen.length} · {formatQ(chosenTotal)} y descargar Excel
+            <Button color="primary" outline={unsaved > 0} disabled={!perms.close || settleIds.length === 0 || unsaved > 0} onClick={() => setConfirmKey(`liquidar-${createClientRequestId()}`)}>
+              Liquidar {chosen.length > 0 || rebates.length === 0 ? chosen.length : settleIds.length} · {formatQ(chosenTotal)} y descargar Excel
             </Button>
           </div>
         </div>

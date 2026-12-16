@@ -28,12 +28,14 @@ import {
   getCurrentCashSession,
   getKioskPosContext,
   getKioskPromotions,
+  getPastKioskPromotions,
   getKioskProductAvailability,
   getKioskSaleById,
   getMyKioskSales,
   getOldestPendingFelSale,
   getPendingDepositSummary,
   updateKioskSaleInvoiceContact,
+  getCustomerCodeRules,
 } from "services/kioskPosService";
 import {
   cancelExtraRequest,
@@ -58,6 +60,7 @@ import PosAdminKioskPicker from "./pos/PosAdminKioskPicker";
 import PosCatalogPanel from "./pos/PosCatalogPanel";
 import PosCinchoPickModal from "./pos/PosCinchoPickModal";
 import PosCartPanel from "./pos/PosCartPanel";
+import CustomerCodeLookup from "./pos/CustomerCodeLookup";
 import PosCheckoutModal from "./pos/PosCheckoutModal";
 import PosExtraRequestModal from "./pos/PosExtraRequestModal";
 import PosHeldCartsModal, { PosHoldCartModal } from "./pos/PosHeldCartsModal";
@@ -137,6 +140,8 @@ function KioskSales() {
   const [sales, setSales] = useState([]);
   const [promotions, setPromotions] = useState([]);
   const [adminPromotions, setAdminPromotions] = useState([]);
+  // Promociones que ya terminaron: solo administración las puede cobrar.
+  const [pastPromotions, setPastPromotions] = useState([]);
   const [selectedPromotionId, setSelectedPromotionId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const [catalogView, setCatalogView] = useState("PRODUCTS");
@@ -159,6 +164,19 @@ function KioskSales() {
   const [promoStatusBusyId, setPromoStatusBusyId] = useState(null);
   // Estimado del back para promociones dinámicas (RULES): el cálculo vive en el servidor.
   const [serverPromoEstimate, setServerPromoEstimate] = useState(null);
+  // Código de cliente (el de su garantía): descuento solo con el mismo celular. Lo calcula el back.
+  const [customerCode, setCustomerCode] = useState("");
+  const [waPos, setWaPos] = useState(null);
+  // Por kiosco: fuera de los kioscos habilitados el cobro no muestra nada de WhatsApp.
+  const waKioskId = selectedKioskId || context?.kioskId || "";
+  useEffect(() => {
+    getCustomerCodeRules(waKioskId).then(setWaPos).catch(() => setWaPos(null));
+  }, [waKioskId]);
+  const [checkoutPhone, setCheckoutPhone] = useState("");
+  const codeActive = Boolean(String(customerCode || "").trim()) && String(checkoutPhone || "").replace(/\D/g, "").length >= 8;
+  useEffect(() => {
+    if (!cart.length) setCustomerCode("");
+  }, [cart.length]);
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -307,6 +325,7 @@ function KioskSales() {
       if (ctx?.kioskId) setSelectedKioskId(String(ctx.kioskId));
       setPromotions(Array.isArray(promoRows) ? promoRows : []);
       await Promise.all([
+        loadPastPromotions(ctx, kioskLocationId || ctx?.kioskId),
         loadCashSession(kioskLocationId || ctx?.kioskId),
         loadPendingDepositSummary(kioskLocationId || ctx?.kioskId),
         loadPendingReceiptCount(kioskLocationId || ctx?.kioskId),
@@ -318,6 +337,19 @@ function KioskSales() {
       showError(err.message || "No se pudo cargar la pantalla POS.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadPastPromotions = async (ctx, kioskLocationId) => {
+    if (!ctx?.canUsePastPromotions) {
+      setPastPromotions([]);
+      return;
+    }
+    try {
+      const rows = await getPastKioskPromotions(kioskLocationId);
+      setPastPromotions(Array.isArray(rows) ? rows : []);
+    } catch {
+      setPastPromotions([]);
     }
   };
 
@@ -639,7 +671,12 @@ function KioskSales() {
         (line) => Number(line.quantity || 0) + siblingQty(lines, line) > Number(line.availableQty || 0)
       );
       setCart(isEntrecuerosPos ? applyEntrecuerosCartPrices(lines) : lines);
-      setSelectedPromotionId(parsed.selectedPromotionId);
+      // Una promoción que este usuario ya no puede usar (venció o la eligió administración) se quita.
+      setSelectedPromotionId(
+        resolveSelectedPromotion(parsed.selectedPromotionId, [...checkoutPromotions, ...pastPromotions])
+          ? parsed.selectedPromotionId
+          : ""
+      );
       setNotes(parsed.notes);
       setComments(parsed.comments);
       setHeldModalOpen(false);
@@ -703,17 +740,18 @@ function KioskSales() {
   );
 
   const selectedPromotion = useMemo(
-    () => resolveSelectedPromotion(selectedPromotionId, checkoutPromotions),
-    [checkoutPromotions, selectedPromotionId]
+    () => resolveSelectedPromotion(selectedPromotionId, [...checkoutPromotions, ...pastPromotions]),
+    [checkoutPromotions, pastPromotions, selectedPromotionId]
   );
 
   // ¿Hay promociones dinámicas en juego? Entonces el descuento del carrito lo calcula el back
   // (mismo motor que cobra la venta), para que lo que ve la cajera sea lo que se cobra.
   const usesServerPromoEstimate = useMemo(() => {
     if (isEntrecuerosPos || !cart.length) return false;
+    if (codeActive) return true;
     if (selectedPromotion) return isRulesPromotion(selectedPromotion);
     return (promotions || []).some(isRulesPromotion);
-  }, [isEntrecuerosPos, cart.length, selectedPromotion, promotions]);
+  }, [isEntrecuerosPos, cart.length, selectedPromotion, promotions, codeActive]);
 
   const promoEstimatePayload = useMemo(() => {
     if (!usesServerPromoEstimate) return null;
@@ -723,6 +761,8 @@ function KioskSales() {
       promotionId: promoPayload.promotionId,
       manualDiscountPercent: promoPayload.manualDiscountPercent,
       paymentMethod: checkoutOpen ? checkoutPaymentMethod || null : null,
+      customerCode: codeActive ? String(customerCode).trim() : null,
+      phone: codeActive ? String(checkoutPhone).trim() : null,
       items: cart.map((line) => ({
         ...buildPosSaleItem(line),
         extraAmount: lineExtraUnit(line) > 0 ? lineExtraUnit(line) : null,
@@ -735,6 +775,9 @@ function KioskSales() {
     checkoutOpen,
     checkoutPaymentMethod,
     cart,
+    codeActive,
+    customerCode,
+    checkoutPhone,
   ]);
 
   const promoEstimateKey = useMemo(
@@ -769,6 +812,15 @@ function KioskSales() {
           promotionId: res?.promotionId,
           hints: res?.hints || [],
           lineNotes,
+          customerCode: res?.customerCodeApplied === undefined || res?.customerCodeApplied === null
+            ? null
+            : {
+              applied: Boolean(res.customerCodeApplied),
+              blocking: Boolean(res.customerCodeBlocking),
+              discount: Number(res.customerCodeDiscount || 0),
+              message: res.customerCodeMessage || "",
+              name: res.customerCodeName || "",
+            },
         });
       } catch (err) {
         // Sin servidor: se queda el cálculo local (no incluye reglas dinámicas).
@@ -839,6 +891,9 @@ function KioskSales() {
         ? serverPromoEstimate.hints || []
         : [],
       estimating: usesServerPromoEstimate && serverPromoEstimate?.key !== promoEstimateKey,
+      customerCode: codeActive && serverPromoEstimate?.key === promoEstimateKey && !serverPromoEstimate.failed
+        ? serverPromoEstimate.customerCode
+        : null,
     };
   }, [
     cart,
@@ -848,6 +903,7 @@ function KioskSales() {
     usesServerPromoEstimate,
     serverPromoEstimate,
     promoEstimateKey,
+    codeActive,
   ]);
 
   const applyReportFilters = async (fromOverride, toOverride) => {
@@ -927,6 +983,13 @@ function KioskSales() {
         address: null,
         phone: invoicePhone,
         email: invoiceEmail || null,
+        whatsappName: checkoutData.whatsappName || null,
+        whatsappOffers: Boolean(checkoutData.whatsappOffers),
+        whatsappGender: checkoutData.whatsappGender || null,
+        whatsappBirthDay: checkoutData.whatsappBirthDay || null,
+        whatsappBirthMonth: checkoutData.whatsappBirthMonth || null,
+        whatsappBirthYear: checkoutData.whatsappBirthYear || null,
+        customerCode: checkoutData.chargeWithoutDiscount ? null : (String(customerCode || "").trim() || null),
         paymentMethod: checkoutData.paymentMethod || "EFECTIVO",
         amountReceived: checkoutData.amountReceived,
         cashAmount: checkoutData.cashAmount,
@@ -940,6 +1003,16 @@ function KioskSales() {
         card2Last4: checkoutData.card2Last4,
         card2Brand: checkoutData.card2Brand,
         card2VoucherAmount: checkoutData.card2VoucherAmount,
+        card3Amount: checkoutData.card3Amount,
+        card3AuthNumber: checkoutData.card3AuthNumber,
+        card3Last4: checkoutData.card3Last4,
+        card3Brand: checkoutData.card3Brand,
+        card3VoucherAmount: checkoutData.card3VoucherAmount,
+        card4Amount: checkoutData.card4Amount,
+        card4AuthNumber: checkoutData.card4AuthNumber,
+        card4Last4: checkoutData.card4Last4,
+        card4Brand: checkoutData.card4Brand,
+        card4VoucherAmount: checkoutData.card4VoucherAmount,
         notes: checkoutData.notes,
         comments: checkoutData.comments,
         promotionId: promoPayload.promotionId,
@@ -1281,6 +1354,7 @@ function KioskSales() {
       { id: "CAJA", label: "Caja" },
       { id: "CIERRES", label: "Cierres" },
       { id: "INVENTORY", label: "Inventario" },
+      { id: "GARANTIAS", label: "Garantías" },
     ];
     if (canConfirmReceipt) {
       items.push({ id: "RECEIPT", label: "Recibir distribución" });
@@ -1547,6 +1621,8 @@ function KioskSales() {
                         estimatedDiscount={cartTotals.discount}
                         estimatedTotal={cartTotals.estimated}
                         promotions={checkoutPromotions}
+                        pastPromotions={pastPromotions}
+                        canUsePastPromotions={Boolean(context?.canUsePastPromotions)}
                         selectedPromotionId={selectedPromotionId}
                         onPromotionChange={setSelectedPromotionId}
                         notes={notes}
@@ -1561,6 +1637,11 @@ function KioskSales() {
                         onPaymentMethodChange={setCheckoutPaymentMethod}
                         promotionHints={cartTotals.hints}
                         estimatingDiscount={cartTotals.estimating}
+                        customerCode={customerCode}
+                        onCustomerCodeChange={setCustomerCode}
+                        onPhoneChange={setCheckoutPhone}
+                        customerCodeInfo={cartTotals.customerCode}
+                        wa={waPos}
                       />
                     </>
                   )}
@@ -1583,6 +1664,14 @@ function KioskSales() {
                     />
                   )}
 
+                  {activeTab === "GARANTIAS" && (
+                    <CustomerCodeLookup
+                      kioskLocationId={selectedKioskId || context?.kioskId}
+                      kioskCode={selectedKioskCode || context?.kioskCode}
+                      kioskName={selectedKioskName}
+                      isAdmin={Boolean(context?.admin)}
+                    />
+                  )}
                   {activeTab === "CIERRES" && (
                     <PosCashClosuresTab
                       kioskLocationId={selectedKioskId || context?.kioskId}

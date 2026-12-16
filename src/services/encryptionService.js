@@ -59,20 +59,7 @@ export const encrypt = (plainText) => {
     
     // 5. Convertir a Base64 para enviar como string en JSON
     // Este formato debe ser 100% compatible con el backend Java
-    const base64Result = CryptoJS.enc.Base64.stringify(combined);
-    
-    // Log para debugging (solo en desarrollo)
-    if (process.env.NODE_ENV === 'development') {
-      console.log('Encryption debug:', {
-        plainTextLength: plainText.length,
-        ivLength: iv.sigBytes,
-        ciphertextLength: encrypted.ciphertext.sigBytes,
-        combinedLength: combined.sigBytes,
-        base64Length: base64Result.length
-      });
-    }
-    
-    return base64Result;
+    return CryptoJS.enc.Base64.stringify(combined);
   } catch (error) {
     console.error('Error encrypting password:', error);
     throw new Error('Error al encriptar la contraseña: ' + error.message);

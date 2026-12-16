@@ -22,16 +22,24 @@ const ProtectedRoute = ({
   redirectTo = '/auth/login',
   showAccessDenied = true,
   roleNameIncludes = null,
+  payrollRuns = false,
 }) => {
-  const { hasPermission, hasAnyPermission, hasAllPermissions, loading, initialized, user, permissions, roles, refreshUserData, hasRole } = useAuth();
+  const { hasPermission, hasAnyPermission, hasAllPermissions, loading, initialized, user, permissions, roles, refreshUserData, hasRole, payrollAccess } = useAuth();
   const location = useLocation();
+  const payrollPath = '/admin/payroll';
+  const isPayrollPath = location.pathname.toLowerCase().replace(/\/+$/, '') === payrollPath;
+  const hasPayrollSections = Boolean(payrollAccess?.groups?.length);
+  // El layout debe mostrar el menú a las cuentas asignadas aunque sus roles no tengan permisos.
+  const isPayrollLayout = permission === undefined && !roleNameIncludes &&
+    (hasPayrollSections || isPayrollPath);
+  const waitsForRolePermissions = !payrollRuns && !isPayrollLayout;
   const [retryCount, setRetryCount] = React.useState(0);
   const [isRetrying, setIsRetrying] = React.useState(false);
   const maxRetries = 5; // Aumentar reintentos
 
   // Si hay usuario pero no hay permisos cargados y ya se inicializó, intentar recargar
   React.useEffect(() => {
-    if (user && initialized && !loading && permissions.length === 0 && retryCount < maxRetries && !isRetrying) {
+    if (waitsForRolePermissions && user && initialized && !loading && permissions.length === 0 && retryCount < maxRetries && !isRetrying) {
       setIsRetrying(true);
       const timer = setTimeout(async () => {
         console.log(`Reintentando cargar permisos (intento ${retryCount + 1}/${maxRetries})...`);
@@ -46,7 +54,7 @@ const ProtectedRoute = ({
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [user, initialized, loading, permissions.length, retryCount, maxRetries, isRetrying, refreshUserData]);
+  }, [waitsForRolePermissions, user, initialized, loading, permissions.length, retryCount, maxRetries, isRetrying, refreshUserData]);
 
   // Si aún se están cargando los datos, mostrar loading
   if (loading || !initialized) {
@@ -62,8 +70,14 @@ const ProtectedRoute = ({
     );
   }
 
+  // El inicio tradicional cae en el dashboard cuando la cuenta solo tiene asignaciones de planilla.
+  if (isPayrollLayout && hasPayrollSections && !isPayrollPath && permissions.length === 0 &&
+    location.pathname === resolveDefaultLandingRoute(permissions)) {
+    return <Navigate to={payrollPath} replace />;
+  }
+
   // Si hay usuario pero los permisos aún están vacíos y estamos en proceso de reintentos, mostrar loading
-  if (user && permissions.length === 0 && (retryCount < maxRetries || isRetrying)) {
+  if (waitsForRolePermissions && user && permissions.length === 0 && (retryCount < maxRetries || isRetrying)) {
     return (
       <div className="d-flex justify-content-center align-items-center" style={{ minHeight: '100vh' }}>
         <div className="text-center">
@@ -77,6 +91,10 @@ const ProtectedRoute = ({
   }
 
   const restrictsByRoleName = Array.isArray(roleNameIncludes) && roleNameIncludes.length > 0;
+
+  if (payrollRuns) {
+    return hasPayrollSections ? children : <AccessDenied message="Tu cuenta no tiene acceso a planillas." />;
+  }
 
   // Si no hay permiso ni restricción de rol, permitir acceso
   if (!permission && !restrictsByRoleName) {

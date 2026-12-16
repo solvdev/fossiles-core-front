@@ -34,10 +34,12 @@ import { getCostCenters } from "services/costCenterService";
 import { getOperationalUnits } from "services/operationalUnitService";
 import { formatDateTimeGt } from "utils/dateTimeHelper";
 import EmployeesForm from "./EmployeesForm";
+import EmployeesQuickEdit from "./EmployeesQuickEdit";
 import { useAuth } from "contexts/AuthContext";
 import TablePagination, { usePagination } from "components/TablePagination/TablePagination";
 import { Avatar } from "views/payroll/payrollUi";
 import "assets/css/payroll-ui.css";
+import { quincenaBreakdown, useQuincenaParams } from "utils/quincena";
 
 const SALARY_PERMISSIONS = ["PLANILLA.CORRIDAS.VER", "PLANILLA.CORRIDAS.CREAR", "PLANILLA.CORRIDAS.APROBAR"];
 
@@ -46,6 +48,11 @@ function EmployeesList() {
   // Los salarios solo los ven administración y Contabilidad.
   const canSeeSalaries = SALARY_PERMISSIONS.some(hasPermission);
   const salaryText = (value) => (canSeeSalaries ? formatCurrency(value) : "Reservado");
+  const quincenaParams = useQuincenaParams(canSeeSalaries);
+  const [quickEdit, setQuickEdit] = useState(false);
+  // La fila ya tiene lo que se escribió; aquí solo se refresca la lista para cuando se vuelva a la vista normal.
+  const handleQuickSaved = (updated) =>
+    setEmployees((list) => list.map((employee) => (employee.id === updated.id ? { ...employee, ...updated } : employee)));
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -518,6 +525,10 @@ function EmployeesList() {
           </p>
         </div>
         <div className="pl-row">
+          <Button color={quickEdit ? "success" : "secondary"} outline={!quickEdit} className="m-0" aria-pressed={quickEdit}
+            onClick={() => setQuickEdit(!quickEdit)}>
+            {quickEdit ? "Salir de edición rápida" : "Edición rápida"}
+          </Button>
           <Button color="secondary" outline className="m-0" onClick={handleBulkCreate}>Crear varios</Button>
           <Button color="primary" className="m-0" onClick={handleNew}>Nuevo empleado</Button>
         </div>
@@ -561,6 +572,16 @@ function EmployeesList() {
           <div className="pl-empty">Cargando empleados…</div>
         ) : filteredEmployees.length === 0 ? (
           <div className="pl-empty">{employees.length === 0 ? "Todavía no hay empleados." : "Nadie coincide con esos filtros."}</div>
+        ) : quickEdit ? (
+          <>
+            <div className="pl-qe__hint">
+              Escriba directo en la tabla: cada dato se guarda solo al salir de la casilla. <b>Enter</b> guarda, <b>Esc</b> deshace.
+              {canSeeSalaries && " Las quincenas se recalculan con el sueldo; el IGSS del mes va en la primera."}
+            </div>
+            <EmployeesQuickEdit employees={pagination.pageItems} canSeeSalaries={canSeeSalaries}
+              quincenaParams={quincenaParams} onSaved={handleQuickSaved} />
+            <div className="px-3 pb-2"><TablePagination pagination={pagination} /></div>
+          </>
         ) : (
           <>
             <div className="pl-scroll">
@@ -764,24 +785,39 @@ function EmployeesList() {
                 </CardHeader>
                 <CardBody>
                   <Row>
-                    <Col md="6">
-                      <FormGroup>
-                        <Label><strong>Quincena Bruta:</strong></Label>
-                        <p className="mb-2">{salaryText(employeeToView.quincenaBruta)}</p>
-                      </FormGroup>
-                    </Col>
-                    <Col md="6">
-                      <FormGroup>
-                        <Label><strong>Deducción IGSS:</strong></Label>
-                        <p className="mb-2 text-danger">{salaryText(employeeToView.igssDeduction)}</p>
-                      </FormGroup>
-                    </Col>
-                    <Col md="6">
-                      <FormGroup>
-                        <Label><strong>Quincena Neta:</strong></Label>
-                        <p className="mb-2 text-success"><strong>{salaryText(employeeToView.quincenaNeta)}</strong></p>
-                      </FormGroup>
-                    </Col>
+                    {(() => {
+                      // Se calcula del sueldo vigente; el IGSS del mes se descuenta en la primera quincena.
+                      const q = canSeeSalaries ? quincenaBreakdown(employeeToView, quincenaParams) : null;
+                      const text = (value) => (canSeeSalaries ? (q ? formatCurrency(value) : "-") : "Reservado");
+                      return (
+                        <>
+                          <Col md="6">
+                            <FormGroup>
+                              <Label><strong>Quincena Bruta:</strong></Label>
+                              <p className="mb-2">{text(q && q.bruta)}</p>
+                            </FormGroup>
+                          </Col>
+                          <Col md="6">
+                            <FormGroup>
+                              <Label><strong>Deducción IGSS (1.ª quincena):</strong></Label>
+                              <p className="mb-2 text-danger">{text(q && q.igss)}</p>
+                            </FormGroup>
+                          </Col>
+                          <Col md="6">
+                            <FormGroup>
+                              <Label><strong>1.ª Quincena Neta:</strong></Label>
+                              <p className="mb-2 text-success"><strong>{text(q && q.primeraNeta)}</strong></p>
+                            </FormGroup>
+                          </Col>
+                          <Col md="6">
+                            <FormGroup>
+                              <Label><strong>2.ª Quincena Neta:</strong></Label>
+                              <p className="mb-2 text-success"><strong>{text(q && q.segundaNeta)}</strong></p>
+                            </FormGroup>
+                          </Col>
+                        </>
+                      );
+                    })()}
                     <Col md="6">
                       <FormGroup>
                         <Label><strong>Método de Pago:</strong></Label>

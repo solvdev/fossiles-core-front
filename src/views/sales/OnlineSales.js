@@ -40,6 +40,7 @@ import { canEditTaxInvoiceFel } from "../../utils/taxInvoiceEditHelper";
 import OnlineSalesLedger from "../../components/onlineLedger/OnlineSalesLedger";
 import DayNav from "../../components/onlineLedger/DayNav";
 import SalesSheet, { SheetAction } from "../../components/onlineSales/SalesSheet";
+import BotOrdersPanel from "../../components/onlineSales/BotOrdersPanel";
 import { carrierOf, fold, statusOf } from "../../components/onlineLedger/onlineLedgerHelper";
 import "../../components/onlineLedger/OnlineLedger.css";
 
@@ -99,6 +100,9 @@ const ProgressCell = ({ progress }) => {
     </div>
   );
 };
+
+/** Ventas que ya no se despachan: en «Envíos» solo salen al buscar o al elegir ese estado en el filtro. */
+const NON_DISPATCH_STATUSES = ["ANULADA", "CANCELADO", "DEVOLUCION"];
 
 // Estados no válidos como destino de un CAMBIO (el envío ya no existe operativamente)
 const EXCHANGE_TARGET_BLOCKED_STATUSES = ["ANULADA", "CANCELADO", "DEVOLUCION"];
@@ -1319,6 +1323,7 @@ function OnlineSales() {
 
   const getSaleLogisticsStage = (sale) => {
     if (!sale) return { label: "Sin datos", color: "secondary" };
+    if (NON_DISPATCH_STATUSES.includes(sale.status)) return { label: "No se despacha", color: "secondary" };
     if (isDispatchedStatus(sale.status)) return { label: "Enviado", color: "success" };
     const sn = sale.shipmentNumber ? ` · ${sale.shipmentNumber}` : "";
     if (sale.status === "PRODUCIDO") return { label: `Listo para despachar${sn}`, color: "primary" };
@@ -1333,13 +1338,14 @@ function OnlineSales() {
   const isDispatchedStatus = (status) => status === "ENVIADO" || status === "ENTREGADO";
 
   const shipmentSales = useMemo(() => {
+    const words = fold(filterQuery).trim().split(/\s+/).filter(Boolean);
+    // Quien busca un envío concreto debe encontrarlo aunque esté anulado.
+    const includeClosed = words.length > 0 && !filterShipmentPending;
     let result = (sales || []).filter(s =>
-      s.status !== "ANULADA" && s.status !== "DEVOLUCION" && s.status !== "CANCELADO"
+      filterStatus ? s.status === filterStatus : includeClosed || !NON_DISPATCH_STATUSES.includes(s.status)
     );
-    if (filterStatus) result = result.filter(s => s.status === filterStatus);
     if (filterCarrier) result = result.filter(s => carrierOf(s.shippingCarrier).key === filterCarrier);
     if (filterShipmentPending) result = result.filter(s => !s.shipmentNumber && !isDispatchedStatus(s.status));
-    const words = fold(filterQuery).trim().split(/\s+/).filter(Boolean);
     if (words.length > 0) {
       result = result.filter((s) => {
         const text = fold([s.customerName, s.phone, s.address, s.shipmentNumber, s.guideNumber, s.saleNumber].join(" | "));
@@ -2976,6 +2982,10 @@ function OnlineSales() {
       <TabContent activeTab={activeTab}>
         {/* ═══ TAB VENTAS ═══ */}
         <TabPane tabId="ventas">
+          <BotOrdersPanel
+            canConfirm={hasPermission("VENTAS.VENTAS_ONLINE.CREAR")}
+            onCreated={(message) => { setSuccessMsg(message); loadSales(); }}
+          />
           <Card className="os-card">
             <CardHeader>
               <div className="ol-head" style={{ marginBottom: 10 }}>
@@ -3097,7 +3107,7 @@ function OnlineSales() {
                 </div>
               </div>
               {(() => {
-                const base = (sales || []).filter(s => !["ANULADA", "DEVOLUCION", "CANCELADO"].includes(s.status));
+                const base = (sales || []).filter(s => !NON_DISPATCH_STATUSES.includes(s.status));
                 const sinPreparar = base.filter(s => !s.shipmentNumber && !isDispatchedStatus(s.status)).length;
                 const enviados = base.filter(s => isDispatchedStatus(s.status)).length;
                 const byCarrier = { moto: 0, forza: 0, guatex: 0 };
@@ -3228,7 +3238,7 @@ function OnlineSales() {
                                   PDF
                                 </button>
                               </>
-                            ) : (
+                            ) : NON_DISPATCH_STATUSES.includes(sale.status) ? "—" : (
                               <button type="button" className="ol-btn primary sm" onClick={() => openShipmentModal(sale)}>
                                 Preparar envío
                               </button>
