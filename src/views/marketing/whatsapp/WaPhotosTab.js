@@ -167,17 +167,17 @@ function ColorPanel({ title, general, photos, progress, canMark, busy, onFiles, 
  * Marketing > WhatsApp > Fotos por color. Cada color tiene una portada y las fotos de sus otros lados. Cuando piden ver los
  * colores el bot manda la portada de cada uno; cuando piden verlo por dentro o más fotos, manda los otros lados.
  */
-function WaPhotosTab() {
+function WaPhotosTab({ initialProductId = null }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [productId, setProductId] = useState(null);
+  const [productId, setProductId] = useState(initialProductId);
   const [detail, setDetail] = useState(null);
   const [active, setActive] = useState(null);
   const [extraColors, setExtraColors] = useState([]);
   const [newColor, setNewColor] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
-  const current = useRef(null);
+  const current = useRef(initialProductId);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -200,6 +200,9 @@ function WaPhotosTab() {
   }, []);
 
   useEffect(() => { loadProducts(); }, [loadProducts]);
+
+  // Desde «Tienda en línea» se llega con el producto ya elegido.
+  useEffect(() => { if (initialProductId) loadDetail(initialProductId); }, [initialProductId, loadDetail]);
 
   const select = (id) => {
     if (busy || id === productId) return;

@@ -147,6 +147,7 @@ import PurchaseReports from "views/reports/PurchaseReports.js";
 import PhaseGeneralReports from "views/reports/PhaseGeneralReports.js";
 import KioskFinancialsReports from "views/kiosks/finance/KioskFinancialsReports.js";
 import WhatsAppCenter from "views/marketing/whatsapp/WhatsAppCenter.js";
+import StoreManager from "views/marketing/store/StoreManager.js";
 import KioskImportWizard from "views/kiosks/finance/KioskImportWizard.js";
 
 // Configuración General
@@ -1761,6 +1762,19 @@ const routes = [
         name: "WhatsApp y Chatbot",
         mini: "WA",
         component: <WhatsAppCenter />,
+        layout: "/admin",
+        module: "MARKETING",
+        permissions: {
+          view: "MARKETING.WHATSAPP.VER",
+          edit: "MARKETING.WHATSAPP.EDITAR",
+        },
+      },
+      {
+        // Mismos permisos que «Fotos por color»: las fotos son compartidas.
+        path: "/tienda-en-linea",
+        name: "Tienda en línea",
+        mini: "TL",
+        component: <StoreManager />,
         layout: "/admin",
         module: "MARKETING",
         permissions: {

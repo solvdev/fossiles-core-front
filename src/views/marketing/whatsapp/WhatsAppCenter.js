@@ -111,7 +111,7 @@ function WhatsAppCenter() {
         {tab === "conversations" && <WaConversationsTab onChange={refresh} />}
         {tab === "campaigns" && <WaCampaignsTab />}
         {tab === "kiosk" && <WaKioskTab />}
-        {tab === "photos" && <WaPhotosTab />}
+        {tab === "photos" && <WaPhotosTab initialProductId={location.state?.waProductId} />}
         {tab === "contacts" && <WaContactsTab />}
         {tab === "log" && <WaLogTab />}
         {tab === "settings" && <WaSettingsTab onSaved={refresh} />}
