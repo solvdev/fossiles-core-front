@@ -152,8 +152,7 @@ export const saveWaCodeDiscount = (id, body) =>
 export const deleteWaCodeDiscount = (id) =>
   send("DELETE", `/code-discounts/${id}`, undefined, "No se pudo quitar el descuento.");
 export const getWaWarranties = (search) => get("/warranties", { search }, "No se pudieron cargar las garantías.");
-// Fotos por color
-export const getWaPhotoSummary = () => get("/product-photos", {}, "No se pudo cargar el avance de fotos.");
+// Fotos por color (Marketing > Tienda en línea); son las que manda el bot
 export const getWaProductPhotos = (productId) => get(`/product-photos/${productId}`, {}, "No se pudieron cargar las fotos.");
 export const addWaProductPhoto = (body) => send("POST", "/product-photos", body, "No se pudo guardar la foto.");
 export const setWaProductPhotoSide = (id, side) =>

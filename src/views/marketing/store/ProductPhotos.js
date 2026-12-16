@@ -1,16 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Input, Spinner } from "reactstrap";
 import {
   addWaProductPhoto,
   deleteWaProductPhoto,
-  getWaPhotoSummary,
   getWaProductPhotos,
   reorderWaProductPhotos,
   setWaProductPhotoSide,
 } from "services/whatsappService";
 import { uploadImage } from "services/uploadService";
 import { showError, showSuccess } from "utils/notificationHelper";
-import { preparePhoto } from "./waPhotoFile";
+import { preparePhoto } from "./photoFile";
+import { count, norm } from "./storeHelpers";
 
 const GENERAL = "__general__";
 const MAX_PER_COLOR = 10;
@@ -22,62 +22,6 @@ const SIDES = [
   ["DETALLE", "Detalle"],
   ["USO", "En uso"],
 ];
-const FILTERS = [
-  ["ALL", "Todos"],
-  ["MISSING", "Sin fotos"],
-  ["DONE", "Con fotos"],
-];
-
-const money = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const norm = (v) => String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
-const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
-/** Lista de productos que ofrece el bot, con buscador y avance de fotos. */
-function ProductList({ products, loading, selectedId, onSelect }) {
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("ALL");
-  const shown = useMemo(() => {
-    const words = norm(search).split(/\s+/).filter(Boolean);
-    return products.filter((p) => {
-      if (filter === "MISSING" && Number(p.photos) > 0) return false;
-      if (filter === "DONE" && Number(p.photos) === 0) return false;
-      const text = norm(`${p.code} ${p.name} ${p.category}`);
-      return words.every((w) => text.includes(w));
-    });
-  }, [products, search, filter]);
-
-  return (
-    <div className="wa-card wa-ph-list">
-      <Input bsSize="sm" type="search" aria-label="Buscar producto" placeholder="Buscar por nombre, código o categoría"
-        value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="wa-ph-filters" role="group" aria-label="Filtrar productos">
-        {FILTERS.map(([key, label]) => (
-          <button key={key} type="button" className={filter === key ? "on" : ""} aria-pressed={filter === key}
-            onClick={() => setFilter(key)}>{label}</button>
-        ))}
-      </div>
-      <div className="wa-hint mb-1">{count(shown.length, "producto", "productos")}</div>
-      <div className="wa-ph-rows">
-        {loading && <div className="p-3"><Spinner size="sm" /></div>}
-        {!loading && shown.length === 0 && <div className="wa-empty">No hay productos con ese filtro.</div>}
-        {shown.map((p) => (
-          <button key={p.id} type="button" className={`wa-ph-row ${p.id === selectedId ? "on" : ""}`} onClick={() => onSelect(p.id)}>
-            {p.cover ? <img src={p.cover} alt="" loading="lazy" /> : <span className="wa-ph-noimg">Sin foto</span>}
-            <span className="wa-ph-row-text">
-              <strong>{p.name}</strong>
-              <small>{p.code}</small>
-              <small className={Number(p.photos) ? "ok" : ""}>
-                {Number(p.photos)
-                  ? `${count(Number(p.colors), "color", "colores")} · ${count(Number(p.photos), "foto", "fotos")}`
-                  : "Sin fotos por color"}
-              </small>
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** Una foto del color: si es la portada, qué lado muestra y moverla o quitarla. */
 function PhotoTile({ photo, index, total, title, canMark, busy, onSide, onMove, onDelete }) {
@@ -109,7 +53,7 @@ function PhotoTile({ photo, index, total, title, canMark, busy, onSide, onMove, 
 }
 
 /** Las fotos del color elegido y dónde soltar las nuevas (varias a la vez). */
-function ColorPanel({ title, general, photos, progress, canMark, busy, onFiles, onLink, onSide, onMove, onDelete }) {
+function ColorPanel({ title, general, web, photos, progress, canMark, busy, onToggleWeb, onFiles, onLink, onSide, onMove, onDelete }) {
   const fileRef = useRef(null);
   const [link, setLink] = useState("");
   const [over, setOver] = useState(false);
@@ -127,10 +71,22 @@ function ColorPanel({ title, general, photos, progress, canMark, busy, onFiles, 
           <div className="wa-hint">
             {general
               ? "Sirven para cualquier color: por dentro, un detalle o el producto en uso."
-              : "La portada sale cuando piden ver los colores. Las demás, cuando piden verlo por dentro, por atrás o más fotos."}
+              : "La portada es la primera que se ve en la web y la que manda el bot. Las demás son los otros lados."}
           </div>
         </div>
-        <span className="wa-hint">{photos.length} de {MAX_PER_COLOR}</span>
+        {web && (
+          <div className="st-web">
+            <span className="wa-hint">
+              {web.known
+                ? (web.hidden ? "Oculto en la web" : "Se ve en la web")
+                : "No está en el catálogo de Colores: la web no lo puede vender"}
+            </span>
+            {web.known && (
+              <button type="button" className={`wa-switch st-switch ${web.hidden ? "" : "is-on"}`} aria-pressed={!web.hidden}
+                aria-label={`Mostrar ${title} en la web`} onClick={onToggleWeb} />
+            )}
+          </div>
+        )}
       </div>
       <div className="wa-ph-grid">
         {photos.map((p, i) => (
@@ -164,57 +120,29 @@ function ColorPanel({ title, general, photos, progress, canMark, busy, onFiles, 
 }
 
 /**
- * Marketing > WhatsApp > Fotos por color. Cada color tiene una portada y las fotos de sus otros lados. Cuando piden ver los
- * colores el bot manda la portada de cada uno; cuando piden verlo por dentro o más fotos, manda los otros lados.
+ * Colores del producto con sus fotos. Cada color tiene una portada y las fotos de sus otros lados; las fotos se guardan al
+ * instante y las usan la web y el bot. Mostrar u ocultar un color en la web se guarda con el resto de la ficha.
  */
-function WaPhotosTab({ initialProductId = null }) {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [productId, setProductId] = useState(initialProductId);
+function ProductPhotos({ product, hiddenColors, onToggleColor, onChanged }) {
+  const { productId } = product;
   const [detail, setDetail] = useState(null);
   const [active, setActive] = useState(null);
   const [extraColors, setExtraColors] = useState([]);
   const [newColor, setNewColor] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
-  const current = useRef(initialProductId);
 
-  const loadProducts = useCallback(async () => {
+  const loadDetail = useCallback(async () => {
     try {
-      setProducts((await getWaPhotoSummary()) || []);
-    } catch (e) {
-      showError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Si cambian de producto mientras carga otro, se descarta la respuesta que ya no toca.
-  const loadDetail = useCallback(async (id) => {
-    try {
-      const d = await getWaProductPhotos(id);
-      if (current.current === id) setDetail(d);
+      setDetail(await getWaProductPhotos(productId));
     } catch (e) {
       showError(e.message);
     }
-  }, []);
+  }, [productId]);
 
-  useEffect(() => { loadProducts(); }, [loadProducts]);
+  useEffect(() => { loadDetail(); }, [loadDetail]);
 
-  // Desde «Tienda en línea» se llega con el producto ya elegido.
-  useEffect(() => { if (initialProductId) loadDetail(initialProductId); }, [initialProductId, loadDetail]);
-
-  const select = (id) => {
-    if (busy || id === productId) return;
-    current.current = id;
-    setProductId(id);
-    setDetail(null);
-    setActive(null);
-    setExtraColors([]);
-    loadDetail(id);
-  };
-
-  const refresh = () => Promise.all([loadDetail(productId), loadProducts()]);
+  const refresh = () => Promise.all([loadDetail(), onChanged()]);
 
   const run = async (action) => {
     setBusy(true);
@@ -278,7 +206,7 @@ function WaPhotosTab({ initialProductId = null }) {
   };
 
   const remove = (photo) => {
-    if (!window.confirm("¿Quitar esta foto? El bot ya no la mandará.")) return;
+    if (!window.confirm("¿Quitar esta foto? Ya no saldrá en la web ni la mandará el bot.")) return;
     setActive(color);
     run(() => deleteWaProductPhoto(photo.id));
   };
@@ -292,57 +220,48 @@ function WaPhotosTab({ initialProductId = null }) {
     setNewColor("");
   };
 
+  const webColor = (c) => product.colors.find((x) => norm(x.name) === norm(c));
+  const isHidden = (c) => hiddenColors.some((h) => norm(h) === norm(c));
+  const own = color === GENERAL ? null : webColor(color);
+
+  if (!detail) return <Spinner size="sm" />;
   return (
-    <div className="wa-ph">
-      <ProductList products={products} loading={loading} selectedId={productId} onSelect={select} />
+    <>
+      {detail.ready === false && <div className="wa-banner warn mb-3">Falta correr el script de WhatsApp (tabla wa_product_photo).</div>}
+      {detail.ready !== false && detail.sidesReady === false && (
+        <div className="wa-banner warn mb-3">Para marcar qué lado es cada foto falta correr el script 09-fotos-por-lado.sql.</div>
+      )}
 
-      <div className="wa-card wa-ph-detail">
-        {!productId && (
-          <div className="wa-empty">
-            <strong>Elige un producto de la lista</strong>
-            <div>Verás sus colores y las fotos de cada lado que manda el bot.</div>
-          </div>
-        )}
-        {productId && !detail && <Spinner size="sm" />}
-        {detail && (
-          <>
-            <div className="wa-ph-title">
-              <h5>{detail.name}</h5>
-              <div className="wa-hint">{detail.code} · {detail.category} · {money(detail.sale_price)}</div>
-            </div>
-            {detail.ready === false && <div className="wa-banner warn mb-3">Falta correr el script de WhatsApp (tabla wa_product_photo).</div>}
-            {detail.ready !== false && detail.sidesReady === false && (
-              <div className="wa-banner warn mb-3">Para marcar qué lado es cada foto falta correr el script 09-fotos-por-lado.sql.</div>
-            )}
-
-            <div className="wa-ph-colors" role="group" aria-label="Colores">
-              {[...colors, GENERAL].map((c) => {
-                const own = photosOf(c);
-                return (
-                  <button key={c} type="button" className={`wa-ph-color ${c === color ? "on" : ""}`} aria-pressed={c === color}
-                    disabled={busy} onClick={() => setActive(c)}>
-                    {own[0] ? <img src={own[0].image_url} alt="" loading="lazy" /> : <span className="wa-ph-noimg">Sin foto</span>}
-                    <span>{c === GENERAL ? "General" : c}</span>
-                    <small>{own.length ? count(own.length, "foto", "fotos") : "—"}</small>
-                  </button>
-                );
-              })}
-            </div>
-            <form className="wa-ph-newcolor" onSubmit={(e) => { e.preventDefault(); addColor(); }}>
-              <Input bsSize="sm" aria-label="Otro color" placeholder="Otro color (p. ej. Vino)" value={newColor} maxLength={80}
-                onChange={(e) => setNewColor(e.target.value)} />
-              <button type="submit" className="wa-btn sm outline" disabled={busy || !newColor.trim()}>Agregar color</button>
-            </form>
-
-            <ColorPanel key={`${productId}-${color}`} title={color === GENERAL ? "General (sin color)" : color} general={color === GENERAL}
-              photos={list} progress={progress} canMark={detail.sidesReady !== false} busy={busy} onFiles={uploadAll}
-              onLink={(url) => { setActive(color); return run(() => addWaProductPhoto({ productId, colorName, imageUrl: url })); }}
-              onSide={(photo, side) => run(() => setWaProductPhotoSide(photo.id, side))} onMove={move} onDelete={remove} />
-          </>
-        )}
+      <div className="st-variants-title">
+        <strong>Colores</strong> <span className="wa-hint">Elige uno para ver y cambiar sus fotos.</span>
       </div>
-    </div>
+      <div className="wa-ph-colors" role="group" aria-label="Colores">
+        {[...colors, GENERAL].map((c) => {
+          const mine = photosOf(c);
+          const off = c !== GENERAL && mine.length > 0 && (isHidden(c) || webColor(c)?.known === false);
+          return (
+            <button key={c} type="button" className={`wa-ph-color ${c === color ? "on" : ""} ${off ? "st-off" : ""}`} aria-pressed={c === color}
+              disabled={busy} onClick={() => setActive(c)}>
+              {mine[0] ? <img src={mine[0].image_url} alt="" loading="lazy" /> : <span className="wa-ph-noimg">Sin foto</span>}
+              <span>{c === GENERAL ? "General" : c}</span>
+              <small>{mine.length ? `${count(mine.length, "foto", "fotos")}${off ? " · oculto" : ""}` : "Sin fotos"}</small>
+            </button>
+          );
+        })}
+      </div>
+      <form className="wa-ph-newcolor" onSubmit={(e) => { e.preventDefault(); addColor(); }}>
+        <Input bsSize="sm" aria-label="Otro color" placeholder="Otro color (p. ej. Vino)" value={newColor} maxLength={80}
+          onChange={(e) => setNewColor(e.target.value)} />
+        <button type="submit" className="wa-btn sm outline" disabled={busy || !newColor.trim()}>Agregar color</button>
+      </form>
+
+      <ColorPanel key={`${productId}-${color}`} title={color === GENERAL ? "General (sin color)" : color} general={color === GENERAL}
+        web={own && { known: own.known, hidden: isHidden(color) }} onToggleWeb={() => onToggleColor(own.name)}
+        photos={list} progress={progress} canMark={detail.sidesReady !== false} busy={busy} onFiles={uploadAll}
+        onLink={(url) => { setActive(color); return run(() => addWaProductPhoto({ productId, colorName, imageUrl: url })); }}
+        onSide={(photo, side) => run(() => setWaProductPhotoSide(photo.id, side))} onMove={move} onDelete={remove} />
+    </>
   );
 }
 
-export default WaPhotosTab;
+export default ProductPhotos;
