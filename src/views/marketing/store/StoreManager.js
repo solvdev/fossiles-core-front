@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getStoreProducts, publishStoreProducts, saveStoreProduct } from "services/productWebService";
 import { showError, showSuccess } from "utils/notificationHelper";
 import StoreCatalog, { groupProducts } from "./StoreCatalog";
+import StoreLocations from "./StoreLocations";
 import StoreProduct from "./StoreProduct";
+import StoreSectionImages from "./StoreSectionImages";
+import StoreSettings from "./StoreSettings";
+import StoreSlides from "./StoreSlides";
 import { count } from "./storeHelpers";
 import "../whatsapp/WhatsAppCenter.css";
 import "./StoreManager.css";
@@ -16,7 +20,18 @@ const formOf = (p) => ({
   sortOrder: String(p.sortOrder ?? 0),
   featured: Boolean(p.featured),
   hiddenColors: p.colors.filter((c) => c.hidden).map((c) => c.name).sort(),
+  videoUrl: p.videoUrl || "",
+  measures: p.measures || "",
+  discountPercent: p.discountPercent ? String(Number(p.discountPercent)) : "",
 });
+
+const TABS = [
+  ["products", "Productos"],
+  ["slides", "Portada"],
+  ["sections", "Fotos de categorías"],
+  ["stores", "Tiendas"],
+  ["settings", "Ajustes y descuentos"],
+];
 
 /**
  * Marketing > Tienda en línea. Catálogo de la página web por categoría y sección; dentro de cada producto, sus colores y fotos.
@@ -33,6 +48,7 @@ function StoreManager() {
   const [form, setForm] = useState(null);
   // Orden de la lista al abrir un producto: «Siguiente» no salta aunque al guardar cambie de sección o de filtro.
   const [queue, setQueue] = useState([]);
+  const [tab, setTab] = useState("products");
 
   const load = useCallback(async () => {
     try {
@@ -67,7 +83,7 @@ function StoreManager() {
   const save = async (published) => {
     setBusy(true);
     try {
-      const saved = await saveStoreProduct(selectedId, { ...form, sortOrder: Number(form.sortOrder) || 0, published });
+      const saved = await saveStoreProduct(selectedId, { ...form, sortOrder: Number(form.sortOrder) || 0, discountPercent: form.discountPercent === "" ? null : Number(form.discountPercent), published });
       setProducts((list) => list.map((p) => (p.productId === saved.productId ? { ...saved, category: p.category } : p)));
       setForm(formOf(saved));
       showSuccess(published ? "Guardado y publicado en la web." : "Guardado. No se muestra en la web.");
@@ -101,12 +117,26 @@ function StoreManager() {
         <div>
           <div className="wa-eyebrow">Marketing</div>
           <h1 className="wa-title">Tienda en línea</h1>
-          <div className="wa-subtitle">Qué productos, colores y fotos se ven en la página web. El bot de WhatsApp usa las mismas fotos.</div>
+          <div className="wa-subtitle">Todo lo que se ve en la página web: productos, portada, categorías, tiendas y ajustes. El bot de WhatsApp usa las mismas fotos.</div>
         </div>
         {!loading && <span className="wa-badge is-LIVE">{count(products.filter((p) => p.published).length, "publicado", "publicados")}</span>}
       </div>
 
-      {skipped.length > 0 && (
+      <nav className="wa-tabs" aria-label="Secciones de la tienda en línea">
+        {TABS.map(([key, label]) => (
+          <button type="button" key={key} className={`wa-tab ${tab === key ? "is-on" : ""}`}
+            onClick={() => { if (tab === "products" && !canLeave()) return; setTab(key); }}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "slides" && <StoreSlides />}
+      {tab === "sections" && <StoreSectionImages />}
+      {tab === "stores" && <StoreLocations />}
+      {tab === "settings" && <StoreSettings onDiscounted={load} />}
+
+      {tab === "products" && skipped.length > 0 && (
         <div className="wa-banner warn mb-3">
           <div>
             <strong>{count(skipped.length, "producto no se publicó", "productos no se publicaron")}:</strong>
@@ -116,7 +146,7 @@ function StoreManager() {
         </div>
       )}
 
-      {product && form ? (
+      {tab !== "products" ? null : product && form ? (
         <StoreProduct product={product} form={form} dirty={dirty} busy={busy}
           position={{ index: queue.indexOf(selectedId), total: queue.length }} onChange={setForm} onSave={save} onStep={step}
           onBack={() => { if (canLeave()) setSelectedId(null); }} onPhotosChanged={load} />

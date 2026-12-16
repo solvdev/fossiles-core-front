@@ -86,3 +86,24 @@
 }
 .wa-center .st-reference { display: flex; align-items: center; gap: 14px; padding: 12px; margin-bottom: 16px; border-radius: 12px; background: var(--wa-bg); }
 .wa-center .st-reference img { flex: none; width: 110px; height: 110px; object-fit: contain; border-radius: 8px; background: #fff; }
+
+/* Portada, fotos de categorías, tiendas y ajustes */
+.st-list-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.st-list-tools { display: flex; gap: 8px; align-items: center; }
+.st-list-tools .form-control { width: 200px; }
+.st-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.st-edit { max-width: 900px; }
+.st-image-box { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; border: 1px dashed #d6d6d6; border-radius: 10px; background: #fafafa; overflow: hidden; }
+.st-image-box.wide { aspect-ratio: 12 / 5; }
+.st-image-box img { width: 100%; height: 100%; object-fit: cover; }
+.st-image-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.st-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.st-slide, .st-store { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 1px solid #eee; border-radius: 10px; background: #fff; text-align: left; overflow: hidden; cursor: pointer; }
+.st-slide:hover, .st-store:hover { border-color: #bbb; }
+.st-slide img { width: 100%; aspect-ratio: 12 / 5; object-fit: cover; }
+.st-slide > span, .st-store > span { display: flex; flex-direction: column; padding: 0 12px 10px; }
+.st-slide small, .st-store small { color: #888; }
+.st-slide.off, .st-store.off { opacity: 0.55; }
+.st-stores { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.st-store img, .st-store-ph { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #f2f2f2; }

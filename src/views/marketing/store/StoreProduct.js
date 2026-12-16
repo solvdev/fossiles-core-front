@@ -80,6 +80,23 @@ function StoreProduct({ product, form, dirty, busy, position, onChange, onSave, 
             {!form.description.trim() && <span className="wa-hint">Se puede publicar sin descripción, pero ayuda a vender.</span>}
           </div>
           <div className="wa-field">
+            <label htmlFor="st-measures">Medidas</label>
+            <Input id="st-measures" type="textarea" rows={3} maxLength={2000} value={form.measures} disabled={busy}
+              placeholder="Alto 9 cm · Ancho 11 cm (una por línea)" onChange={set("measures")} />
+          </div>
+          <div className="wa-field">
+            <label htmlFor="st-video">Video</label>
+            <Input id="st-video" value={form.videoUrl} maxLength={2000} disabled={busy}
+              placeholder="Enlace de YouTube o Vimeo, o el iframe completo" onChange={set("videoUrl")} />
+            <span className="wa-hint">Sale debajo de las fotos del producto. En YouTube: Compartir › copiar enlace.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="st-discount">Descuento web (%)</label>
+            <Input id="st-discount" type="number" min="0" max="90" value={form.discountPercent} disabled={busy}
+              placeholder="Sin descuento" onChange={set("discountPercent")} />
+            <span className="wa-hint">Solo en la página. Vacío = usa la rebaja de Productos, si tiene.</span>
+          </div>
+          <div className="wa-field">
             <label htmlFor="st-order">Orden en su sección</label>
             <Input id="st-order" type="number" min="0" max="100000" value={form.sortOrder} disabled={busy} onChange={set("sortOrder")} />
             <span className="wa-hint">El número más bajo sale primero.</span>
