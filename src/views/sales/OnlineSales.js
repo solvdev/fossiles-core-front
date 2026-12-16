@@ -649,6 +649,10 @@ function OnlineSales() {
   const [resolveError, setResolveError] = useState("");
   const [resolveSubmitting, setResolveSubmitting] = useState(false);
   const [loadingPO, setLoadingPO] = useState(false);
+  // «¿De dónde sale?» antes de dejar ventas listas para despacho
+  const [sourceRows, setSourceRows] = useState(null);
+  const [sourceChoices, setSourceChoices] = useState({});
+  const [sourceError, setSourceError] = useState("");
   const [fulfillmentResult, setFulfillmentResult] = useState(null);
   const [showFulfillmentModal, setShowFulfillmentModal] = useState(false);
   const [productionDateFrom, setProductionDateFrom] = useState("");
@@ -1113,6 +1117,20 @@ function OnlineSales() {
     );
   };
 
+  /** Aviso cuando la bodega elegida no alcanza: el resto se descuenta de la otra. */
+  const renderSourceShortage = (line, warehouse) => {
+    const fromPt = warehouse === "BODEGA_PT";
+    const has = Math.max(0, Number((fromPt ? line.stockBodegaPt : line.stockDevoluciones) || 0));
+    const short = Number(line.quantity || 0) - has;
+    if (short <= 0) return null;
+    return (
+      <div style={{ color: "#e65100", marginTop: 4 }}>
+        {fromPt ? "Bodega PT" : "Devoluciones"} tiene {has}: {short} {short === 1 ? "saldrá" : "saldrán"} de
+        {" "}{fromPt ? "Devoluciones" : "Bodega PT"}.
+      </div>
+    );
+  };
+
   const saleLeatherSummaryLines = (sale) =>
     (fulfillmentPreview?.leatherSummaryMap || {})[String(sale.id)] || [];
 
@@ -1145,6 +1163,7 @@ function OnlineSales() {
     setResolveSale(null);
     setResolveItems([]);
     setResolveActions({});
+    setResolveWarehouses({});
     setResolveError("");
   };
 
@@ -1155,7 +1174,10 @@ function OnlineSales() {
   const resolveKey = (it, idx) => (it.saleItemId != null ? String(it.saleItemId) : `idx-${idx}`);
   const resolveActionOf = (it, idx) => resolveActions[resolveKey(it, idx)] || "PRODUCE";
   const resolvePiece = (it) => `${it.productId}|${it.colorId}|${String(it.size || "").trim().toUpperCase()}`;
-  const resolveWarehouseOf = (it) => resolveWarehouses[resolvePiece(it)] || "BODEGA_PT";
+  // Venta en línea sale primero de Devoluciones; si allá no hay y en PT sí, se propone PT.
+  const defaultWarehouse = (it) =>
+    Number(it.stockDevoluciones || 0) <= 0 && Number(it.stockBodegaPt || 0) > 0 ? "BODEGA_PT" : "DEVOLUCIONES";
+  const resolveWarehouseOf = (it, idx) => resolveWarehouses[resolveKey(it, idx)] || defaultWarehouse(it);
 
   // Unidades que el sistema no tiene para las líneas de la misma pieza marcadas como «Bodega».
   const resolveMissing = (it) => {
@@ -1170,12 +1192,12 @@ function OnlineSales() {
     if (!resolveSale) return;
     const payload = resolveItems
       .filter((it) => it.saleItemId != null)
-      .map((it) => {
+      .map((it, idx) => {
         const action = resolveActions[String(it.saleItemId)] || "PRODUCE";
         return {
           saleItemId: it.saleItemId,
           action,
-          warehouse: action === "DISPATCH" && resolveMissing(it) > 0 ? resolveWarehouseOf(it) : null,
+          warehouse: action === "DISPATCH" ? resolveWarehouseOf(it, idx) : null,
         };
       });
     if (payload.length === 0) {
@@ -1236,22 +1258,38 @@ function OnlineSales() {
    * Bodega PT: descuenta inventario y deja la venta en PRODUCIDO,
    * que para ventas online significa "lista para preparar/despachar".
    */
-  const handleMarkReadyFromBodega = async () => {
-    const ids = selectedWithStock.map(sale => sale.id);
-    if (ids.length === 0) {
+  const handleMarkReadyFromBodega = () => {
+    if (selectedWithStock.length === 0) {
       showNotification("Selecciona ventas marcadas con stock en Bodega PT / Devoluciones.");
       return;
     }
+    const rows = selectedWithStock.flatMap((sale) =>
+      ((fulfillmentPreview?.linesMap || {})[String(sale.id)] || [])
+        .filter((line) => line.saleItemId != null)
+        .map((line) => ({ ...line, saleNumber: sale.saleNumber, customerName: sale.customerName })));
+    setSourceChoices(Object.fromEntries(rows.map((r) => [String(r.saleItemId), defaultWarehouse(r)])));
+    setSourceError("");
+    setSourceRows(rows);
+  };
+
+  const closeSourceModal = () => {
+    if (!loadingPO) setSourceRows(null);
+  };
+
+  const confirmMarkReady = async () => {
+    const ids = selectedWithStock.map(sale => sale.id);
     setLoadingPO(true);
+    setSourceError("");
     try {
-      const result = await processFulfillment(ids);
+      const result = await processFulfillment(ids, sourceChoices);
+      setSourceRows(null);
       setFulfillmentResult(result);
       setShowFulfillmentModal(true);
       setSelectedForPO(new Set());
       loadEligibleSales();
       loadSales();
     } catch (e) {
-      setError(e.message);
+      setSourceError(e.message);
     } finally {
       setLoadingPO(false);
     }
@@ -5374,6 +5412,74 @@ function OnlineSales() {
         </ModalFooter>
       </Modal>
 
+      {/* ═══ MODAL ¿DE DÓNDE SALE? (listo para despacho) ═══ */}
+      <Modal isOpen={sourceRows !== null} toggle={closeSourceModal} size="lg">
+        <ModalHeader toggle={closeSourceModal}>¿De dónde sale cada producto?</ModalHeader>
+        <ModalBody>
+          <div className="text-muted mb-3" style={{ fontSize: 12 }}>
+            Al confirmar se descuenta de la bodega elegida y las ventas quedan listas para despacho.
+            Lo normal en venta en línea es sacar primero de <strong>Devoluciones</strong>.
+          </div>
+          {sourceError && <Alert color="danger" className="mb-3">{sourceError}</Alert>}
+          <Table size="sm" bordered responsive style={{ fontSize: 12 }}>
+            <thead className="thead-light">
+              <tr>
+                <th>Venta</th>
+                <th>Producto</th>
+                <th className="text-right">Pide</th>
+                <th className="text-right">Devoluciones</th>
+                <th className="text-right">Bodega PT</th>
+                <th style={{ width: 210 }}>¿De dónde sale?</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(sourceRows || []).map((r) => {
+                const key = String(r.saleItemId);
+                return (
+                  <tr key={key}>
+                    <td>
+                      <strong>#{r.saleNumber}</strong>
+                      <div className="text-muted">{r.customerName}</div>
+                    </td>
+                    <td>
+                      <strong>{r.productCode}</strong> {r.productName}
+                      {r.colorName && <span className="text-muted"> · {r.colorName}</span>}
+                      {r.size && <span className="text-muted"> · Talla {r.size}</span>}
+                    </td>
+                    <td className="text-right"><strong>{Number(r.quantity || 0)}</strong></td>
+                    <td className="text-right">{Number(r.stockDevoluciones || 0)}</td>
+                    <td className="text-right">{Number(r.stockBodegaPt || 0)}</td>
+                    <td>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {[["DEVOLUCIONES", "Devoluciones"], ["BODEGA_PT", "Bodega PT"]].map(([code, label]) => (
+                          <Button
+                            key={code}
+                            color={sourceChoices[key] === code ? "success" : "secondary"}
+                            outline={sourceChoices[key] !== code}
+                            size="sm"
+                            disabled={loadingPO}
+                            onClick={() => setSourceChoices((prev) => ({ ...prev, [key]: code }))}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                      </div>
+                      {renderSourceShortage(r, sourceChoices[key])}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </ModalBody>
+        <ModalFooter>
+          <Button color="secondary" outline onClick={closeSourceModal} disabled={loadingPO}>Cancelar</Button>
+          <Button color="primary" onClick={confirmMarkReady} disabled={loadingPO}>
+            {loadingPO ? (<><Spinner size="sm" /> Guardando...</>) : "Confirmar y descontar"}
+          </Button>
+        </ModalFooter>
+      </Modal>
+
       {/* ═══ MODAL RESOLVER VENTA MIXTA ═══ */}
       <Modal isOpen={!!resolveSale} toggle={closeResolveMixedModal} size="lg">
         <ModalHeader toggle={closeResolveMixedModal}>
@@ -5388,7 +5494,8 @@ function OnlineSales() {
           ) : (
             <>
               <div className="text-muted mb-3" style={{ fontSize: 12 }}>
-                Elija por cada producto si <strong>sale de bodega</strong> o se <strong>manda a producción</strong>.
+                Elija por cada producto si sale de <strong>Devoluciones</strong>, de <strong>Bodega PT</strong> o se
+                {" "}<strong>manda a producción</strong>. Esa bodega es la que se descuenta al despachar.
                 Si todo sale de bodega, la venta queda lista para despacho.
               </div>
 
@@ -5404,7 +5511,7 @@ function OnlineSales() {
                       <th className="text-right">Pide</th>
                       <th className="text-right">Devoluciones</th>
                       <th className="text-right">Bodega PT</th>
-                      <th style={{ width: 230 }}>¿De dónde sale?</th>
+                      <th style={{ width: 300 }}>¿De dónde sale?</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5424,14 +5531,23 @@ function OnlineSales() {
                           <td className="text-right">{Number(it.stockBodegaPt || 0)}</td>
                           <td>
                             <div style={{ display: "flex", gap: 6 }}>
-                              <Button
-                                color={action === "DISPATCH" ? "success" : "secondary"}
-                                outline={action !== "DISPATCH"}
-                                size="sm"
-                                onClick={() => setResolveAction(key, "DISPATCH")}
-                              >
-                                Bodega
-                              </Button>
+                              {[["DEVOLUCIONES", "Devoluciones"], ["BODEGA_PT", "Bodega PT"]].map(([code, label]) => {
+                                const active = action === "DISPATCH" && resolveWarehouseOf(it, idx) === code;
+                                return (
+                                  <Button
+                                    key={code}
+                                    color={active ? "success" : "secondary"}
+                                    outline={!active}
+                                    size="sm"
+                                    onClick={() => {
+                                      setResolveAction(key, "DISPATCH");
+                                      setResolveWarehouses((prev) => ({ ...prev, [key]: code }));
+                                    }}
+                                  >
+                                    {label}
+                                  </Button>
+                                );
+                              })}
                               <Button
                                 color={action === "PRODUCE" ? "primary" : "secondary"}
                                 outline={action !== "PRODUCE"}
@@ -5441,23 +5557,11 @@ function OnlineSales() {
                                 Producción
                               </Button>
                             </div>
-                            {missing > 0 && (
+                            {missing > 0 ? (
                               <div style={{ color: "#e65100", marginTop: 4 }}>
-                                El sistema no tiene {missing}. ¿En qué bodega está?
-                                <Input
-                                  type="select"
-                                  bsSize="sm"
-                                  value={resolveWarehouseOf(it)}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    setResolveWarehouses((prev) => ({ ...prev, [resolvePiece(it)]: value }));
-                                  }}
-                                >
-                                  <option value="BODEGA_PT">Bodega PT</option>
-                                  <option value="DEVOLUCIONES">Devoluciones</option>
-                                </Input>
+                                El sistema no tiene {missing}: se ingresará en la bodega elegida.
                               </div>
-                            )}
+                            ) : action === "DISPATCH" && renderSourceShortage(it, resolveWarehouseOf(it, idx))}
                           </td>
                         </tr>
                       );
