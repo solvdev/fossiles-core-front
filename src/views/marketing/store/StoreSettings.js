@@ -64,6 +64,7 @@ function StoreSettings({ onDiscounted }) {
 
   if (!form) return <div className="wa-card"><Spinner size="sm" /> Cargando…</div>;
   const cartOn = form.CART_ENABLED !== "false";
+  const codOn = form.COD_ENABLED === "true";
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const sections = CATEGORIES[discount.department][1];
@@ -82,6 +83,14 @@ function StoreSettings({ onDiscounted }) {
               save({ CART_ENABLED: cartOn ? "false" : "true" });
             }} />
         </div>
+        <div className="wa-switch-row">
+          <div>
+            <span className="wa-label">Pago contra entrega {codOn ? "encendido" : "apagado"}</span>
+            <div className="wa-hint">Al pagar, el cliente puede elegir «Contra entrega». El pedido entra a Ventas en línea como Contra Entrega, sin cobro con tarjeta.</div>
+          </div>
+          <button type="button" className={`wa-switch ${codOn ? "is-on" : ""}`} aria-pressed={codOn} aria-label="Pago contra entrega" disabled={busy}
+            onClick={() => save({ COD_ENABLED: codOn ? "false" : "true" })} />
+        </div>
       </div>
 
       <div className="wa-card st-form mb-3">
@@ -90,7 +99,12 @@ function StoreSettings({ onDiscounted }) {
           <div className="wa-field">
             <label htmlFor="se-ship">Costo de envío (Q)</label>
             <Input id="se-ship" type="number" min="0" max="500" step="0.01" value={form.SHIPPING_COST || ""} disabled={busy} onChange={set("SHIPPING_COST")} />
-            <span className="wa-hint">Se suma a cada pedido pagado en la página.</span>
+            <span className="wa-hint">Se suma a cada pedido pagado con tarjeta en la página.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="se-cod-ship">Envío contra entrega (Q)</label>
+            <Input id="se-cod-ship" type="number" min="0" max="500" step="0.01" value={form.COD_SHIPPING_COST || ""} disabled={busy} onChange={set("COD_SHIPPING_COST")} />
+            <span className="wa-hint">Se suma a los pedidos contra entrega. Vacío = el mismo de tarjeta.</span>
           </div>
           <div className="wa-field">
             <label htmlFor="se-wa">WhatsApp</label>
@@ -107,7 +121,7 @@ function StoreSettings({ onDiscounted }) {
         ))}
         <div className="st-actions">
           <button type="button" className="wa-btn primary" disabled={busy || !dirty}
-            onClick={() => save(Object.fromEntries(["SHIPPING_COST", "WHATSAPP_NUMBER", ...FIELDS.map((f) => f[0])].map((k) => [k, form[k] || ""])))}>
+            onClick={() => save(Object.fromEntries(["SHIPPING_COST", "WHATSAPP_NUMBER", ...(form.COD_SHIPPING_COST ? ["COD_SHIPPING_COST"] : []), ...FIELDS.map((f) => f[0])].map((k) => [k, form[k] || ""])))}>
             Guardar
           </button>
           {dirty && <button type="button" className="wa-btn" disabled={busy} onClick={() => setForm(saved)}>Deshacer</button>}
