@@ -40,6 +40,7 @@ import { canEditTaxInvoiceFel } from "../../utils/taxInvoiceEditHelper";
 import OnlineSalesLedger from "../../components/onlineLedger/OnlineSalesLedger";
 import DayNav from "../../components/onlineLedger/DayNav";
 import SalesSheet, { SheetAction } from "../../components/onlineSales/SalesSheet";
+import DriverGuideModal from "../../components/onlineSales/DriverGuideModal";
 import BotOrdersPanel from "../../components/onlineSales/BotOrdersPanel";
 import PendingExchangeReceptions, { ReceptionReasonModal } from "../../components/onlineSales/PendingExchangeReceptions";
 import { carrierOf, fold, statusOf } from "../../components/onlineLedger/onlineLedgerHelper";
@@ -688,6 +689,7 @@ function OnlineSales() {
   const [felEditTarget, setFelEditTarget] = useState(null);
   // { phase: 'preview', sale } | { phase: 'result', sale, invoice }
   const [showShipmentModal, setShowShipmentModal] = useState(false);
+  const [driverGuideSales, setDriverGuideSales] = useState(null);
   const [shipmentSale, setShipmentSale] = useState(null);
   const [shipmentForm, setShipmentForm] = useState({
     shippingCarrier: "FORZA_DELIVERY",
@@ -1380,6 +1382,11 @@ function OnlineSales() {
     }
     return result;
   }, [sales, filterStatus, filterCarrier, filterShipmentPending, filterQuery]); // eslint-disable-line
+
+  // Guía propia solo para motorista (Forza y Guatex traen la suya) y con número de envío ya asignado.
+  const canPrintDriverGuide = (sale) => Boolean(sale.shipmentNumber)
+    && carrierOf(sale.shippingCarrier).key === "moto" && !NON_DISPATCH_STATUSES.includes(sale.status);
+  const driverGuideList = shipmentSales.filter(canPrintDriverGuide);
 
   // ─── Form helpers ───────────────────────────────────────────────
 
@@ -3137,6 +3144,11 @@ function OnlineSales() {
                   </div>
                 </div>
                 <div className="end">
+                  <button type="button" className="ol-btn sm" disabled={loading || driverGuideList.length === 0}
+                    title={driverGuideList.length === 0 ? "No hay envíos de motorista con número de envío en esta lista" : "Imprimir en TSC o Zebra"}
+                    onClick={() => setDriverGuideSales(driverGuideList)}>
+                    <i className="nc-icon nc-tag-content" /> Guías de motorista ({driverGuideList.length})
+                  </button>{" "}
                   <button type="button" className="ol-btn quiet sm" onClick={loadSales} disabled={loading}>
                     {loading ? <Spinner size="sm" /> : <i className="nc-icon nc-refresh-69" />} Actualizar
                   </button>
@@ -3273,6 +3285,14 @@ function OnlineSales() {
                                 <button type="button" className="ol-btn quiet sm" onClick={() => void downloadShipmentPdf(sale)}>
                                   PDF
                                 </button>
+                                {canPrintDriverGuide(sale) && (
+                                  <>
+                                    {" "}
+                                    <button type="button" className="ol-btn sm" onClick={() => setDriverGuideSales([sale])}>
+                                      Guía
+                                    </button>
+                                  </>
+                                )}
                               </>
                             ) : NON_DISPATCH_STATUSES.includes(sale.status) ? "—" : (
                               <button type="button" className="ol-btn primary sm" onClick={() => openShipmentModal(sale)}>
@@ -5703,6 +5723,10 @@ function OnlineSales() {
           );
         })()}
       </Modal>
+
+      {driverGuideSales && (
+        <DriverGuideModal sales={driverGuideSales} onClose={() => setDriverGuideSales(null)} />
+      )}
 
       <EditTaxInvoiceFelModal
         isOpen={Boolean(felEditTarget)}
