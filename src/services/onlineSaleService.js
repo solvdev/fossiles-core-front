@@ -607,3 +607,26 @@ export const confirmBotOrder = (id, { reference, paymentMethod }) =>
 
 export const discardBotOrder = (id, reason) =>
   botOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
+
+// ─── Promociones en venta en línea ──────────────────────────────
+
+/** Promociones vigentes marcadas «Venta en línea» en Kioscos > Promociones. */
+export const getOnlinePromotions = async () => {
+  const response = await fetch(`${API_URL}/online-sale-promotions`, { headers: headers() });
+  if (!response.ok) throw new Error('No se pudieron cargar las promociones');
+  return response.json();
+};
+
+/** Calcula la promoción sobre las líneas (precio normal). Sin promotionId usa la que dé más. */
+export const estimateOnlinePromotion = async (data) => {
+  const response = await fetch(`${API_URL}/online-sale-promotions/estimate`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify(data)
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || 'No se pudo calcular la promoción');
+  }
+  return response.json();
+};

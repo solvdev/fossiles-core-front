@@ -16,7 +16,7 @@ import {
   registerOnlineSaleShipment,
   getReturnInventory, getReturnEvents, getReturnForPrint,
   createOnlineSaleExchange, searchOnlineSaleShipments, getPendingReturnReceptions, undoReturnReception,
-  PAYMENT_METHODS, SALESPERSONS, SOCIAL_NETWORKS, SHIPPING_CARRIERS, SALE_STATUSES
+  PAYMENT_METHODS, SALESPERSONS, SOCIAL_NETWORKS, SHIPPING_CARRIERS, SALE_STATUSES, getOnlinePromotions, estimateOnlinePromotion
 } from "../../services/onlineSaleService";
 import { getWarehouseView } from "../../services/productionOrderService";
 import * as XLSX from "xlsx";
@@ -1437,7 +1437,8 @@ function OnlineSales() {
       shippingCarrier: "FORZA_DELIVERY",
       saleDate: today(), socialNetwork: "WHATSAPP", email: "",
       guideNumber: "", paymentAuthorization: "",
-      observations: "", salesperson: "Anthony Ixcajo"
+      observations: "", salesperson: "Anthony Ixcajo",
+      promotionName: "", promotionDiscount: null
     };
   }
 
@@ -1478,7 +1479,9 @@ function OnlineSales() {
       guideNumber: sale.guideNumber || "",
       paymentAuthorization: sale.paymentAuthorization || "",
       observations: sale.observations || "",
-      salesperson: sale.salesperson || "Anthony Ixcajo"
+      salesperson: sale.salesperson || "Anthony Ixcajo",
+      promotionName: sale.promotionName || "",
+      promotionDiscount: sale.promotionDiscount ?? null
     });
     setShowForm(true);
   };
@@ -1536,6 +1539,67 @@ function OnlineSales() {
     });
   };
 
+  // ─── Promoción en línea (Kioscos > Promociones marcadas «Venta en línea») ───
+  const [onlinePromos, setOnlinePromos] = useState([]);
+  const [promoChoice, setPromoChoice] = useState("AUTO");
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoMsg, setPromoMsg] = useState("");
+  useEffect(() => {
+    if (!showForm) return;
+    setPromoMsg("");
+    getOnlinePromotions().then(setOnlinePromos).catch(() => setOnlinePromos([]));
+  }, [showForm]);
+
+  /** Precio normal de la línea: el del producto; si no hay, el que tiene escrito. */
+  const basePriceOf = (it) => {
+    const p = products.find((x) => x.id === it.productId);
+    return p && p.salePrice ? Number(p.salePrice) : parseFloat(it.unitPrice) || 0;
+  };
+
+  const applyPromotion = async () => {
+    const withProduct = formData.items.map((it, i) => ({ it, i })).filter(({ it }) => it.productId);
+    if (!withProduct.length) { setPromoMsg("Agrega productos antes de aplicar la promoción."); return; }
+    setPromoBusy(true);
+    setPromoMsg("");
+    try {
+      const r = await estimateOnlinePromotion({
+        promotionId: promoChoice === "AUTO" ? null : Number(promoChoice),
+        paymentMethod: formData.paymentMethod,
+        items: withProduct.map(({ it }) => ({
+          productId: it.productId, colorId: it.colorId || null, size: it.size || null,
+          quantity: parseInt(it.quantity) || 1, unitPrice: basePriceOf(it),
+        })),
+      });
+      if (!r.promotionId) {
+        setPromoMsg("Ninguna promoción aplica a estos productos.");
+        return;
+      }
+      setFormData((prev) => {
+        const items = [...prev.items];
+        withProduct.forEach(({ i }, k) => {
+          const line = r.lines[k];
+          if (line) items[i] = { ...items[i], unitPrice: String(line.unitPrice) };
+        });
+        return { ...prev, items, promotionName: r.promotionName, promotionDiscount: r.discountAmount };
+      });
+      setPromoMsg(`Aplicada: ${r.promotionName} (−Q${Number(r.discountAmount).toFixed(2)}).`);
+    } catch (e) {
+      setPromoMsg(e.message);
+    } finally {
+      setPromoBusy(false);
+    }
+  };
+
+  const removePromotion = () => {
+    setFormData((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => (it.productId ? { ...it, unitPrice: String(basePriceOf(it)) } : it)),
+      promotionName: "",
+      promotionDiscount: null,
+    }));
+    setPromoMsg("Promoción quitada: los productos regresaron a su precio normal.");
+  };
+
   const handleItemProductSelect = (index, product) => {
     setFormData(prev => {
       const items = [...prev.items];
@@ -1574,6 +1638,9 @@ function OnlineSales() {
         paymentAuthorization: formData.paymentAuthorization,
         observations: formData.observations,
         salesperson: formData.salesperson,
+        // "" quita la promoción guardada; los precios de las líneas ya traen el descuento.
+        promotionName: formData.promotionName || "",
+        promotionDiscount: formData.promotionName ? formData.promotionDiscount : null,
         items: validItems.map(it => ({
           productId: it.productId,
           colorId: it.colorId || null,
@@ -4518,6 +4585,37 @@ function OnlineSales() {
               </div>
             </Col>
           </Row>
+
+          {(onlinePromos.length > 0 || formData.promotionName) && (
+            <div style={{ border: "1px dashed #c9a227", borderRadius: 6, padding: "10px 12px", marginTop: 10, background: "#fffbea" }}>
+              <Row className="align-items-end">
+                <Col md="5">
+                  <FormGroup className="mb-1">
+                    <Label style={{ fontSize: 11 }}>Promoción</Label>
+                    <Input bsSize="sm" type="select" value={promoChoice} disabled={promoBusy}
+                      onChange={(e) => setPromoChoice(e.target.value)}>
+                      <option value="AUTO">La que dé más descuento</option>
+                      {onlinePromos.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </Input>
+                  </FormGroup>
+                </Col>
+                <Col md="7" className="mb-1">
+                  <Button color="warning" size="sm" disabled={promoBusy || onlinePromos.length === 0} onClick={applyPromotion}>
+                    {promoBusy ? "Calculando…" : "Aplicar promoción"}
+                  </Button>{" "}
+                  {formData.promotionName && (
+                    <Button color="secondary" outline size="sm" disabled={promoBusy} onClick={removePromotion}>Quitar</Button>
+                  )}
+                </Col>
+              </Row>
+              <div style={{ fontSize: 12, color: "#6b5b00" }}>
+                {formData.promotionName
+                  ? <>Con <strong>{formData.promotionName}</strong>{formData.promotionDiscount != null ? ` (−Q${Number(formData.promotionDiscount).toFixed(2)})` : ""}. Si cambias productos, cantidades o la forma de pago, vuelve a aplicarla.</>
+                  : "Las promociones de Kioscos marcadas «Venta en línea». Se calculan sobre el precio normal."}
+                {promoMsg && <div style={{ marginTop: 4 }}>{promoMsg}</div>}
+              </div>
+            </div>
+          )}
 
           <hr />
           <h6 className="text-muted mb-3">PAGO Y ENVÍO</h6>
