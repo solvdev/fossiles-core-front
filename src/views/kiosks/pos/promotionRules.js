@@ -298,6 +298,9 @@ export const EMPTY_PROMO_FORM = () => ({
   startDate: "",
   endDate: "",
   active: true,
+  // Dónde aplica: casi siempre en los dos; a veces solo en venta en línea.
+  appliesKiosks: true,
+  appliesOnline: true,
 });
 
 /** Kioscos de una promoción (lista nueva o kiosco único viejo), como texto. Vacío = todos. */
@@ -305,6 +308,13 @@ export const promoKioskIds = (promo) => {
   const list = Array.isArray(promo?.kioskLocationIds) ? promo.kioskLocationIds : [];
   const ids = list.length ? list : promo?.kioskLocationId ? [promo.kioskLocationId] : [];
   return ids.map((id) => String(id));
+};
+
+/** Dónde aplica la promoción, en palabras. */
+export const promoChannelLabel = (promo) => {
+  const k = promo?.appliesKiosks !== false;
+  const o = promo?.appliesOnline === true;
+  return k && o ? "Kioscos y en línea" : o ? "Solo en línea" : "Solo kioscos";
 };
 
 export const promotionToForm = (promo) => ({
@@ -328,6 +338,8 @@ export const promotionToForm = (promo) => ({
   startDate: promo?.startDate || "",
   endDate: promo?.endDate || "",
   active: promo?.active !== false,
+  appliesKiosks: promo?.appliesKiosks !== false,
+  appliesOnline: promo?.appliesOnline === true,
 });
 
 /** Payload para POST/PUT /kiosk-pos/promotions (y para simular lo que se está armando). */
@@ -339,6 +351,8 @@ export const buildPromotionPayload = (promoForm) => {
     startDate: promoForm.startDate || null,
     endDate: promoForm.endDate || null,
     active: Boolean(promoForm.active),
+    appliesKiosks: promoForm.appliesKiosks !== false,
+    appliesOnline: Boolean(promoForm.appliesOnline),
     // Vacío = todos los kioscos (incluidos los nuevos).
     kioskLocationIds: promoKioskIds(promoForm).map(Number).filter((id) => Number.isFinite(id) && id > 0),
     kioskLocationId: null,
