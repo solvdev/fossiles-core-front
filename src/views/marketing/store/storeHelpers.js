@@ -19,3 +19,7 @@ export const stateOf = (p) => {
   if (p.published) return p.missing.length ? ["bad", `Publicado, pero falta ${p.missing.join(", ")}`] : ["ok", "Publicado"];
   return p.missing.length ? ["", `Falta ${p.missing.join(", ")}`] : ["ready", "Listo para publicar"];
 };
+
+/** Las fotos que ya traía la página (/img/...) se ven desde la tienda; las subidas aquí son de S3. */
+const STORE_URL = process.env.REACT_APP_STORE_URL || "https://fossilescorp.com";
+export const imageSrc = (url) => (url && url.startsWith("/") ? `${STORE_URL}${url}` : url);

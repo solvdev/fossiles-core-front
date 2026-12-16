@@ -3,14 +3,14 @@ const MAX_SIDE = 1600;
 const KEEP_BELOW = 900 * 1024;
 
 /** Deja la foto lista para WhatsApp: la reduce y la pasa a JPG si hace falta (las de celular pesan de más). */
-export async function preparePhoto(file) {
+export async function preparePhoto(file, maxSide = MAX_SIDE) {
   let bitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch (e) {
     throw new Error(`«${file.name}» no se pudo leer. Si viene de un iPhone (HEIC), pásala antes a JPG.`);
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   if (scale === 1 && file.type === "image/jpeg" && file.size <= KEEP_BELOW) {
     bitmap.close();
     return file;
