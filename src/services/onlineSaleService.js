@@ -166,12 +166,13 @@ export const getDailySummary = async (startDate, endDate) => {
  * - Ventas con stock → despachadas desde inventario (status PRODUCIDO)
  * - Ventas sin stock → se crean órdenes de producción
  * Retorna: { message, fulfilledFromInventory, productionOrdersCreated, fulfilledCount, productionCount, bodegaPtFound }
+ * warehouses (opcional): { [saleItemId]: 'DEVOLUCIONES' | 'BODEGA_PT' }; lo que no venga sale primero de Devoluciones.
  */
-export const processFulfillment = async (saleIds) => {
+export const processFulfillment = async (saleIds, warehouses = {}) => {
   const response = await fetch(`${API_URL}/online-sales/process-fulfillment`, {
     method: 'POST',
     headers: headers(),
-    body: JSON.stringify({ saleIds })
+    body: JSON.stringify({ saleIds, warehouses })
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ message: 'Error al procesar ventas' }));
@@ -211,7 +212,8 @@ export const getSaleItemsPreview = async (saleId) => {
 
 /**
  * Resuelve venta mixta: items DISPATCH se despachan, items PRODUCE se mueven a sub-pedido y crean OP.
- * items: [{ saleItemId, action: 'DISPATCH' | 'PRODUCE' }]
+ * items: [{ saleItemId, action: 'DISPATCH' | 'PRODUCE', warehouse: 'DEVOLUCIONES' | 'BODEGA_PT' | null }]
+ * warehouse: de dónde sale la línea DISPATCH; se guarda y manda al despachar.
  */
 export const resolveMixedSale = async (saleId, items) => {
   const response = await fetch(`${API_URL}/online-sales/${saleId}/resolve-mixed`, {
