@@ -15,7 +15,7 @@ import {
   importOnlineSales, returnOnlineSale, voidOnlineSale, previewVoidOnlineSale, cancelOnlineSaleDispatch,
   registerOnlineSaleShipment,
   getReturnInventory, getReturnEvents, getReturnForPrint,
-  createOnlineSaleExchange, searchOnlineSaleShipments,
+  createOnlineSaleExchange, searchOnlineSaleShipments, getPendingReturnReceptions, undoReturnReception,
   PAYMENT_METHODS, SALESPERSONS, SOCIAL_NETWORKS, SHIPPING_CARRIERS, SALE_STATUSES
 } from "../../services/onlineSaleService";
 import { getWarehouseView } from "../../services/productionOrderService";
@@ -41,6 +41,7 @@ import OnlineSalesLedger from "../../components/onlineLedger/OnlineSalesLedger";
 import DayNav from "../../components/onlineLedger/DayNav";
 import SalesSheet, { SheetAction } from "../../components/onlineSales/SalesSheet";
 import BotOrdersPanel from "../../components/onlineSales/BotOrdersPanel";
+import PendingExchangeReceptions, { ReceptionReasonModal } from "../../components/onlineSales/PendingExchangeReceptions";
 import { carrierOf, fold, statusOf } from "../../components/onlineLedger/onlineLedgerHelper";
 import "../../components/onlineLedger/OnlineLedger.css";
 
@@ -715,6 +716,13 @@ function OnlineSales() {
   // true cuando todas las líneas eran «ya va en el envío destino»: solo se registró la devolución
   const [exchangeRegisteredOnly, setExchangeRegisteredOnly] = useState(false);
 
+  // ¿Lo que devuelve el cliente ya está en bodega? "NO" = por recibir | "BUENO" | "DAÑADO"
+  const [exchangeProductIn, setExchangeProductIn] = useState("NO");
+  // Cambios cuyo producto todavía no llega
+  const [pendingReceptions, setPendingReceptions] = useState([]);
+  const [pendingReceptionsError, setPendingReceptionsError] = useState("");
+  const [undoReceptionEvent, setUndoReceptionEvent] = useState(null);
+
   // Inventario de devoluciones (historial)
   const [returnsStartDate, setReturnsStartDate] = useState(() => dateDaysAgo(30));
   const [returnsEndDate, setReturnsEndDate] = useState(() => today());
@@ -862,6 +870,24 @@ function OnlineSales() {
     if (activeTab === "devoluciones") loadReturns();
     if (activeTab === "resumen") loadSummary();
   }, [activeTab]); // eslint-disable-line
+
+  const loadPendingReceptions = useCallback(async () => {
+    try {
+      const rows = await getPendingReturnReceptions();
+      setPendingReceptions(Array.isArray(rows) ? rows : []);
+      setPendingReceptionsError("");
+    } catch (e) {
+      setPendingReceptionsError(e.message || "No se pudieron cargar los productos por recibir.");
+    }
+  }, []);
+
+  useEffect(() => { loadPendingReceptions(); }, [loadPendingReceptions]);
+
+  const handleReceptionChanged = (message) => {
+    showNotification(message);
+    loadPendingReceptions();
+    loadReturns();
+  };
 
   const loadReturns = async () => {
     try {
@@ -1825,6 +1851,7 @@ function OnlineSales() {
     setExchangeTargetSale(null);
     setExchangeAddedToExisting(false);
     setExchangeRegisteredOnly(false);
+    setExchangeProductIn("NO");
     setShowExchangeModal(true);
   };
 
@@ -1875,6 +1902,8 @@ function OnlineSales() {
         shippingCarrier: exchangeForm.shippingCarrier,
         guideNumber: exchangeForm.guideNumber || "",
         observations: exchangeForm.observations || "",
+        productReceived: exchangeProductIn !== "NO",
+        receivedCondition: exchangeProductIn !== "NO" ? exchangeProductIn : null,
         items: selected.map((it) => {
           const max = it.maxQuantity || 1;
           const qty = parseInt(it.quantity, 10) || 1;
@@ -1900,13 +1929,15 @@ function OnlineSales() {
       setExchangeAddedToExisting(addToExisting);
       const registeredOnly = addToExisting && selected.every((it) => it.replaceMode === "NOLINE");
       setExchangeRegisteredOnly(registeredOnly);
+      const productNote = exchangeProductIn === "NO" ? "Producto por recibir." : "Producto recibido en bodega.";
       showNotification(
         registeredOnly
-          ? `CAMBIO registrado contra el envío ${created.shipmentNumber || created.id}. Unidades en Devoluciones.`
+          ? `CAMBIO registrado contra el envío ${created.shipmentNumber || created.id}. ${productNote}`
           : addToExisting
-          ? `CAMBIO agregado al envío ${created.shipmentNumber || created.id}. Unidades en Devoluciones.`
-          : `CAMBIO creado · ${created.shipmentNumber || created.id}. Unidades en Devoluciones.`
+          ? `CAMBIO agregado al envío ${created.shipmentNumber || created.id}. ${productNote}`
+          : `CAMBIO creado · ${created.shipmentNumber || created.id}. ${productNote}`
       );
+      loadPendingReceptions();
       if (lookupSearched) searchSalesForAction();
       if (activeTab === "devoluciones") loadReturns();
     } catch (e) {
@@ -2028,7 +2059,9 @@ function OnlineSales() {
     const reason = String(dto?.returnReason ?? "").trim();
     const condition = String(dto?.itemCondition ?? "").trim();
     if (reason) parts.push(reason);
-    if (condition) parts.push(`Condición: ${condition}`);
+    if (dto?.receptionStatus === "PENDIENTE") parts.push("Producto por recibir");
+    else if (dto?.receptionStatus === "NO_RECIBIDO") parts.push("El producto no llegó completo");
+    else if (condition) parts.push(`Condición: ${condition}`);
     if (dto?.exchangeShipmentNumber) {
       parts.push(`Relacionado con el envío de cambio ${dto.exchangeShipmentNumber}`);
     }
@@ -2970,6 +3003,9 @@ function OnlineSales() {
             <button key={id} type="button" role="tab" aria-selected={activeTab === id}
               className={activeTab === id ? "is-on" : ""} onClick={() => setActiveTab(id)}>
               {label}
+              {id === "devoluciones" && pendingReceptions.length > 0 && (
+                <span className="c warn" title="Cambios con producto por recibir">{pendingReceptions.length}</span>
+              )}
               {id === "produccion" && eligibleSales.length > 0 && <span className="c warn">{eligibleSales.length}</span>}
             </button>
           ))}
@@ -3342,12 +3378,14 @@ function OnlineSales() {
             </CardBody>
           </Card>
 
+          <PendingExchangeReceptions rows={pendingReceptions} error={pendingReceptionsError} onChanged={handleReceptionChanged} />
+
           <Card className="os-card">
             <CardHeader>
               <div className="ol-head" style={{ marginBottom: 10 }}>
                 <div>
                   <h4>Historial</h4>
-                  <div className="sub">Documentos que ya ingresaron a Devoluciones · el stock está en Inventarios → Productos → DEVOLUCIÓN</div>
+                  <div className="sub">Cambios y devoluciones registrados · solo lo recibido está en inventario · el stock está en Inventarios → Productos → DEVOLUCIÓN</div>
                 </div>
                 <div className="end">
                   <button type="button" className="ol-btn quiet sm"
@@ -3417,6 +3455,7 @@ function OnlineSales() {
                             <th style={{ width: 150 }}>Envío del cambio</th>
                             <th style={{ width: 200 }}>Devuelve</th>
                             <th style={{ width: 200 }}>Se envió</th>
+                            <th style={{ width: 120 }}>Producto</th>
                             <th style={{ width: 120 }}>Condición</th>
                             <th>Motivo</th>
                             <th style={{ width: 180 }}>Acciones</th>
@@ -3442,6 +3481,13 @@ function OnlineSales() {
                               <td style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
                                 {isExchangeDocument(e.returnReason) ? (e.sentItems || "—") : "—"}
                               </td>
+                              <td title={e.receptionNotes || undefined}>
+                                {e.receptionStatus === "PENDIENTE"
+                                  ? <span className="ol-st wait">Por recibir</span>
+                                  : e.receptionStatus === "NO_RECIBIDO"
+                                  ? <span className="ol-st void">No llegó</span>
+                                  : <span className="ol-st ok">Recibido</span>}
+                              </td>
                               <td>
                                 <Badge color={String(e.itemCondition || "").toUpperCase() === "DAÑADO" ? "danger" : "secondary"}>
                                   {e.itemCondition || "—"}
@@ -3455,6 +3501,13 @@ function OnlineSales() {
                                 <button type="button" className="ol-btn quiet sm" onClick={() => void downloadReturnPdf(e.id)}>
                                   PDF
                                 </button>
+                                {isExchangeDocument(e.returnReason) && e.receptionStatus !== "PENDIENTE" && (
+                                  <>{" "}
+                                    <button type="button" className="ol-btn quiet sm" onClick={() => setUndoReceptionEvent(e)}>
+                                      {e.receptionStatus === "NO_RECIBIDO" ? "Reabrir" : "Aún no ha llegado"}
+                                    </button>
+                                  </>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -4816,9 +4869,33 @@ function OnlineSales() {
             </Col>
           </Row>
 
+          <FormGroup tag="fieldset" className="mb-3" disabled={Boolean(exchangeCreatedSale)}>
+            <Label className="d-block">¿El producto que devuelve el cliente ya está en bodega?</Label>
+            {[
+              ["NO", "No, aún no llega (queda por recibir)"],
+              ["BUENO", "Sí, en buen estado"],
+              ["DAÑADO", "Sí, dañado o usado"],
+            ].map(([value, label]) => (
+              <FormGroup check inline key={value}>
+                <Label check>
+                  <Input type="radio" name="exchangeProductIn" checked={exchangeProductIn === value}
+                    onChange={() => setExchangeProductIn(value)} />{" "}
+                  {label}
+                </Label>
+              </FormGroup>
+            ))}
+            <div className="text-muted" style={{ fontSize: 12 }}>
+              {exchangeProductIn === "NO"
+                ? "No entra a inventario. Cuando llegue, recíbalo en «Cambios y devoluciones» → «Por recibir»."
+                : exchangeProductIn === "BUENO"
+                ? "Entra ahora mismo a Devoluciones."
+                : "Entra ahora mismo a Devoluciones no aptas; no se vuelve a despachar."}
+            </div>
+          </FormGroup>
+
           <h6 className="mb-2">Items a reenviar</h6>
           <p className="text-muted" style={{ fontSize: 12 }}>
-            Lo que el cliente devuelve regresa a Devoluciones. En «Se envía» elija si va el mismo artículo
+            En «Se envía» elija si va el mismo artículo
             o uno distinto (otro producto, color o talla). Si el envío destino ya lleva el producto que se
             manda (p. ej. la venta nueva), elija «Ya va en el envío destino» e indique cuál es: el cambio queda
             registrado con ambos productos, pero no se agrega ninguna línea al envío.
@@ -4943,11 +5020,14 @@ function OnlineSales() {
               {exchangeRegisteredOnly ? "CAMBIO registrado. " : exchangeAddedToExisting ? "CAMBIO agregado al envío existente. " : "CAMBIO creado. "}
               ENVL: <strong>{exchangeCreatedSale.shipmentNumber || "—"}</strong>
               <div className="mt-1">
+                {exchangeProductIn === "NO"
+                  ? "El producto del cliente quedó por recibir; no está en inventario. "
+                  : "El producto del cliente ya entró a bodega. "}
                 {exchangeRegisteredOnly
-                  ? "Esas unidades entraron a bodega Devoluciones. El cambio quedó registrado con el producto enviado; al envío no se le agregó ninguna línea."
+                  ? "El cambio quedó registrado con el producto enviado; al envío no se le agregó ninguna línea."
                   : exchangeAddedToExisting
-                  ? "Esas unidades entraron a bodega Devoluciones. Los productos del cambio se agregaron al envío a Q0."
-                  : "Esas unidades entraron a bodega Devoluciones. El envío nuevo queda en Q0."}
+                  ? "Los productos del cambio se agregaron al envío a Q0."
+                  : "El envío nuevo queda en Q0."}
               </div>
               {!exchangeAddedToExisting && (
                 <div className="mt-2">
@@ -4972,6 +5052,23 @@ function OnlineSales() {
           </Button>
         </ModalFooter>
       </Modal>
+
+      {/* ═══ MODAL: EL PRODUCTO DEL CAMBIO AÚN NO HA LLEGADO ═══ */}
+      {undoReceptionEvent && (
+        <ReceptionReasonModal
+          title={undoReceptionEvent.receptionStatus === "NO_RECIBIDO" ? "Reabrir recepción" : "Aún no ha llegado"}
+          text={undoReceptionEvent.receptionStatus === "NO_RECIBIDO"
+            ? `El cambio ${undoReceptionEvent.exchangeShipmentNumber || undoReceptionEvent.id} vuelve a «Por recibir».`
+            : `Se sacan de inventario las unidades del cambio ${undoReceptionEvent.exchangeShipmentNumber || undoReceptionEvent.id} y queda «Por recibir» hasta que lleguen.`}
+          confirmLabel="Dejar por recibir"
+          onClose={() => setUndoReceptionEvent(null)}
+          onConfirm={async (reason) => {
+            await undoReturnReception(undoReceptionEvent.id, reason);
+            setUndoReceptionEvent(null);
+            handleReceptionChanged("El cambio quedó por recibir.");
+          }}
+        />
+      )}
 
       {/* ═══ MODAL DEVOLUCIÓN ═══ */}
       <Modal isOpen={showReturnModal} toggle={() => setShowReturnModal(false)}>

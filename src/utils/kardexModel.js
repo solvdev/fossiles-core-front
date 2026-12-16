@@ -30,6 +30,7 @@ export const MOVEMENT_TYPES = {
   TRANSFER_IN: { label: "Transferencia: entra", dir: "IN" },
   TRANSFER_OUT: { label: "Transferencia: sale", dir: "OUT" },
   RETURN: { label: "Devolución", dir: "IN" },
+  RETURN_REVERSAL: { label: "Devolución deshecha (no había llegado)", dir: "OUT" },
   ONLINE_SALE_DISPATCH: { label: "Despacho de venta en línea", dir: "OUT" },
   ONLINE_SALE_DISPATCH_REVERSAL: { label: "Anulación de despacho en línea", dir: "IN" },
   ONLINE_SALE_PREPARE: { label: "Preparación de venta en línea", dir: "OUT" },

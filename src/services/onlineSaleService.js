@@ -402,6 +402,36 @@ export const getReturnForPrint = async (returnId) => {
   return response.json();
 };
 
+/** Cambios registrados cuyo producto todavía no llega a bodega. */
+export const getPendingReturnReceptions = async () => {
+  const response = await fetch(`${API_URL}/online-sales/returns/pending-reception`, { headers: headers() });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || 'No se pudieron cargar los productos por recibir');
+  }
+  return response.json();
+};
+
+const postReturnReception = async (returnId, action, body) => {
+  const response = await fetch(`${API_URL}/online-sales/returns/${returnId}/${action}`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify(body || {})
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || 'No se pudo actualizar la recepción del cambio');
+  }
+};
+
+/** El producto llegó: entra a inventario. data = { lines: [{ lineId, goodQuantity, damagedQuantity }], notes } */
+export const receiveReturn = (returnId, data) => postReturnReception(returnId, "receive", data);
+
+export const closeReturnNotReceived = (returnId, reason) => postReturnReception(returnId, "not-received", { reason });
+
+/** Saca de inventario lo recibido y deja el cambio por recibir. */
+export const undoReturnReception = (returnId, reason) => postReturnReception(returnId, "undo-reception", { reason });
+
 export const createOnlineSaleExchange = async (onlineSaleId, data) => {
   const response = await fetch(`${API_URL}/online-sales/${onlineSaleId}/exchange`, {
     method: "POST",
