@@ -232,6 +232,18 @@ function ProductPhotos({ product, hiddenColors, onToggleColor, onChanged }) {
         <div className="wa-banner warn mb-3">Para marcar qué lado es cada foto falta correr el script 09-fotos-por-lado.sql.</div>
       )}
 
+      {product.referencePhoto && (
+        <div className="st-reference">
+          <img src={product.cover} alt={`Foto de referencia de ${product.name}`} />
+          <div>
+            <strong>Usa su foto de referencia</strong>
+            <div className="wa-hint">
+              Es la foto del producto en Core y sale en la web sin elegir color. Al subir la primera foto aquí abajo, deja de usarse.
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="st-variants-title">
         <strong>Colores</strong> <span className="wa-hint">Elige uno para ver y cambiar sus fotos.</span>
       </div>
