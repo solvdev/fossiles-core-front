@@ -944,3 +944,8 @@
   padding: 4px 8px;
   margin-top: 4px;
 }
+
+/* Dónde aplica la promoción */
+.pr-channels { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-top: 6px; }
+.pr-check { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; cursor: pointer; }
+.pr-check input { width: 16px; height: 16px; }

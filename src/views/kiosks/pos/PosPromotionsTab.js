@@ -23,7 +23,7 @@ import {
   isDraftPromotion,
   isEntrecuerosOnlyProduct,
   isRulesPromotion,
-  promoKioskIds,
+  promoKioskIds, promoChannelLabel,
 } from "./promotionRules";
 import "./PosPromotions.css";
 
@@ -303,6 +303,25 @@ function PosPromotionsTab({
                 inputClassName="kiosk-pos-input-lg"
               />
             </div>
+            <div className="pr-field">
+              <label className="pr-field-label">¿Dónde aplica?</label>
+              <div className="pr-channels">
+                <label className="pr-check">
+                  <input type="checkbox" checked={promoForm.appliesKiosks !== false}
+                    onChange={(e) => onPromoFormChange({ appliesKiosks: e.target.checked })} />
+                  <span>Kioscos (POS)</span>
+                </label>
+                <label className="pr-check">
+                  <input type="checkbox" checked={Boolean(promoForm.appliesOnline)}
+                    onChange={(e) => onPromoFormChange({ appliesOnline: e.target.checked })} />
+                  <span>Venta en línea (Ventas en línea y página web)</span>
+                </label>
+              </div>
+              {promoForm.appliesKiosks === false && !promoForm.appliesOnline && (
+                <div className="pr-hint text-danger">Marca al menos uno.</div>
+              )}
+            </div>
+            {promoForm.appliesKiosks !== false && (
             <PosExcelFilter
               label="Kioscos"
               options={kioskOptions}
@@ -314,6 +333,7 @@ function PosPromotionsTab({
               searchPlaceholder="Buscar kiosco…"
               hint={hiddenEntrecuerosCount > 0 ? `${hiddenEntrecuerosCount} productos solo de Entrecueros ocultos (marca un kiosco Entrecueros para verlos).` : undefined}
             />
+            )}
             {!isTiered && !isRules && (
               <div className="pr-field">
                 <label className="pr-field-label">Línea (vacío = todas)</label>
@@ -573,9 +593,14 @@ function PosPromotionsTab({
                       )}
                     </td>
                     <td data-label="Kioscos">
-                      <span className={`pr-scope${promoKioskIds(promo).length ? " is-limited" : ""}`}>
-                        {describeKioskScope(promoKioskIds(promo), kioskNameById, { compact: true })}
-                      </span>
+                      {promo.appliesKiosks !== false ? (
+                        <span className={`pr-scope${promoKioskIds(promo).length ? " is-limited" : ""}`}>
+                          {describeKioskScope(promoKioskIds(promo), kioskNameById, { compact: true })}
+                        </span>
+                      ) : (
+                        <span className="pr-scope is-limited">Ninguno</span>
+                      )}
+                      {promo.appliesOnline && <div className="pr-hint">{promoChannelLabel(promo)}</div>}
                     </td>
                     <td data-label="Vigencia" className="pr-cell-dates">
                       {(promo.startDate || "—")} → {(promo.endDate || "—")}
