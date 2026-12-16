@@ -1,0 +1,167 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Input, Spinner } from "reactstrap";
+import { discountStoreProducts } from "services/productWebService";
+import { getSettings, saveSettings } from "services/storeSiteService";
+import { showError, showSuccess } from "utils/notificationHelper";
+import { CATEGORIES, capital, count } from "./storeHelpers";
+
+const FIELDS = [
+  ["ANNOUNCEMENT", "Anuncio de arriba", 160, "Sale en la barra de arriba de todas las páginas."],
+  ["DELIVERY_TEXT", "Tiempo de entrega", 120, "Sale en cada producto, junto al costo de envío."],
+  ["RETURNS_TEXT", "Garantía y cambios", 160, "Sale en cada producto."],
+  ["CART_DISABLED_TEXT", "Aviso con el carrito apagado", 200, "Lo que ve el cliente si intenta comprar con el carrito apagado."],
+];
+
+/** Ajustes de la tienda (carrito, envío, textos, WhatsApp) y descuento web a varios productos a la vez. */
+function StoreSettings({ onDiscounted }) {
+  const [saved, setSaved] = useState(null);
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [discount, setDiscount] = useState({ scope: "ALL", department: "DAMAS", section: "", percent: "" });
+
+  const load = useCallback(async () => {
+    try {
+      const s = (await getSettings()) || {};
+      setSaved(s);
+      setForm(s);
+    } catch (e) {
+      showError(e.message);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const save = async (values) => {
+    setBusy(true);
+    try {
+      const s = await saveSettings(values);
+      setSaved(s);
+      setForm(s);
+      showSuccess("Ajustes guardados. La página los toma en un minuto.");
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyDiscount = async () => {
+    const percent = Number(discount.percent) || 0;
+    const where = discount.scope === "ALL" ? "todos los productos publicados"
+      : discount.scope === "DEPARTMENT" ? CATEGORIES[discount.department][0]
+        : `${CATEGORIES[discount.department][0]} › ${capital(discount.section)}`;
+    if (!window.confirm(percent ? `¿Poner ${percent} % de descuento web a ${where}?` : `¿Quitar el descuento web a ${where}?`)) return;
+    setBusy(true);
+    try {
+      const r = await discountStoreProducts({ ...discount, percent });
+      showSuccess(`${count(r.changed, "producto cambió", "productos cambiaron")}.`);
+      onDiscounted?.();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!form) return <div className="wa-card"><Spinner size="sm" /> Cargando…</div>;
+  const cartOn = form.CART_ENABLED !== "false";
+  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const sections = CATEGORIES[discount.department][1];
+
+  return (
+    <>
+      <div className="wa-card st-form mb-3">
+        <div className="wa-switch-row">
+          <div>
+            <span className="wa-label">Carrito {cartOn ? "encendido" : "apagado"}</span>
+            <div className="wa-hint">Apagado, la página se sigue viendo pero no deja pagar.</div>
+          </div>
+          <button type="button" className={`wa-switch ${cartOn ? "is-on" : ""}`} aria-pressed={cartOn} aria-label="Carrito" disabled={busy}
+            onClick={() => {
+              if (cartOn && !window.confirm("¿Apagar el carrito? Nadie va a poder pagar en la página.")) return;
+              save({ CART_ENABLED: cartOn ? "false" : "true" });
+            }} />
+        </div>
+      </div>
+
+      <div className="wa-card st-form mb-3">
+        <strong>Envío y textos</strong>
+        <div className="st-two">
+          <div className="wa-field">
+            <label htmlFor="se-ship">Costo de envío (Q)</label>
+            <Input id="se-ship" type="number" min="0" max="500" step="0.01" value={form.SHIPPING_COST || ""} disabled={busy} onChange={set("SHIPPING_COST")} />
+            <span className="wa-hint">Se suma a cada pedido pagado en la página.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="se-wa">WhatsApp</label>
+            <Input id="se-wa" value={form.WHATSAPP_NUMBER || ""} maxLength={15} disabled={busy} onChange={set("WHATSAPP_NUMBER")} placeholder="50242748850" />
+            <span className="wa-hint">Con código de país, sin espacios. Es el botón «Preguntar» de cada producto.</span>
+          </div>
+        </div>
+        {FIELDS.map(([key, label, max, hint]) => (
+          <div className="wa-field" key={key}>
+            <label htmlFor={`se-${key}`}>{label}</label>
+            <Input id={`se-${key}`} value={form[key] || ""} maxLength={max} disabled={busy} onChange={set(key)} />
+            <span className="wa-hint">{hint} {(form[key] || "").length}/{max}</span>
+          </div>
+        ))}
+        <div className="st-actions">
+          <button type="button" className="wa-btn primary" disabled={busy || !dirty}
+            onClick={() => save(Object.fromEntries(["SHIPPING_COST", "WHATSAPP_NUMBER", ...FIELDS.map((f) => f[0])].map((k) => [k, form[k] || ""])))}>
+            Guardar
+          </button>
+          {dirty && <button type="button" className="wa-btn" disabled={busy} onClick={() => setForm(saved)}>Deshacer</button>}
+          {busy && <Spinner size="sm" />}
+        </div>
+      </div>
+
+      <div className="wa-card st-form">
+        <strong>Descuento web</strong>
+        <div className="wa-hint">Solo cambia el precio en la página, no en kioscos. Cada producto también lo tiene en su ficha. 0 = quitar.</div>
+        <div className="st-two">
+          <div className="wa-field">
+            <label htmlFor="dc-scope">A qué productos</label>
+            <Input id="dc-scope" type="select" value={discount.scope} disabled={busy} onChange={(e) => setDiscount({ ...discount, scope: e.target.value })}>
+              <option value="ALL">Todos los publicados</option>
+              <option value="DEPARTMENT">Una categoría</option>
+              <option value="SECTION">Una sección</option>
+            </Input>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="dc-pct">Descuento (%)</label>
+            <Input id="dc-pct" type="number" min="0" max="90" value={discount.percent} disabled={busy}
+              onChange={(e) => setDiscount({ ...discount, percent: e.target.value })} />
+          </div>
+        </div>
+        {discount.scope !== "ALL" && (
+          <div className="st-two">
+            <div className="wa-field">
+              <label htmlFor="dc-dep">Categoría</label>
+              <Input id="dc-dep" type="select" value={discount.department} disabled={busy}
+                onChange={(e) => setDiscount({ ...discount, department: e.target.value, section: "" })}>
+                {Object.entries(CATEGORIES).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}
+              </Input>
+            </div>
+            {discount.scope === "SECTION" && (
+              <div className="wa-field">
+                <label htmlFor="dc-sec">Sección</label>
+                <Input id="dc-sec" type="select" value={discount.section} disabled={busy} onChange={(e) => setDiscount({ ...discount, section: e.target.value })}>
+                  <option value="">Elige…</option>
+                  {sections.map((s) => <option key={s} value={s}>{capital(s)}</option>)}
+                </Input>
+              </div>
+            )}
+          </div>
+        )}
+        <div className="st-actions">
+          <button type="button" className="wa-btn primary" onClick={applyDiscount}
+            disabled={busy || discount.percent === "" || (discount.scope === "SECTION" && !discount.section)}>
+            Aplicar
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export default StoreSettings;

@@ -23,3 +23,7 @@ export const saveStoreProduct = (productId, data) =>
 /** Publica o quita varios. Devuelve { changed, skipped: ["CÓDIGO Nombre: falta …"] }. */
 export const publishStoreProducts = (productIds, published) =>
   request("/publish", "POST", { productIds, published }, "No se pudo cambiar la publicación.");
+
+/** Descuento web a varios: scope ALL | DEPARTMENT | SECTION | PRODUCTS; percent 0 = quitar. Devuelve { changed }. */
+export const discountStoreProducts = (data) =>
+  request("/discount", "POST", data, "No se pudo aplicar el descuento.");
