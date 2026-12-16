@@ -84,3 +84,5 @@
 @media (max-width: 480px) {
   .wa-center .wa-ph-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.wa-center .st-reference { display: flex; align-items: center; gap: 14px; padding: 12px; margin-bottom: 16px; border-radius: 12px; background: var(--wa-bg); }
+.wa-center .st-reference img { flex: none; width: 110px; height: 110px; object-fit: contain; border-radius: 8px; background: #fff; }
