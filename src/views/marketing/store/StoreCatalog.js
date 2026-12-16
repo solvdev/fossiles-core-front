@@ -58,7 +58,7 @@ function ProductCard({ product: p, checked, busy, onCheck, onOpen, onPublish }) 
               className={c.hidden || !c.known ? "off" : ""} />
           ))}
           {p.colors.length > MAX_THUMBS && <small>+{p.colors.length - MAX_THUMBS}</small>}
-          {p.colors.length === 0 && <small>Sin colores con foto</small>}
+          {p.colors.length === 0 && <small>{p.referencePhoto ? "Foto de referencia" : "Sin colores con foto"}</small>}
         </span>
       </button>
       <div className="st-card-foot">
