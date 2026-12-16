@@ -7,7 +7,6 @@ import WaResultsTab from "./WaResultsTab";
 import WaConversationsTab from "./WaConversationsTab";
 import WaCampaignsTab from "./WaCampaignsTab";
 import WaKioskTab from "./WaKioskTab";
-import WaPhotosTab from "./WaPhotosTab";
 import WaContactsTab from "./WaContactsTab";
 import WaLogTab from "./WaLogTab";
 import WaSettingsTab from "./WaSettingsTab";
@@ -19,7 +18,6 @@ const TABS = [
   { key: "results", label: "Resultados" },
   { key: "campaigns", label: "Campañas en línea" },
   { key: "kiosk", label: "Kioscos: garantía y remarketing" },
-  { key: "photos", label: "Fotos por color" },
   { key: "contacts", label: "Contactos y etiquetas" },
   { key: "log", label: "Bitácora" },
   { key: "settings", label: "Configuración" },
@@ -111,7 +109,6 @@ function WhatsAppCenter() {
         {tab === "conversations" && <WaConversationsTab onChange={refresh} />}
         {tab === "campaigns" && <WaCampaignsTab />}
         {tab === "kiosk" && <WaKioskTab />}
-        {tab === "photos" && <WaPhotosTab initialProductId={location.state?.waProductId} />}
         {tab === "contacts" && <WaContactsTab />}
         {tab === "log" && <WaLogTab />}
         {tab === "settings" && <WaSettingsTab onSaved={refresh} />}
