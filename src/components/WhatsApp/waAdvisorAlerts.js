@@ -1,5 +1,5 @@
 /**
- * Aviso de «cliente espera asesor» (Marketing > WhatsApp).
+ * Aviso de «cliente espera asesor» y de mensajes nuevos con el bot apagado (Marketing > WhatsApp).
  * Solo suena en el navegador de quien lo activa con el botón 🔔 de esa pantalla: la preferencia se guarda
  * por usuario en este navegador, así que al resto del sistema no le aparece nada.
  */

@@ -82,11 +82,11 @@ function WhatsAppCenter() {
             className={`wa-alert-toggle ${alertsOn ? "is-on" : ""}`}
             aria-pressed={alertsOn}
             title={alertsOn
-              ? "Suena y avisa en el tab cuando un cliente pide asesor. Solo en este navegador y para tu usuario."
-              : "Activa el aviso con sonido cuando un cliente pida asesor (solo para ti, en este navegador)."}
+              ? "Suena y avisa en el tab cuando un cliente pide asesor o escribe con el bot apagado. Solo en este navegador y para tu usuario."
+              : "Activa el aviso con sonido cuando un cliente pida asesor o escriba con el bot apagado (solo para ti, en este navegador)."}
             onClick={() => setWaAlertsOn(!alertsOn)}
           >
-            {alertsOn ? "🔔 Aviso de asesor activo" : "🔕 Avisarme cuando pidan asesor"}
+            {alertsOn ? "🔔 Avisos de mensajes activos" : "🔕 Avisarme de mensajes"}
           </button>
           {mode && <span className={`wa-badge is-${mode}`}>{WA_MODE_BADGE[mode] || mode}</span>}
         </div>
