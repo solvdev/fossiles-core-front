@@ -290,7 +290,7 @@ export const splitWaTags = (tags) =>
     .map((t) => t.trim())
     .filter(Boolean);
 
-/** Cola de «esperan asesor» para el aviso con sonido. El error lleva status para dejar de consultar con 401/403. */
+/** Cola de «esperan asesor» y mensajes nuevos que el bot no contesta, para el aviso con sonido. El error lleva status para dejar de consultar con 401/403. */
 export const getWaAdvisorQueue = async () => {
   const response = await fetch(`${BASE}/advisor-queue`, { headers: getAuthHeader() });
   if (!response.ok) {
