@@ -23,6 +23,7 @@ import {
   orderTypeStyle,
   segmentsFromBreakdown,
   statusColor,
+  totalSalesLink,
 } from "./salesDashboardHelpers";
 
 const META = SOURCE_META.VENDOR;
@@ -154,7 +155,7 @@ function AgingCard({ receivables }) {
   );
 }
 
-function VendorBody({ data }) {
+function VendorBody({ data, startDate, endDate }) {
   const compareNote = `vs ${describePeriod(data.previousStartDate, data.previousEndDate) || "periodo anterior"}`;
   const rec = data.receivables || {};
   const items = useMemo(() => {
@@ -252,7 +253,7 @@ function VendorBody({ data }) {
         columns={RECENT_COLUMNS}
         keyPrefix="vendedor"
         rows={data.recentSales}
-        headerLink={{ to: "/admin/opv-shipments", label: "Abrir envíos OPV" }}
+        headerLink={{ to: totalSalesLink(META.totalSalesChannel, startDate, endDate), label: "Ver todos los despachos" }}
         link={{ to: RECEIVABLES_LINK, label: "Abrir Cuentas por cobrar LF" }}
       />
     </>
