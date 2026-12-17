@@ -608,6 +608,32 @@ export const confirmBotOrder = (id, { reference, paymentMethod }) =>
 export const discardBotOrder = (id, reason) =>
   botOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
 
+// ─── Venta desde Conversaciones de WhatsApp ─────────────────────────
+
+const chatSaleRequest = async (path, body, fallback) => {
+  const response = await fetch(`${API_URL}/online-sales/from-chat${path}`, {
+    headers: headers(),
+    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {})
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || err.error || fallback);
+  }
+  return response.json();
+};
+
+/** Lo que ya se sabe del cliente del chat y el mensaje de remarketing que está contestando (origin). */
+export const getChatSalePrefill = (contactId) =>
+  chatSaleRequest(`/contacts/${contactId}`, null, 'No se pudieron cargar los datos del cliente.');
+/** Colores (common = los que se fabrican en ese producto) y tallas. */
+export const getChatSaleProduct = (productId) =>
+  chatSaleRequest(`/products/${productId}`, null, 'No se pudieron cargar los colores.');
+/** Total con la promoción vigente y el código de cliente; no guarda nada. */
+export const quoteChatSale = (contactId, form) =>
+  chatSaleRequest(`/contacts/${contactId}/quote`, form, 'No se pudo calcular el total.');
+export const createChatSale = (contactId, form) =>
+  chatSaleRequest(`/contacts/${contactId}/sale`, form, 'No se pudo guardar la venta.');
+
 // ─── Promociones en venta en línea ──────────────────────────────
 
 /** Promociones vigentes marcadas «Venta en línea» en Kioscos > Promociones. */

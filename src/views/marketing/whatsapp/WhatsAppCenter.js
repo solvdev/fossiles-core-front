@@ -67,7 +67,7 @@ function WhatsAppCenter() {
   const advisor = overview?.contacts?.requiere_asesor || 0;
 
   return (
-    <div className="content wa-center">
+    <div className={`content wa-center ${tab === "conversations" ? "is-chat" : ""}`}>
       <div className="wa-head">
         <div>
           <div className="wa-eyebrow">Marketing</div>
