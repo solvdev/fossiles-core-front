@@ -3,6 +3,7 @@ import { getStoreProducts, publishStoreProducts, saveStoreProduct } from "servic
 import { showError, showSuccess } from "utils/notificationHelper";
 import StoreCatalog, { groupProducts } from "./StoreCatalog";
 import StoreLocations from "./StoreLocations";
+import StoreOrders from "./StoreOrders";
 import StoreProduct from "./StoreProduct";
 import StoreSectionImages from "./StoreSectionImages";
 import StoreSettings from "./StoreSettings";
@@ -27,6 +28,7 @@ const formOf = (p) => ({
 
 const TABS = [
   ["products", "Productos"],
+  ["orders", "Pedidos"],
   ["slides", "Portada"],
   ["sections", "Fotos de categorías"],
   ["stores", "Tiendas"],
@@ -117,7 +119,7 @@ function StoreManager() {
         <div>
           <div className="wa-eyebrow">Marketing</div>
           <h1 className="wa-title">Tienda en línea</h1>
-          <div className="wa-subtitle">Todo lo que se ve en la página web: productos, portada, categorías, tiendas y ajustes. El bot de WhatsApp usa las mismas fotos.</div>
+          <div className="wa-subtitle">Todo lo que se ve en la página web: productos, portada, categorías, tiendas y ajustes, y los pedidos que llegan de ahí. El bot de WhatsApp usa las mismas fotos.</div>
         </div>
         {!loading && <span className="wa-badge is-LIVE">{count(products.filter((p) => p.published).length, "publicado", "publicados")}</span>}
       </div>
@@ -131,6 +133,7 @@ function StoreManager() {
         ))}
       </nav>
 
+      {tab === "orders" && <StoreOrders />}
       {tab === "slides" && <StoreSlides />}
       {tab === "sections" && <StoreSectionImages />}
       {tab === "stores" && <StoreLocations />}
