@@ -397,14 +397,16 @@ export const KPI_CONFIG = {
     avgNote: "total ÷ pedidos",
     showUnits: true,
   },
+  // Vendedor LF = lo despachado (cargos de Cuentas por cobrar LF), por fecha de despacho.
   VENDOR: {
-    totalLabel: "Ventas Vendedor LF",
-    todayNote: "órdenes iniciadas hoy",
-    countLabel: "Órdenes",
-    countNote: "del periodo",
-    avgLabel: "Promedio por orden",
-    avgNote: "total ÷ órdenes",
+    totalLabel: "Despachado a clientes LF",
+    todayNote: "despachado hoy",
+    countLabel: "Despachos",
+    countNote: "envíos con cargo",
+    avgLabel: "Promedio por despacho",
+    avgNote: "total ÷ despachos",
     showUnits: true,
+    unitsLabel: "Unidades despachadas",
   },
 };
 
@@ -570,7 +572,7 @@ export const statusTone = (label) => {
   const t = norm(label);
   if (!t || t === "sin dato") return "neutral";
   if (/(devol|cancel|anul|rechaz)/.test(t)) return "bad";
-  if (/(entreg|complet|enviad|finaliz|despach|cerrad|factur)/.test(t)) return "ok";
+  if (/(entreg|complet|enviad|finaliz|despach|cerrad|factur|pagad)/.test(t)) return "ok";
   return "warn";
 };
 
