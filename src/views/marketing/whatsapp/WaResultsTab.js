@@ -54,6 +54,10 @@ const PURPOSE = {
 };
 const ORDER = ["FACTURA", "REMARKETING", "CAMPANA", "CHATBOT", "MANUAL", "ASESORA_APP"];
 const CODE_SOURCE = { REMARKETING: "Oferta «combina con»", CAMPANA: "Campaña", FACTURA: "Solo la factura" };
+const CHAT_ORIGIN = {
+  REMARKETING: "Contestó a una oferta", CAMPANA: "Contestó a una campaña", CUMPLE: "Contestó a su felicitación de cumpleaños",
+  NINGUNO: "Escribió por su cuenta",
+};
 const AI_PURPOSE = { BOT: "Respuestas a clientes", PRUEBA: "Probador y pruebas", JUEZ: "Revisión de pruebas", CORRECCION: "Corrección de precios" };
 
 /** Cuántos, qué parte del total y la barra. */
@@ -79,8 +83,11 @@ function Amount({ value, max }) {
   );
 }
 
-/** Lista corta con barras (códigos por origen y por kiosco). */
-function BarList({ title, rows, labelOf }) {
+/** Las ventas del chat con los nombres de campo que dibuja BarList. */
+const chatRows = (rows) => (rows || []).map((r) => ({ ...r, sales_amount: r.amount, used: r.sales, discount_amount: r.discount }));
+
+/** Lista corta con barras (códigos por origen y por kiosco, ventas del chat). */
+function BarList({ title, rows, labelOf, unit = "usos" }) {
   const max = Math.max(0, ...rows.map((r) => Number(r.sales_amount || 0)));
   return (
     <div className="wa-res-list">
@@ -92,7 +99,7 @@ function BarList({ title, rows, labelOf }) {
             <b>{q(r.sales_amount)}</b>
           </div>
           <div className="wa-res-bar"><span className="ok" style={{ width: `${share(r.sales_amount, max)}%` }} /></div>
-          <div className="sub">{num(r.used)} usos · descuento {q(r.discount_amount)}</div>
+          <div className="sub">{num(r.used)} {unit} · descuento {q(r.discount_amount)}</div>
         </div>
       ))}
     </div>
@@ -210,6 +217,8 @@ function WaResultsTab() {
   const aiT = ai.totals || {};
   const codes = data?.codes || {};
   const ct = codes.totals || {};
+  const chat = data?.chatSales || {};
+  const chatT = chat.totals || {};
   const showBot = ai.ready !== false && (Number(aiT.calls) > 0 || Number(bot.created) > 0 || Number(bot.pending) > 0);
   const showCodes = codes.ready !== false && (Number(ct.issued) > 0 || Number(ct.used) > 0);
 
@@ -671,6 +680,31 @@ function WaResultsTab() {
               </table>
             </div>
           </div>
+
+          {Number(chatT.sales) > 0 && (
+            <div className="wa-card flush">
+              <div className="wa-card-head">
+                <div>
+                  <div className="wa-card-title">Ventas cerradas desde el chat</div>
+                  <div className="wa-hint">Las que registró un asesor en Conversaciones, según el mensaje que el cliente estaba contestando.</div>
+                </div>
+              </div>
+              <div className="wa-res-stats">
+                <div><div className="k">Ventas</div><div className="v">{num(chatT.sales)}</div></div>
+                <div><div className="k">Vendido</div><div className="v">{q(chatT.amount)}</div></div>
+                <div>
+                  <div className="k">Con código de cliente</div>
+                  <div className="v">{num(chatT.with_code)}</div>
+                  <div className="s">{pct(chatT.with_code, chatT.sales)} de las ventas</div>
+                </div>
+                <div><div className="k">Descuento por código</div><div className="v">{q(chatT.discount)}</div></div>
+              </div>
+              <div className="wa-res-lists">
+                <BarList title="Qué lo trajo" rows={chatRows(chat.byOrigin)} labelOf={(r) => CHAT_ORIGIN[r.origin] || r.origin} unit="ventas" />
+                <BarList title="Quién la cerró" rows={chatRows(chat.byAdvisor)} labelOf={(r) => r.advisor} unit="ventas" />
+              </div>
+            </div>
+          )}
 
           {showCodes && (
             <div className="wa-card flush">

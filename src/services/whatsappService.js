@@ -133,6 +133,11 @@ export const setWaBotPaused = (contactId, paused) =>
 export const setWaContactBlocked = (contactId, blocked) =>
   send("POST", `/conversations/${contactId}/block`, { blocked }, "No se pudo cambiar el bloqueo.");
 
+// Respuestas rápidas: en el chat se escribe /nombre. Guardar y borrar devuelven la lista completa.
+export const getWaQuickReplies = () => get("/quick-replies", {}, "No se pudieron cargar las respuestas rápidas.");
+export const saveWaQuickReply = (body) => send("PUT", "/quick-replies", body, "No se pudo guardar la respuesta rápida.");
+export const deleteWaQuickReply = (id) => send("DELETE", `/quick-replies/${id}`, undefined, "No se pudo borrar la respuesta rápida.");
+
 // Contactos
 export const getWaContacts = (params) => get("/contacts", params, "No se pudieron cargar los contactos.");
 export const updateWaContact = (id, body) => send("PUT", `/contacts/${id}`, body, "No se pudo guardar el contacto.");
@@ -246,6 +251,7 @@ export const WA_PURPOSE_LABEL = {
   FACTURA: "Factura + garantía",
   REMARKETING: "Remarketing",
   CAMPANA: "Campaña",
+  CUMPLE: "Cumpleaños",
   CHATBOT: "Chatbot",
   MANUAL: "Asesor",
   ASESORA_APP: "Asesor (app)",

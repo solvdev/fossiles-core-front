@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Input, Spinner } from "reactstrap";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaChatLabel, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { createPortal } from "react-dom";
+import { Input, Modal, ModalBody, Spinner } from "reactstrap";
+import { useAuth } from "contexts/AuthContext";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaChatLabel, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
+import WaChatSale from "./WaChatSale";
+import WaQuickReplies, { fillQuickReply, quickReplyShortcut } from "./WaQuickReplies";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
 const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Seguimiento", "Facebook", "Instagram", "Bloqueados"];
@@ -84,6 +88,39 @@ const prepareImage = async (file) => {
 
 const hhmm = (d) => d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
 
+/** «Hoy», «Ayer» o la fecha: separa los mensajes por día. */
+const dayLabel = (d) => {
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(new Date()) - start(d)) / 86400000);
+  if (days === 0) return "Hoy";
+  if (days === 1) return "Ayer";
+  return d.toLocaleDateString("es-GT", { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+};
+
+const messageDate = (m) => {
+  const d = new Date(m.sent_at || m.scheduled_at || m.created_at);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const initial = (c) => (c?.name || "").trim().charAt(0).toUpperCase() || "#";
+
+const OFFER_PURPOSES = ["REMARKETING", "CAMPANA", "CUMPLE"];
+const OFFER_TEXT = { REMARKETING: "una oferta", CAMPANA: "una campaña", CUMPLE: "su felicitación de cumpleaños" };
+
+/** Oferta, campaña o cumpleaños que el cliente ya contestó: es el momento de cerrar la venta. */
+const answeredOffer = (messages) => {
+  const list = messages || [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const m = list[i];
+    if (m.direction === "OUT" && OFFER_PURPOSES.includes(m.purpose) && ["ENVIADO", "ENTREGADO", "LEIDO"].includes(m.status)) {
+      return list.slice(i + 1).some((x) => x.direction === "IN") ? m : null;
+    }
+  }
+  return null;
+};
+
+const PANEL_KEY = "wa-chat-panel";
+
 const usd = (v) => (v === null || v === undefined ? null : `US$ ${Number(v).toFixed(Number(v) < 1 ? 4 : 2)}`);
 
 /** Bandeja de conversaciones: lo que contestó el bot, lo que escribió el cliente y respuesta manual del asesor. */
@@ -103,6 +140,17 @@ function WaConversationsTab({ onChange }) {
   const fileRef = useRef(null);
   const replyRef = useRef(null);
   const liveRef = useRef({});
+  const { hasPermission } = useAuth();
+  const canSell = hasPermission("VENTAS.VENTAS_ONLINE.CREAR");
+  const [full, setFull] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 1200 && localStorage.getItem(PANEL_KEY) !== "0");
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [replies, setReplies] = useState([]);
+  const [managing, setManaging] = useState(false);
+  const [slash, setSlash] = useState(null); // { start, query, index } mientras se escribe /nombre
+  const draftsRef = useRef({}); // ventas a medio llenar, por contacto
+  const textsRef = useRef({}); // mensajes sin enviar, por contacto
+  const textRef = useRef("");
 
   // silent: recarga de fondo del chat en vivo (sin girar el botón ni mostrar error si falla una vuelta).
   const loadList = async (silent = false) => {
@@ -164,16 +212,24 @@ function WaConversationsTab({ onChange }) {
   }, [filter]);
 
   useEffect(() => {
-    if (!selected) return undefined;
     setThread(null);
+    setText(textsRef.current[selected] || "");
+    setSlash(null);
+    setSaleOpen(Boolean(draftsRef.current[selected]?.lines?.length));
     clearPhotos();
+    if (!selected) return undefined;
     loadThread(selected);
     // Los cambios de estado (entregado, leído) no crean mensaje: se refrescan aparte, más despacio.
     const timer = setInterval(() => loadThread(selected, true), 10000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      // Lo escrito sin enviar se queda en su chat: no pasa al siguiente cliente.
+      textsRef.current[selected] = textRef.current;
+    };
   }, [selected]);
 
   photosRef.current = photos;
+  textRef.current = text;
 
   const removePhoto = (id) => {
     setPhotos((list) => {
@@ -226,6 +282,110 @@ function WaConversationsTab({ onChange }) {
     }
   };
 
+  useEffect(() => {
+    getWaQuickReplies().then((rows) => setReplies(rows || [])).catch(() => setReplies([]));
+  }, []);
+
+  // En pantalla completa la página de atrás no se desplaza.
+  useEffect(() => {
+    if (!full) return undefined;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, [full]);
+
+  /** Abre el menú de respuestas si el cursor está sobre una palabra que empieza con «/». */
+  const trackSlash = (value, cursor) => {
+    const hit = /(^|\s)\/([^\s/]*)$/.exec(value.slice(0, cursor));
+    setSlash(hit ? { start: cursor - hit[2].length - 1, query: quickReplyShortcut(hit[2]), index: 0 } : null);
+  };
+
+  const slashMatches = slash
+    ? replies.filter((r) => r.shortcut.includes(slash.query)).sort((a, b) =>
+      Number(b.shortcut.startsWith(slash.query)) - Number(a.shortcut.startsWith(slash.query)))
+    : [];
+
+  const insertReply = (row) => {
+    const box = replyRef.current;
+    const start = slash ? slash.start : text.length;
+    const end = box ? Math.max(box.selectionStart, start) : text.length;
+    const body = fillQuickReply(row.body, { name: thread?.contact?.name, code: thread?.contact?.customer_code });
+    if (/\{codigo\}/i.test(body)) showWarning("Este cliente todavía no tiene código: cambia {codigo} antes de enviar.");
+    setText(text.slice(0, start) + body + text.slice(end));
+    setSlash(null);
+    const at = start + body.length;
+    requestAnimationFrame(() => {
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(at, at);
+    });
+  };
+
+  /** Botón «/»: escribe la diagonal donde está el cursor y abre el menú. */
+  const openReplies = () => {
+    const box = replyRef.current;
+    const at = box ? box.selectionStart : text.length;
+    const lead = at > 0 && !/\s/.test(text.charAt(at - 1)) ? " /" : "/";
+    const next = text.slice(0, at) + lead + text.slice(at);
+    setText(next);
+    trackSlash(next, at + lead.length);
+    requestAnimationFrame(() => {
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(at + lead.length, at + lead.length);
+    });
+  };
+
+  const onReplyKey = (e) => {
+    if (slash && e.key === "Escape") {
+      e.preventDefault();
+      setSlash(null);
+      return;
+    }
+    if (slash && slashMatches.length > 0) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setSlash({ ...slash, index: (slash.index + step + slashMatches.length) % slashMatches.length });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        insertReply(slashMatches[slash.index] || slashMatches[0]);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  };
+
+  const togglePanel = () => {
+    const next = saleOpen || !panelOpen;
+    setSaleOpen(false);
+    setPanelOpen(next);
+    localStorage.setItem(PANEL_KEY, next ? "1" : "0");
+  };
+
+  const openSale = () => {
+    if (canSell) setSaleOpen(true);
+  };
+
+  const saleSaved = (contactId, sale, summary) => {
+    delete draftsRef.current[contactId];
+    showSuccess(`Venta en línea n.º ${sale.saleNumber} guardada.`);
+    loadList(true);
+    if (onChange) onChange();
+    if (liveRef.current.selected !== contactId) return;
+    setSaleOpen(false);
+    setText((t) => (t.trim() ? `${t}\n\n${summary}` : summary));
+    loadThread(contactId, true);
+    if (replyRef.current) replyRef.current.focus();
+  };
+
   // Pegar capturas o fotos copiadas (Ctrl+V) las adjunta, como en WhatsApp Web.
   const onPaste = (e) => {
     const files = Array.from(e.clipboardData?.items || [])
@@ -237,8 +397,9 @@ function WaConversationsTab({ onChange }) {
   };
 
   useEffect(() => {
-    if (bottomRef.current) bottomRef.current.scrollIntoView({ block: "end" });
-  }, [thread?.messages?.length]);
+    const box = bottomRef.current?.parentNode;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [thread?.messages?.length, full]);
 
   const send = async () => {
     const queue = photos;
@@ -364,8 +525,14 @@ function WaConversationsTab({ onChange }) {
         ? { tone: "warn", text: "Bot pausado: solo responde el asesor. Ventana de 24 h abierta." }
         : { tone: "ok", text: "El asistente responde solo. Ventana de 24 h abierta: también puedes escribir como asesor." };
 
-  return (
-    <div className="wa-chat">
+  const offer = contact ? answeredOffer(thread.messages) : null;
+  const otherTags = contactTags.filter((t) => !WA_LABELS.some((l) => l.tag === t));
+  const sideOpen = Boolean(contact) && (saleOpen || panelOpen);
+  const saleHint = canSell ? "Crear la venta en línea de este cliente" : "Tu usuario no tiene permiso para crear ventas en línea";
+  let lastDay = "";
+
+  const chat = (
+    <div className={`wa-chat ${selected ? "has-thread" : ""} ${sideOpen ? "has-side" : ""} ${saleOpen && contact ? "has-sale" : ""}`}>
       <section className="wa-chat-list" aria-label="Bandeja">
         <div className="wa-chat-tools">
           <label htmlFor="wa-conv-search" className="wa-sr">Buscar conversación</label>
@@ -397,8 +564,10 @@ function WaConversationsTab({ onChange }) {
             const advisor = tags.includes("REQUIERE_ASESOR");
             const state = c.blocked_at ? "Bloqueado" : advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesor atendiendo" : "Bot";
             return (
-              <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""}`}
+              <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""} ${advisor ? "needs" : ""}`}
                 aria-current={selected === c.id ? "true" : undefined} onClick={() => setSelected(c.id)}>
+                <span className="wa-avatar" aria-hidden="true">{initial(c)}</span>
+                <span className="info">
                 <span className="top">
                   <span className="n">{c.name || formatWaPhone(c.phone)}</span>
                   <span className="time">{formatWaShort(c.last_at)}</span>
@@ -409,6 +578,7 @@ function WaConversationsTab({ onChange }) {
                   <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
                   {tags.includes("SEGUIMIENTO") && <span className="wa-pill warn">Seguimiento</span>}
                 </span>
+                </span>
               </button>
             );
           })}
@@ -417,11 +587,19 @@ function WaConversationsTab({ onChange }) {
 
       <section className="wa-thread" aria-label="Conversación">
         {!contact ? (
-          <div className="wa-empty">Elige una conversación de la bandeja.</div>
+          <div className="wa-empty">
+            {selected ? <Spinner size="sm" /> : "Elige una conversación de la bandeja."}
+            {!selected && (
+              <div className="mt-3">
+                <button type="button" className="wa-btn sm" onClick={() => setFull(!full)}>{full ? "Salir de pantalla completa" : "Pantalla completa"}</button>
+              </div>
+            )}
+          </div>
         ) : (
           <>
             <div className="wa-thread-head">
-              <span className="wa-avatar" aria-hidden="true">{(contact.name || formatWaPhone(contact.phone) || "?").trim().charAt(0).toUpperCase()}</span>
+              <button type="button" className="wa-btn sm wa-back" onClick={() => setSelected(null)}>← Bandeja</button>
+              <span className="wa-avatar" aria-hidden="true">{initial(contact)}</span>
               <div className="wa-thread-who">
                 <div className="who">{contact.name || "Sin nombre"}</div>
                 <div className="sub">
@@ -431,12 +609,17 @@ function WaConversationsTab({ onChange }) {
               </div>
               <div className="d-flex flex-wrap" style={{ gap: 6 }}>
                 {!blocked && (
-                  <button type="button" className={`wa-btn ${paused ? "primary" : ""}`} onClick={toggleBot}>
-                    {paused ? "Reactivar bot" : "Pausar bot (atiendo yo)"}
+                  <button type="button" className="wa-btn sm" onClick={toggleBot}
+                    title={paused ? "El bot vuelve a contestarle a este cliente" : "El bot deja de contestar y lo atiendes tú"}>
+                    {paused ? "Reactivar bot" : "Pausar bot"}
                   </button>
                 )}
-                <button type="button" className="wa-btn" onClick={toggleBlocked}>
-                  {blocked ? "Desbloquear" : "Bloquear contacto"}
+                <button type="button" className={`wa-btn sm ${panelOpen && !saleOpen ? "is-on" : ""}`} aria-pressed={panelOpen && !saleOpen} onClick={togglePanel}>
+                  Datos del cliente
+                </button>
+                <button type="button" className="wa-btn sm" onClick={() => setFull(!full)}>{full ? "Salir de pantalla completa" : "Pantalla completa"}</button>
+                <button type="button" className="wa-btn sm primary" onClick={openSale} disabled={!canSell || saleOpen} title={saleHint}>
+                  Registrar venta
                 </button>
               </div>
             </div>
@@ -459,12 +642,24 @@ function WaConversationsTab({ onChange }) {
               })}
             </div>
             {banner && <div className={`wa-banner ${banner.tone}`}>{banner.text}</div>}
+            {offer && !saleOpen && canSell && (
+              <div className="wa-banner info wa-offer">
+                <span>Este cliente contestó a {OFFER_TEXT[offer.purpose]}. Si compra, registra la venta aquí para que cuente en Resultados.</span>
+                <button type="button" className="wa-link" onClick={openSale}>Registrar venta</button>
+              </div>
+            )}
             <div className="wa-thread-msgs">
               {(thread.messages || []).map((m) => {
                 const k = bubbleKind(m);
                 const skipped = ["OMITIDO", "FALLIDO", "CANCELADO", "EN_COLA"].includes(m.status);
+                const when = messageDate(m);
+                const day = when ? dayLabel(when) : lastDay;
+                const newDay = day !== lastDay;
+                lastDay = day;
                 return (
-                  <div key={m.id} className={`wa-bubble ${k.cls} ${skipped ? "skipped" : ""}`}>
+                  <React.Fragment key={m.id}>
+                  {newDay && <div className="wa-day"><span>{day}</span></div>}
+                  <div className={`wa-bubble ${k.cls} ${skipped ? "skipped" : ""}`}>
                     <span className="who">{k.who}</span>
                     {m.msg_type === "CATALOGO" && <span className="wa-pill">Catálogo de WhatsApp</span>}
                     {(m.msg_type === "MENU" || m.msg_type === "CATALOGO") && <WaMenuImage messageId={m.id} />}
@@ -480,17 +675,39 @@ function WaConversationsTab({ onChange }) {
                         : m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}
                     </span>
                     <span className="meta">
-                      {formatWaDate(m.sent_at || m.scheduled_at || m.created_at)}
+                      <span title={formatWaDate(when)}>{when ? hhmm(when) : ""}</span>
                       {m.direction === "OUT" ? ` · ${WA_STATUS_LABEL[m.status] || m.status}` : ""}
                     </span>
                     {m.error && <span className="wa-error">{waErrorInfo(m.error).reason || waErrorInfo(m.error).text}</span>}
                   </div>
+                  </React.Fragment>
                 );
               })}
               <div ref={bottomRef} />
             </div>
             {canWrite && (
               <div className="wa-thread-input">
+                {slash && (
+                  <div className="wa-slash" role="listbox" aria-label="Respuestas rápidas">
+                    <div className="wa-slash-items">
+                      {slashMatches.map((r, i) => (
+                        <button key={r.id} type="button" role="option" aria-selected={i === slash.index} className={i === slash.index ? "is-on" : ""}
+                          ref={i === slash.index ? (el) => el && el.scrollIntoView({ block: "nearest" }) : undefined}
+                          onMouseDown={(e) => e.preventDefault()} onClick={() => insertReply(r)}>
+                          <b>/{r.shortcut}</b>
+                          <span>{r.body}</span>
+                        </button>
+                      ))}
+                      {slashMatches.length === 0 && (
+                        <div className="wa-hint p-2">{replies.length === 0 ? "Todavía no hay respuestas rápidas." : `No hay respuesta con «/${slash.query}».`}</div>
+                      )}
+                    </div>
+                    <div className="foot">
+                      <span className="wa-hint">↑ ↓ para elegir · Enter la escribe · Esc cierra</span>
+                      <button type="button" className="wa-link" onMouseDown={(e) => e.preventDefault()} onClick={() => setManaging(true)}>Crear o editar</button>
+                    </div>
+                  </div>
+                )}
                 {photos.length > 0 && (
                   <div className="wa-attach">
                     <div className="wa-attach-list">
@@ -523,6 +740,7 @@ function WaConversationsTab({ onChange }) {
                   📷 Fotos
                 </button>
                 <WaEmojiPicker onPick={addEmoji} disabled={sending} />
+                <button type="button" className="wa-btn" onClick={openReplies} disabled={sending} aria-label="Respuestas rápidas" title="Respuestas rápidas (o escribe /)">/</button>
                 <label htmlFor="wa-reply" className="wa-sr">Responder</label>
                 <Input
                   id="wa-reply"
@@ -530,15 +748,14 @@ function WaConversationsTab({ onChange }) {
                   type="textarea"
                   rows={2}
                   value={text}
-                  placeholder={photos.length > 0 ? "Pie de foto (opcional)… Enter envía" : "Escribe como asesor… (Enter envía, Shift+Enter nueva línea)"}
+                  placeholder={photos.length > 0 ? "Pie de foto (opcional)… Enter envía" : "Escribe un mensaje, o / para una respuesta rápida"}
                   onPaste={onPaste}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      send();
-                    }
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    trackSlash(e.target.value, e.target.selectionStart);
                   }}
+                  onBlur={() => setSlash(null)}
+                  onKeyDown={onReplyKey}
                 />
                 <button type="button" className="wa-btn primary" onClick={send} disabled={sending || (!text.trim() && photos.length === 0)}>
                   {sending ? (progress || <Spinner size="sm" />) : photos.length > 1 ? `Enviar ${photos.length}` : "Enviar"}
@@ -549,16 +766,41 @@ function WaConversationsTab({ onChange }) {
         )}
       </section>
 
-      {contact && (
-        <aside className="wa-contact-panel" aria-label="Contacto">
-          <div className="name">{contact.name || formatWaPhone(contact.phone)}</div>
-          <div>
-            <div className="k">Etiquetas</div>
-            <div className="wa-tags">
-              {contactTags.length === 0 && <span className="wa-hint">Sin etiquetas</span>}
-              {contactTags.map((t) => <span key={t} className={`wa-tag ${t === "REQUIERE_ASESOR" ? "alert" : ""}`}>{t}</span>)}
-            </div>
+      {contact && saleOpen && (
+        <WaChatSale key={contact.id} contactId={contact.id} draft={draftsRef.current[contact.id]}
+          onDraft={(id, draft) => {
+            draftsRef.current[id] = draft;
+          }}
+          onClose={() => {
+            delete draftsRef.current[contact.id];
+            setSaleOpen(false);
+          }}
+          onSaved={saleSaved} />
+      )}
+
+      {contact && panelOpen && !saleOpen && (
+        <aside className="wa-side" aria-label="Datos del cliente">
+          <div className="wa-side-head">
+            <div className="t">Datos del cliente</div>
+            <button type="button" className="wa-btn sm" onClick={togglePanel}>Cerrar</button>
           </div>
+          <div className="wa-side-body wa-contact-panel">
+          <div>
+            <div className="name">{contact.name || "Sin nombre"}</div>
+            <div className="wa-hint">{formatWaPhone(contact.phone)}</div>
+          </div>
+          {contact.customer_code && (
+            <div>
+              <div className="k">Código de cliente</div>
+              <div><b>{contact.customer_code}</b></div>
+            </div>
+          )}
+          {otherTags.length > 0 && (
+            <div>
+              <div className="k">Otras etiquetas</div>
+              <div className="wa-tags">{otherTags.map((t) => <span key={t} className="wa-tag">{t}</span>)}</div>
+            </div>
+          )}
           <div>
             <div className="k">Permiso para mensajes</div>
             <div>{contact.opt_out_at ? "No · pidió BAJA" : contact.opt_in ? "Sí" : "No"}</div>
@@ -597,10 +839,28 @@ function WaConversationsTab({ onChange }) {
               </div>
             ))}
           </div>
+          <div>
+            <button type="button" className="wa-link danger" onClick={toggleBlocked}>{blocked ? "Desbloquear contacto" : "Bloquear contacto"}</button>
+          </div>
+          </div>
         </aside>
       )}
+
+      <Modal isOpen={managing} toggle={() => setManaging(false)} size="lg" scrollable>
+        <ModalBody className="wa-center">
+          <div className="wa-side-head">
+            <div className="t">Respuestas rápidas</div>
+            <button type="button" className="wa-btn sm" onClick={() => setManaging(false)}>Cerrar</button>
+          </div>
+          <p className="wa-help">Las ven todos los asesores. También están en Configuración.</p>
+          <WaQuickReplies onChanged={setReplies} />
+        </ModalBody>
+      </Modal>
     </div>
   );
+
+  // En pantalla completa se dibuja fuera del menú y la barra del sistema, para usar todo el ancho.
+  return full ? createPortal(<div className="wa-center wa-full">{chat}</div>, document.body) : chat;
 }
 
 export default WaConversationsTab;
