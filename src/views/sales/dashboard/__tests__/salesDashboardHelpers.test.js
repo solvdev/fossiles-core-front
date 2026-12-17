@@ -531,8 +531,8 @@ describe("KPIs y composición", () => {
   test("consolidado no muestra unidades y vendedor usa 'Órdenes'", () => {
     expect(buildKpiItems(kpis, KPI_CONFIG.consolidado).map((i) => i.key)).toEqual(["total", "today", "count", "avg"]);
     const vendor = buildKpiItems(kpis, KPI_CONFIG.VENDOR);
-    expect(vendor[2].label).toBe("Órdenes");
-    expect(vendor[3].label).toBe("Promedio por orden");
+    expect(vendor[2].label).toBe("Despachos");
+    expect(vendor[3].label).toBe("Promedio por despacho");
     // online y vendedor no usan el rótulo (POS)
     expect(buildKpiItems(kpis, KPI_CONFIG.ONLINE).map((i) => i.label).join("|")).not.toMatch(/POS/);
     expect(vendor.map((i) => i.label).join("|")).not.toMatch(/POS/);
