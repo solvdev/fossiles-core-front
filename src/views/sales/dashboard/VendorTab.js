@@ -51,6 +51,9 @@ function KindSummaryCard({ data }) {
     { key: "OPV", label: "OPV Fossiles", sold: kindRow(byType, "OPV"), collected: rec.collectedOpv, due: rec.balanceDueOpv },
     { key: "OPC", label: "OPC marcas y cinchos", sold: kindRow(byType, "OPC"), collected: rec.collectedOpc, due: rec.balanceDueOpc },
   ];
+  const dueByKind = (Number(rec.balanceDueOpv) || 0) + (Number(rec.balanceDueOpc) || 0);
+  // Los documentos pendientes suman más que el saldo cuando hay abonos o notas que no se aplicaron a ellos.
+  const unapplied = dueByKind - (Number(rec.balanceDue) || 0);
   return (
     <section className="kfin-card sdash-c2" aria-label="OPV y OPC">
       <header className="kfin-card-head">
@@ -103,11 +106,18 @@ function KindSummaryCard({ data }) {
               <td className="is-num kfin-strongnum">{fmtMoney(data.kpis?.totalAmount || 0)}</td>
               <td className="is-num">{fmtCount(data.kpis?.salesCount || 0)}</td>
               <td className="is-num">{fmtMoney(rec.collectedAmount || 0)}</td>
-              <td className="is-num kfin-strongnum">{fmtMoney((Number(rec.balanceDueOpv) || 0) + (Number(rec.balanceDueOpc) || 0))}</td>
+              <td className="is-num kfin-strongnum">{fmtMoney(dueByKind)}</td>
             </tr>
           </tfoot>
         </table>
       </div>
+      {unapplied > 0.01 ? (
+        <div className="kfin-card-foot">
+          <strong>¿Por qué no es igual a «Nos deben hoy»?</strong> Aquí se suman los documentos pendientes (
+          {fmtMoney(dueByKind)}). De eso, {fmtMoney(unapplied)} ya están cubiertos con abonos o notas de crédito que
+          todavía no se aplican a esos documentos. El saldo real es {fmtMoney(rec.balanceDue)}.
+        </div>
+      ) : null}
       <div className="kfin-card-foot">
         {Number(rec.returnsAmount) > 0 ? `Devoluciones del periodo: ${fmtMoney(rec.returnsAmount)}. ` : ""}
         {Number(rec.creditNotesAmount) > 0 ? `Notas de crédito: ${fmtMoney(rec.creditNotesAmount)}. ` : ""}
@@ -224,6 +234,7 @@ function VendorBody({ data, startDate, endDate }) {
           className="sdash-c3"
           title="Más vendidos OPV"
           rows={byKind.OPV}
+          showCode
           color={ORDER_TYPE_PALETTE.OPV.color}
           footnote="Unidades despachadas en OPV y envíos directos OPV."
         />
@@ -231,6 +242,7 @@ function VendorBody({ data, startDate, endDate }) {
           className="sdash-c3"
           title="Más vendidos OPC"
           rows={byKind.OPC}
+          showCode
           color={ORDER_TYPE_PALETTE.OPC.color}
           footnote="Unidades despachadas en OPC (marcas y cinchos)."
         />

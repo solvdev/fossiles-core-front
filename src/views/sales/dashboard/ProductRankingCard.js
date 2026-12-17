@@ -5,7 +5,8 @@ import { barPct, fmtQty } from "./salesDashboardHelpers";
 /**
  * Top de productos TERMINADOS por unidades (el backend ya excluye empaques). Siempre lleva el rótulo
  * 'Solo producto terminado · sin empaques'; `scopeNote` agrega otro rótulo (p. ej. 'Solo POS' en Kioskos, donde el
- * histórico de Finanzas kioscos no tiene productos).
+ * histórico de Finanzas kioscos no tiene productos). `showCode` antepone el código al monto: en LF hay productos
+ * distintos con el mismo nombre.
  */
 export default function ProductRankingCard({
   title = "Productos más vendidos",
@@ -13,6 +14,7 @@ export default function ProductRankingCard({
   color = "#3b4a5a",
   footnote,
   scopeNote,
+  showCode = false,
   className = "",
 }) {
   const list = rows || [];
@@ -34,7 +36,10 @@ export default function ProductRankingCard({
             <li className="sdash-pr" key={`${p.productId ?? p.productCode ?? p.productName}-${i}`}>
               <div className="sdash-pr-name">
                 <span>{p.productName || p.productCode || "Sin nombre"}</span>
-                <span className="sdash-pr-sub sdash-pr-sub--block">{fmtMoney(p.amount)}</span>
+                <span className="sdash-pr-sub sdash-pr-sub--block">
+                  {showCode && p.productCode ? `${p.productCode} · ` : ""}
+                  {fmtMoney(p.amount)}
+                </span>
                 <span
                   className="sdash-pr-bar"
                   aria-hidden="true"
