@@ -16,9 +16,11 @@ const RENDERERS = {
   status: (r) => <StatusPill status={r.status} />,
   quantity: (r) => fmtQty(r.quantity),
   totalAmount: (r) => fmtMoney(r.totalAmount),
+  pendingAmount: (r) => (Number(r.pendingAmount) > 0 ? fmtMoney(r.pendingAmount) : "—"),
+  kind: (r) => r.kind || "—",
 };
 
-const NUMERIC = new Set(["quantity", "totalAmount"]);
+const NUMERIC = new Set(["quantity", "totalAmount", "pendingAmount"]);
 
 /**
  * Últimas ventas / pedidos / órdenes (SaleRow[]). columns: [{key, label}] con key de SaleRow.

@@ -655,7 +655,7 @@ test("vendedor", async () => {
   );
   const { container } = await renderAt("/?tab=vendedor&startDate=2026-09-01&endDate=2026-09-30");
   const text = container.textContent;
-  expect(text).toContain("Promedio por orden");
+  expect(text).toContain("Promedio por despacho");
   expect(text).toContain("Ventas por semana");
   expect(text).toContain("OPV Fossiles");
   expect(text).toContain("Abrir envíos OPV");
