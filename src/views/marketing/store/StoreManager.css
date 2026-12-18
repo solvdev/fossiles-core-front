@@ -96,8 +96,8 @@
 .st-image-box { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; border: 1px dashed #d6d6d6; border-radius: 10px; background: #fafafa; overflow: hidden; }
 .st-image-box.wide { aspect-ratio: 12 / 5; }
 .st-image-box img { width: 100%; height: 100%; object-fit: cover; }
-.st-image-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.st-image-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
 .st-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .st-slide, .st-store { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 1px solid #eee; border-radius: 10px; background: #fff; text-align: left; overflow: hidden; cursor: pointer; }
 .st-slide:hover, .st-store:hover { border-color: #bbb; }
