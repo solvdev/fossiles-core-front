@@ -130,6 +130,35 @@ function StoreSettings({ onDiscounted }) {
       </div>
 
       <div className="wa-card st-form">
+        <strong>Medición de visitas y ventas</strong>
+        <div className="wa-hint">
+          Con estos códigos la página le avisa a Google y a Meta qué se ve, qué se agrega al carrito y qué se compra. Nunca en la pantalla
+          donde se escribe la tarjeta, y nunca con el nombre, teléfono o dirección del cliente. Vacío = apagado.
+        </div>
+        <div className="st-two">
+          <div className="wa-field">
+            <label htmlFor="se-ga">Google Analytics</label>
+            <Input id="se-ga" value={form.GA_ID || ""} maxLength={16} disabled={busy} placeholder="G-AB12CD34EF"
+              onChange={(e) => setForm({ ...form, GA_ID: e.target.value.trim().toUpperCase() })} />
+            <span className="wa-hint">El «ID de medición», empieza con G-.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="se-pixel">Píxel de Meta (Facebook e Instagram)</label>
+            <Input id="se-pixel" value={form.META_PIXEL_ID || ""} maxLength={20} disabled={busy} placeholder="123456789012345"
+              onChange={(e) => setForm({ ...form, META_PIXEL_ID: e.target.value.replace(/\D/g, "") })} />
+            <span className="wa-hint">Solo el número del píxel.</span>
+          </div>
+        </div>
+        <div className="st-actions">
+          <button type="button" className="wa-btn primary"
+            disabled={busy || ((form.GA_ID || "") === (saved.GA_ID || "") && (form.META_PIXEL_ID || "") === (saved.META_PIXEL_ID || ""))}
+            onClick={() => save({ GA_ID: form.GA_ID || "", META_PIXEL_ID: form.META_PIXEL_ID || "" })}>
+            Guardar códigos
+          </button>
+        </div>
+      </div>
+
+      <div className="wa-card st-form">
         <strong>Descuento web</strong>
         <div className="wa-hint">Solo cambia el precio en la página, no en kioscos. Cada producto también lo tiene en su ficha. 0 = quitar.</div>
         <div className="st-two">

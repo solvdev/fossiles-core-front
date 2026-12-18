@@ -116,3 +116,6 @@
 .wa-center .st-order dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; align-content: start; margin: 0; font-size: 13px; }
 .wa-center .st-order dt { color: var(--wa-muted); font-weight: 400; }
 .wa-center .st-order dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Opiniones */
+.wa-center .st-stars { color: #c98a00; letter-spacing: 1px; }
