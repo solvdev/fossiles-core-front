@@ -4,6 +4,8 @@ import { showError, showSuccess } from "utils/notificationHelper";
 import StoreCatalog, { groupProducts } from "./StoreCatalog";
 import StoreLocations from "./StoreLocations";
 import StoreOrders from "./StoreOrders";
+import StoreReviews from "./StoreReviews";
+import StoreUnpaid from "./StoreUnpaid";
 import StoreProduct from "./StoreProduct";
 import StoreSectionImages from "./StoreSectionImages";
 import StoreSettings from "./StoreSettings";
@@ -29,6 +31,8 @@ const formOf = (p) => ({
 const TABS = [
   ["products", "Productos"],
   ["orders", "Pedidos"],
+  ["unpaid", "Sin terminar"],
+  ["reviews", "Opiniones"],
   ["slides", "Portada"],
   ["sections", "Fotos de categorías"],
   ["stores", "Tiendas"],
@@ -134,6 +138,8 @@ function StoreManager() {
       </nav>
 
       {tab === "orders" && <StoreOrders />}
+      {tab === "unpaid" && <StoreUnpaid />}
+      {tab === "reviews" && <StoreReviews />}
       {tab === "slides" && <StoreSlides />}
       {tab === "sections" && <StoreSectionImages />}
       {tab === "stores" && <StoreLocations />}
