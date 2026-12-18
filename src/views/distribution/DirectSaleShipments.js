@@ -42,6 +42,7 @@ import {
   updateShipmentShippingCost,
 } from "services/productDistributionService";
 import { isCinchoInventoryProductByCodeAndName } from "utils/cinchoProductionHelper";
+import { isPackagingProductCode } from "utils/kioskPackagingHelper";
 import { formatDateTimeGt } from "utils/dateTimeHelper";
 import { buildDirectSalePrintHtml, writeDirectSalePrintWindow } from "utils/directSaleShipmentPrint";
 import { showError, showSuccess } from "utils/notificationHelper";
@@ -79,7 +80,9 @@ const currentUserName = () => {
 /** Se puede cambiar el valor del envío mientras está por enviar o en tránsito (en tránsito ajusta el cargo CxC). */
 const shippingEditable = (status) => status === "CONFIRMED" || status === "SENT";
 
+/** El empaque (SUM-) no se cobra en el envío directo: sale en 0 y puede quedarse así. */
 const defaultPrice = (product) => {
+  if (isPackagingProductCode(product?.code)) return 0;
   const seller = Number(product?.sellerPrice);
   if (Number.isFinite(seller) && seller > 0) return seller;
   const sale = Number(product?.salePrice);
@@ -177,6 +180,8 @@ function DirectSaleShipments() {
     products.forEach((p) => map.set(Number(p.id), p));
     return map;
   }, [products]);
+
+  const isPackaging = (row) => isPackagingProductCode(productsById.get(Number(row.productId))?.code);
 
   const isCincho = (row) => {
     const product = productsById.get(Number(row.productId));
@@ -317,9 +322,9 @@ function DirectSaleShipments() {
       showError("Los cinchos necesitan talla");
       return;
     }
-    const noPrice = validLines.find((row) => !(Number(row.unitPrice) > 0));
+    const noPrice = validLines.find((row) => !isPackaging(row) && !(Number(row.unitPrice) > 0));
     if (noPrice) {
-      showError("Todas las líneas necesitan precio");
+      showError("Todas las líneas necesitan precio (solo el empaque puede ir en 0)");
       return;
     }
     setSaving(true);
@@ -338,7 +343,7 @@ function DirectSaleShipments() {
           colorId: row.colorId ? Number(row.colorId) : null,
           size: String(row.size || "").trim().toUpperCase() || null,
           quantity: Number(row.quantity),
-          unitPrice: Number(row.unitPrice),
+          unitPrice: Number(row.unitPrice) || 0,
         })),
       });
       resetForm();
