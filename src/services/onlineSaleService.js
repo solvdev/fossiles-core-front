@@ -608,6 +608,27 @@ export const confirmBotOrder = (id, { reference, paymentMethod }) =>
 export const discardBotOrder = (id, reason) =>
   botOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
 
+// ─── Pedidos de la página por confirmar ─────────────────────────────
+
+const storeOrderRequest = async (path, options, fallback) => {
+  const response = await fetch(`${API_URL}/online-sales/store-orders${path}`, { headers: headers(), ...options });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || err.error || fallback);
+  }
+  return response.status === 204 ? null : response.json();
+};
+
+/** Pedidos de la página (tarjeta o contra entrega) que esperan confirmación con el cliente. */
+export const getStoreOrdersToConfirm = () => storeOrderRequest('', {}, 'No se pudieron cargar los pedidos de la página.');
+
+/** Crea la venta en línea. Con tarjeta va el número de autorización que dio el cliente. */
+export const confirmStoreOrder = (id, authorization) =>
+  storeOrderRequest(`/${id}/confirm`, { method: 'POST', body: JSON.stringify({ authorization }) }, 'No se pudo confirmar el pedido.');
+
+export const discardStoreOrder = (id, reason) =>
+  storeOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
+
 // ─── Venta desde Conversaciones de WhatsApp ─────────────────────────
 
 const chatSaleRequest = async (path, body, fallback) => {
