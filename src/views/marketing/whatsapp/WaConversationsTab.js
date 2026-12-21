@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Input, Modal, ModalBody, Spinner } from "reactstrap";
 import { useAuth } from "contexts/AuthContext";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaChatLabel, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaChatLabel, waBotTake, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
 import WaChatSale from "./WaChatSale";
 import WaQuickReplies, { fillQuickReply, quickReplyShortcut } from "./WaQuickReplies";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
-const FILTERS = ["Todas", "Esperan asesor", "Kioscos", "Venta en línea", "Seguimiento", "Facebook", "Instagram", "Bloqueados"];
+const FILTERS = ["Todas", "Sin responder", "Esperan asesor", "Kioscos", "Venta en línea", "Seguimiento", "Facebook", "Instagram", "Bloqueados"];
 
 /**
  * Etiquetas que el asesor puede poner desde el chat (se guardan en wa_contact.tags). KIOSCO y VENTA_LINEA las pone el
@@ -128,6 +128,8 @@ function WaConversationsTab({ onChange }) {
   const [list, setList] = useState([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("Todas");
+  const [picked, setPicked] = useState([]); // chats elegidos en «Sin responder» para que los conteste el bot
+  const [taking, setTaking] = useState(false);
   const [selected, setSelected] = useState(null);
   const [thread, setThread] = useState(null);
   const [text, setText] = useState("");
@@ -156,7 +158,7 @@ function WaConversationsTab({ onChange }) {
   const loadList = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      setList((await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined })) || []);
+      setList((await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined, unanswered: filter === "Sin responder" || undefined })) || []);
     } catch (err) {
       if (!silent) showError(err.message);
     } finally {
@@ -428,6 +430,32 @@ function WaConversationsTab({ onChange }) {
     }
   };
 
+  /** «Que conteste el bot»: contesta lo pendiente de esos chats y los sigue atendiendo solo. */
+  const botTake = async (ids, on = true) => {
+    if (!ids.length || taking) return;
+    setTaking(true);
+    try {
+      const r = await waBotTake(ids, on);
+      const failed = (r?.results || []).filter((x) => !x.ok);
+      if (!on) {
+        showSuccess("Listo: el bot ya no atiende este chat por su cuenta.");
+      } else if (r?.taken) {
+        showSuccess(r.taken === 1 ? "El bot va a contestar este chat y lo sigue atendiendo." : `El bot va a contestar ${r.taken} chats y los sigue atendiendo.`);
+      }
+      if (failed.length) {
+        showError(failed.length === 1 ? `${failed[0].name || "Un chat"}: ${failed[0].reason}` : `${failed.length} chats no se pudieron pasar al bot. ${failed[0].name || "El primero"}: ${failed[0].reason}`);
+      }
+      setPicked([]);
+      loadList(true);
+      if (selected && ids.includes(selected)) loadThread(selected, true);
+      if (onChange) onChange();
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setTaking(false);
+    }
+  };
+
   const toggleBot = async () => {
     const c = thread?.contact;
     const paused = !(c?.bot_paused || advisorPauseUntil(c));
@@ -500,8 +528,13 @@ function WaConversationsTab({ onChange }) {
     return true;
   });
 
+  const picking = filter === "Sin responder";
+  const pickable = picking ? visible.filter((c) => c.window_open) : [];
+  const pickedNow = picked.filter((id) => pickable.some((c) => c.id === id));
+
   const contact = thread?.contact;
   const contactTags = splitWaTags(contact?.tags);
+  const botChosen = contactTags.includes("BOT_ATIENDE");
   const advisorUntil = advisorPauseUntil(contact);
   const paused = Boolean(contact?.bot_paused) || Boolean(advisorUntil);
   const social = contact && waNetworkOf(contact.phone) !== "WHATSAPP";
@@ -557,14 +590,33 @@ function WaConversationsTab({ onChange }) {
             ))}
           </div>
         </div>
+        {picking && visible.length > 0 && (
+          <div className="wa-pick-bar">
+            <label className="wa-pick-all">
+              <input type="checkbox" checked={pickable.length > 0 && pickedNow.length === pickable.length} disabled={pickable.length === 0}
+                onChange={(e) => setPicked(e.target.checked ? pickable.map((c) => c.id) : [])} />
+              <span>{pickedNow.length ? `${pickedNow.length} elegidos` : `Elegir todos (${pickable.length})`}</span>
+            </label>
+            <button type="button" className="wa-btn sm primary" disabled={!pickedNow.length || taking} onClick={() => botTake(pickedNow)}>
+              {taking ? <Spinner size="sm" /> : "Que conteste el bot"}
+            </button>
+          </div>
+        )}
         <div className="wa-chat-items">
-          {visible.length === 0 && <div className="wa-empty">Sin conversaciones.</div>}
+          {visible.length === 0 && <div className="wa-empty">{picking ? "No hay chats sin responder." : "Sin conversaciones."}</div>}
           {visible.map((c) => {
             const tags = splitWaTags(c.tags);
             const advisor = tags.includes("REQUIERE_ASESOR");
             const state = c.blocked_at ? "Bloqueado" : advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesor atendiendo" : "Bot";
             return (
-              <button key={c.id} type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""} ${advisor ? "needs" : ""}`}
+              <div key={c.id} className={picking ? "wa-pick-row" : undefined}>
+              {picking && (
+                <input type="checkbox" className="wa-pick-box" checked={picked.includes(c.id)} disabled={!c.window_open}
+                  aria-label={`Elegir a ${c.name || formatWaPhone(c.phone)} para que conteste el bot`}
+                  title={c.window_open ? "Elegir para que conteste el bot" : "Pasaron más de 24 horas desde su último mensaje: ya no se le puede contestar con texto"}
+                  onChange={(e) => setPicked((p) => (e.target.checked ? [...p, c.id] : p.filter((id) => id !== c.id)))} />
+              )}
+              <button type="button" className={`wa-chat-item ${selected === c.id ? "is-on" : ""} ${advisor ? "needs" : ""}`}
                 aria-current={selected === c.id ? "true" : undefined} onClick={() => setSelected(c.id)}>
                 <span className="wa-avatar" aria-hidden="true">{initial(c)}</span>
                 <span className="info">
@@ -576,10 +628,14 @@ function WaConversationsTab({ onChange }) {
                 <span className="pills">
                   <span className={`wa-pill ${waNetworkOf(c.phone) === "WHATSAPP" ? "" : "info"}`}>{waChannelLabel(c.last_channel)}</span>
                   <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
+                  {tags.includes("BOT_ATIENDE") && <span className="wa-pill ok">Bot elegido</span>}
+                  {c.unanswered && !picking && <span className="wa-pill warn">Sin responder</span>}
+                  {picking && !c.window_open && <span className="wa-pill bad">Más de 24 h</span>}
                   {tags.includes("SEGUIMIENTO") && <span className="wa-pill warn">Seguimiento</span>}
                 </span>
                 </span>
               </button>
+              </div>
             );
           })}
         </div>
@@ -608,6 +664,12 @@ function WaConversationsTab({ onChange }) {
                 </div>
               </div>
               <div className="d-flex flex-wrap" style={{ gap: 6 }}>
+                {!blocked && (
+                  <button type="button" className="wa-btn sm" disabled={taking} onClick={() => botTake([selected], !botChosen)}
+                    title={botChosen ? "El bot deja de atender este chat por su cuenta" : "El bot contesta lo pendiente de este chat y lo sigue atendiendo solo"}>
+                    {botChosen ? "Quitar al bot" : "Que conteste el bot"}
+                  </button>
+                )}
                 {!blocked && (
                   <button type="button" className="wa-btn sm" onClick={toggleBot}
                     title={paused ? "El bot vuelve a contestarle a este cliente" : "El bot deja de contestar y lo atiendes tú"}>

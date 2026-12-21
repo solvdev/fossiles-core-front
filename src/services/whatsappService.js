@@ -126,6 +126,10 @@ export const getWaConversationsPulse = () => get("/conversations/pulse", {}, "No
 export const setWaChatLabel = (contactId, tag, on) =>
   send("POST", `/conversations/${contactId}/label`, { tag, on }, "No se pudo cambiar la etiqueta.");
 
+/** «Que conteste el bot» en uno o varios chats (on = false se lo quita). Devuelve { taken, skipped, results }. */
+export const waBotTake = (contactIds, on = true) =>
+  send("POST", "/conversations/bot-take", { contactIds, on }, "No se pudo pasar el chat al bot.");
+
 export const setWaBotPaused = (contactId, paused) =>
   send("POST", `/conversations/${contactId}/bot`, { paused }, "No se pudo cambiar el bot.");
 
