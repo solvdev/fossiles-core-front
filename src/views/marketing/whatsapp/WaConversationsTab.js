@@ -130,6 +130,10 @@ function WaConversationsTab({ onChange }) {
   const [filter, setFilter] = useState("Todas");
   const [picked, setPicked] = useState([]); // chats elegidos en «Sin responder» para que los conteste el bot
   const [taking, setTaking] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
+  const listLoadedRef = useRef(false);
+  const listBusyRef = useRef(0);
+  const listTurnRef = useRef(0);
   const [selected, setSelected] = useState(null);
   const [thread, setThread] = useState(null);
   const [text, setText] = useState("");
@@ -158,12 +162,22 @@ function WaConversationsTab({ onChange }) {
 
   // silent: recarga de fondo del chat en vivo (sin girar el botón ni mostrar error si falla una vuelta).
   const loadList = async (silent = false) => {
+    listTurnRef.current += 1;
+    const turn = listTurnRef.current;
+    listBusyRef.current += 1;
     if (!silent) setLoading(true);
     try {
-      setList((await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined, unanswered: filter === "Sin responder" || undefined })) || []);
+      const rows = (await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined, unanswered: filter === "Sin responder" || undefined })) || [];
+      // Si mientras tanto salió otra carga (otro filtro u otra búsqueda), esta respuesta ya no va.
+      if (turn === listTurnRef.current) setList(rows);
+      listLoadedRef.current = true;
+      setListFailed(false);
     } catch (err) {
-      if (!silent) showError(err.message);
+      // Sin bandeja todavía: se queda «Reintentando…» y el chat en vivo vuelve a pedirla cada 2 s.
+      if (!listLoadedRef.current) setListFailed(true);
+      else if (!silent) showError(err.message);
     } finally {
+      listBusyRef.current -= 1;
       if (!silent) setLoading(false);
     }
   };
@@ -189,6 +203,8 @@ function WaConversationsTab({ onChange }) {
       if (busy || document.hidden) return;
       busy = true;
       try {
+        // La primera carga falló (sin conexión, servidor reiniciando): se insiste hasta que la bandeja aparezca.
+        if (!listLoadedRef.current && listBusyRef.current === 0) liveRef.current.loadList(true);
         const pulse = await getWaConversationsPulse();
         const id = Number(pulse?.lastId || 0);
         if (lastId !== null && id !== lastId) {
@@ -636,7 +652,13 @@ function WaConversationsTab({ onChange }) {
           </div>
         )}
         <div className="wa-chat-items">
-          {visible.length === 0 && <div className="wa-empty">{picking ? "No hay chats sin responder." : "Sin conversaciones."}</div>}
+          {visible.length === 0 && (
+            <div className="wa-empty" role="status">
+              {listFailed ? "No se pudieron cargar las conversaciones. Reintentando…"
+                : loading || !listLoadedRef.current ? "Cargando conversaciones…"
+                : picking ? "No hay chats sin responder." : "Sin conversaciones."}
+            </div>
+          )}
           {visible.map((c) => {
             const tags = splitWaTags(c.tags);
             const advisor = tags.includes("REQUIERE_ASESOR");
