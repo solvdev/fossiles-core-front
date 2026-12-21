@@ -145,6 +145,8 @@ function WaConversationsTab({ onChange }) {
   const { hasPermission } = useAuth();
   const canSell = hasPermission("VENTAS.VENTAS_ONLINE.CREAR");
   const [full, setFull] = useState(false);
+  const [height, setHeight] = useState(null);
+  const rootRef = useRef(null);
   const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 1200 && localStorage.getItem(PANEL_KEY) !== "0");
   const [saleOpen, setSaleOpen] = useState(false);
   const [replies, setReplies] = useState([]);
@@ -295,6 +297,36 @@ function WaConversationsTab({ onChange }) {
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = before;
+    };
+  }, [full]);
+
+  // El chat llena la pantalla como WhatsApp: llega hasta abajo de la ventana y la página de atrás no se desplaza
+  // (se esconde el pie). El alto se mide porque arriba puede haber avisos del sistema o pestañas en dos renglones.
+  useEffect(() => {
+    if (full) return undefined;
+    const el = rootRef.current;
+    const panel = el?.closest(".main-panel");
+    if (!el || !panel) return undefined;
+    document.body.classList.add("wa-chat-page");
+    panel.scrollTop = 0;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + panel.scrollTop + window.scrollY;
+      setHeight(Math.max(360, Math.floor(window.innerHeight - top)));
+    };
+    fit();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    if (observer) {
+      observer.observe(panel);
+      if (el.parentNode?.previousElementSibling) observer.observe(el.parentNode.previousElementSibling);
+    }
+    window.addEventListener("resize", fit);
+    // El aviso de reinicio del sistema aparece y se va sin cambiar el tamaño de la ventana.
+    const timer = setInterval(fit, 3000);
+    return () => {
+      document.body.classList.remove("wa-chat-page");
+      if (observer) observer.disconnect();
+      window.removeEventListener("resize", fit);
+      clearInterval(timer);
     };
   }, [full]);
 
@@ -565,7 +597,8 @@ function WaConversationsTab({ onChange }) {
   let lastDay = "";
 
   const chat = (
-    <div className={`wa-chat ${selected ? "has-thread" : ""} ${sideOpen ? "has-side" : ""} ${saleOpen && contact ? "has-sale" : ""}`}>
+    <div ref={rootRef} style={!full && height ? { height } : undefined}
+      className={`wa-chat ${selected ? "has-thread" : ""} ${sideOpen ? "has-side" : ""} ${saleOpen && contact ? "has-sale" : ""}`}>
       <section className="wa-chat-list" aria-label="Bandeja">
         <div className="wa-chat-tools">
           <label htmlFor="wa-conv-search" className="wa-sr">Buscar conversación</label>
