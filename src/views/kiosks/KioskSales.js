@@ -376,9 +376,8 @@ function KioskSales() {
     if (!selectedKioskId || activeTab !== "POS") return;
     const timer = setTimeout(async () => {
       try {
-        const ctx = await getKioskPosContext(selectedKioskId, {
-          search: productSearch,
-        });
+        // La búsqueda se filtra en pantalla (al instante); aquí solo se trae el catálogo completo.
+        const ctx = await getKioskPosContext(selectedKioskId);
         setContext((prev) =>
           prev ? { ...prev, inventory: filterVisibleKioskStockRows(ctx?.inventory) } : ctx
         );
@@ -387,7 +386,7 @@ function KioskSales() {
       }
     }, 350);
     return () => clearTimeout(timer);
-  }, [productSearch, selectedKioskId, activeTab]);
+  }, [selectedKioskId, activeTab]);
 
   // El estado de cada complemento (pendiente/aprobado/rechazado) llega por consulta periódica.
   const hasLiveExtras = cartHasExtra(cart) || heldCarts.length > 0;
