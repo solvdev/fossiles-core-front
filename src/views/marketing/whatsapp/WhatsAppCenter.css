@@ -160,17 +160,24 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 
 /* Conversaciones: bandeja, chat y panel derecho (datos del cliente o venta) en columnas de alto fijo; cada una se
    desplaza por su cuenta. En pantallas angostas se ve una a la vez. */
-.wa-center.is-chat { padding-bottom: 12px; }
-.wa-center.is-chat .wa-eyebrow, .wa-center.is-chat .wa-subtitle { display: none; }
-.wa-center.is-chat .wa-title { font-size: 20px; }
-.wa-center.is-chat .wa-head { margin-bottom: 4px; }
-.wa-center.is-chat .wa-tabs { margin-bottom: 12px; }
-.wa-chat { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; height: calc(100vh - 235px); min-height: 560px; }
-.wa-chat.has-side { grid-template-columns: 320px minmax(0, 1fr) 320px; }
-.wa-chat.has-sale { grid-template-columns: 300px minmax(0, 1fr) 440px; }
-.wa-full { position: fixed; inset: 0; z-index: 1040; background: var(--wa-bg); padding: 12px; }
+/* Como WhatsApp: sin márgenes ni tarjetas, de orilla a orilla y hasta abajo de la ventana. El alto exacto lo pone
+   WaConversationsTab (mide lo que hay arriba); el de aquí es solo el de respaldo. */
+.main-panel > .content.wa-center.is-chat { padding: 0; min-height: 0; }
+body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer ~ * { display: none; }
+.wa-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; background: #fff; border-top: 1px solid var(--wa-line); border-bottom: 1px solid var(--wa-line); }
+.wa-topbar .wa-tabs { flex: 1 1 auto; min-width: 0; margin: 0; border: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.wa-topbar .wa-tabs::-webkit-scrollbar { display: none; }
+.wa-topbar .wa-tab { white-space: nowrap; flex: none; }
+.wa-topbar .wa-head-actions { flex: none; flex-wrap: nowrap; }
+.wa-topbar .wa-alert-toggle, .wa-topbar .wa-badge { padding: 4px 12px; font-size: 12px; white-space: nowrap; }
+.wa-chat { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 0; height: calc(100vh - 150px); min-height: 0; background: #fff; }
+.wa-chat.has-side { grid-template-columns: 380px minmax(0, 1fr) 340px; }
+.wa-chat.has-sale { grid-template-columns: 340px minmax(0, 1fr) 440px; }
+.wa-full { position: fixed; inset: 0; z-index: 1040; background: #fff; }
 .wa-full .wa-chat { height: 100%; min-height: 0; }
-.wa-chat-list, .wa-thread, .wa-side { min-width: 0; min-height: 0; background: #fff; border: 1px solid var(--wa-line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.wa-chat-list, .wa-thread, .wa-side { min-width: 0; min-height: 0; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+.wa-chat-list { border-right: 1px solid var(--wa-line); }
+.wa-side { border-left: 1px solid var(--wa-line); }
 .wa-chat-list .wa-chat-tools { padding: 12px; border-bottom: 1px solid var(--wa-line-soft); display: flex; flex-direction: column; gap: 10px; }
 .wa-chat-items { overflow: auto; flex: 1; }
 .wa-chat-item { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--wa-line-soft); background: #fff; padding: 12px 14px; cursor: pointer; color: var(--wa-ink); }
@@ -214,7 +221,7 @@ button.wa-kpi:hover { border-color: #c4cad3; }
 .wa-attach-item button:hover { border-color: var(--wa-gray); }
 .wa-empty { margin: auto; color: var(--wa-muted); padding: 24px; text-align: center; }
 
-.wa-bubble { max-width: min(72%, 640px); overflow-wrap: anywhere; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--wa-line); background: #fff; align-self: flex-start; white-space: pre-wrap; }
+.wa-bubble { max-width: min(68%, 720px); overflow-wrap: anywhere; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--wa-line); background: #fff; align-self: flex-start; white-space: pre-wrap; }
 .wa-bubble .who { font-size: 11px; font-weight: 600; color: var(--wa-muted); }
 .wa-bubble .txt { font-size: 14px; line-height: 1.45; }
 .wa-bubble .meta { align-self: flex-end; font-size: 11px; color: var(--wa-muted); }
@@ -598,4 +605,37 @@ button.wa-kpi:hover { border-color: #c4cad3; }
   .wa-back { display: inline-flex; }
   .wa-thread-msgs { padding: 14px; }
   .wa-bubble { max-width: 88%; }
+}
+
+/* Conversaciones con aspecto de WhatsApp: bandeja ancha con avatares grandes, fondo del chat en tono arena, burbujas
+   sin borde y barra para escribir de un solo renglón. */
+.wa-chat-list .wa-chat-tools { padding: 12px 14px 10px; }
+.wa-chat-tools .form-control { border-radius: 999px; background: #f0f2f5; border-color: transparent; padding-left: 16px; }
+.wa-chat-tools .wa-btn { border-radius: 999px; }
+.wa-chat-tools .wa-chip.round { min-height: 30px; background: #f0f2f5; border-color: transparent; }
+.wa-chat-tools .wa-chip.round.is-on { background: var(--wa-accent-soft); color: var(--wa-accent-ink); border-color: var(--wa-accent-line); font-weight: 600; }
+.wa-chat-item { padding: 12px 16px; align-items: center; }
+.wa-chat-item:hover { background: #f5f6f6; }
+.wa-chat-item.is-on { background: #f0f2f5; }
+.wa-chat-item .wa-avatar { width: 48px; height: 48px; font-size: 19px; }
+.wa-chat-item .n { font-size: 15px; }
+.wa-thread-head, .wa-side-head { background: #f0f2f5; border-bottom: 1px solid var(--wa-line); min-height: 60px; padding: 8px 16px; }
+.wa-thread-head .wa-btn.sm { border-radius: 999px; }
+.wa-thread-msgs { background: #efeae2; padding: 18px 6%; gap: 8px; }
+.wa-bubble { border: 0; border-radius: 10px; box-shadow: 0 1px 1px rgba(11, 20, 26, .13); }
+.wa-bubble:not(.bot):not(.agent):not(.auto):not(.note) { border-top-left-radius: 2px; }
+.wa-bubble.bot, .wa-bubble.agent, .wa-bubble.auto { border-top-right-radius: 2px; }
+.wa-bubble.bot { background: #d9fdd3; }
+.wa-bubble.note { border: 1px dashed #e0b85c; box-shadow: none; }
+.wa-bubble.skipped { border: 1px dashed #b9c0cb; box-shadow: none; }
+.wa-day span { border: 0; box-shadow: 0 1px 1px rgba(11, 20, 26, .13); }
+.wa-thread-input { background: #f0f2f5; border-top: 1px solid var(--wa-line); padding: 10px 16px; align-items: center; }
+.wa-thread-input .wa-btn { border-radius: 999px; border-color: transparent; background: #fff; }
+.wa-thread-input .wa-btn.primary { background: var(--wa-accent); color: #fff; }
+.wa-center .wa-thread-input textarea.form-control { border-radius: 20px; border-color: transparent; padding: 10px 16px; max-height: 160px; }
+.wa-thread > .wa-empty { background: #f0f2f5; margin: 0; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+@media (max-width: 900px) {
+  .wa-topbar { flex-wrap: wrap; padding: 0 8px 8px; }
+  .wa-topbar .wa-tabs { flex-basis: 100%; }
+  .wa-thread-msgs { padding: 14px; }
 }

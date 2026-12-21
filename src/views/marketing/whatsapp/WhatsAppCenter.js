@@ -66,29 +66,38 @@ function WhatsAppCenter() {
   const mode = overview?.sendMode;
   const advisor = overview?.contacts?.requiere_asesor || 0;
 
+  const isChat = tab === "conversations";
+  const actions = (
+    <div className="wa-head-actions">
+      <button
+        type="button"
+        className={`wa-alert-toggle ${alertsOn ? "is-on" : ""}`}
+        aria-pressed={alertsOn}
+        title={alertsOn
+          ? "Suena y avisa en el tab cuando un cliente pide asesor o escribe con el bot apagado. Solo en este navegador y para tu usuario."
+          : "Activa el aviso con sonido cuando un cliente pida asesor o escriba con el bot apagado (solo para ti, en este navegador)."}
+        onClick={() => setWaAlertsOn(!alertsOn)}
+      >
+        {alertsOn ? "🔔 Avisos de mensajes activos" : "🔕 Avisarme de mensajes"}
+      </button>
+      {mode && <span className={`wa-badge is-${mode}`}>{WA_MODE_BADGE[mode] || mode}</span>}
+    </div>
+  );
+
+  // En Conversaciones el chat ocupa toda la pantalla: el título se quita y las pestañas quedan en una sola barra.
   return (
-    <div className={`content wa-center ${tab === "conversations" ? "is-chat" : ""}`}>
-      <div className="wa-head">
-        <div>
-          <div className="wa-eyebrow">Marketing</div>
-          <h1 className="wa-title">WhatsApp y Chatbot</h1>
-          <div className="wa-subtitle">Factura y garantía de kioscos, ofertas, campañas en línea y asistente con IA.</div>
+    <div className={`content wa-center ${isChat ? "is-chat" : ""}`}>
+      {isChat ? <h1 className="wa-sr">WhatsApp y Chatbot</h1> : (
+        <div className="wa-head">
+          <div>
+            <div className="wa-eyebrow">Marketing</div>
+            <h1 className="wa-title">WhatsApp y Chatbot</h1>
+            <div className="wa-subtitle">Factura y garantía de kioscos, ofertas, campañas en línea y asistente con IA.</div>
+          </div>
+          {actions}
         </div>
-        <div className="wa-head-actions">
-          <button
-            type="button"
-            className={`wa-alert-toggle ${alertsOn ? "is-on" : ""}`}
-            aria-pressed={alertsOn}
-            title={alertsOn
-              ? "Suena y avisa en el tab cuando un cliente pide asesor o escribe con el bot apagado. Solo en este navegador y para tu usuario."
-              : "Activa el aviso con sonido cuando un cliente pida asesor o escriba con el bot apagado (solo para ti, en este navegador)."}
-            onClick={() => setWaAlertsOn(!alertsOn)}
-          >
-            {alertsOn ? "🔔 Avisos de mensajes activos" : "🔕 Avisarme de mensajes"}
-          </button>
-          {mode && <span className={`wa-badge is-${mode}`}>{WA_MODE_BADGE[mode] || mode}</span>}
-        </div>
-      </div>
+      )}
+      <div className={isChat ? "wa-topbar" : undefined}>
       <nav className="wa-tabs" aria-label="Secciones de WhatsApp">
         {TABS.map((t) => (
           <button
@@ -103,6 +112,8 @@ function WhatsAppCenter() {
           </button>
         ))}
       </nav>
+      {isChat && actions}
+      </div>
       <div>
         {tab === "overview" && <WaOverviewTab data={overview} onReload={refresh} onGo={setTab} />}
         {tab === "results" && <WaResultsTab />}
