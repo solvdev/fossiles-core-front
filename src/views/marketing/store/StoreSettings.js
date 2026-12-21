@@ -4,6 +4,7 @@ import { discountStoreProducts } from "services/productWebService";
 import { getSettings, saveSettings } from "services/storeSiteService";
 import { showError, showSuccess } from "utils/notificationHelper";
 import { CATEGORIES, capital, count } from "./storeHelpers";
+import StoreNotices from "./StoreNotices";
 
 const FIELDS = [
   ["ANNOUNCEMENT", "Anuncio de arriba", 160, "Sale en la barra de arriba de todas las páginas."],
@@ -157,6 +158,8 @@ function StoreSettings({ onDiscounted }) {
           </button>
         </div>
       </div>
+
+      <StoreNotices />
 
       <div className="wa-card st-form">
         <strong>Descuento web</strong>
