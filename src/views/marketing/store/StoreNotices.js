@@ -1,9 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Input } from "reactstrap";
-import { getWaSettings, saveWaSettings } from "services/whatsappService";
+import { createStoreTemplate, getStoreTemplates, getWaSettings, saveWaSettings } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 
 const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE"];
+const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_GUIDE: "GUIDE" };
+const STATUS = {
+  APPROVED: ["Aprobada en Meta", "#15803d"],
+  PENDING: ["En revisión de Meta", "#b45309"],
+  IN_APPEAL: ["En revisión de Meta", "#b45309"],
+  REJECTED: ["Rechazada por Meta", "#b91c1c"],
+  PAUSED: ["Pausada por Meta", "#b91c1c"],
+  DISABLED: ["Desactivada por Meta", "#b91c1c"],
+  NO_EXISTE: ["Todavía no existe en Meta", "#6b7280"],
+  SIN_DATOS: ["Falta configurar WhatsApp", "#b91c1c"],
+  ERROR: ["No se pudo consultar", "#b91c1c"],
+};
 const pick = (all) => Object.fromEntries(KEYS.map((k) => [k, String(all?.[k] ?? "")]));
 
 /**
@@ -14,6 +26,7 @@ function StoreNotices() {
   const [saved, setSaved] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [templates, setTemplates] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -23,6 +36,12 @@ function StoreNotices() {
     } catch (e) {
       // Sin acceso a WhatsApp el recuadro simplemente no aparece.
       setForm(null);
+      return;
+    }
+    try {
+      setTemplates(await getStoreTemplates());
+    } catch (e) {
+      setTemplates(null);
     }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -42,11 +61,45 @@ function StoreNotices() {
       await saveWaSettings(form);
       setSaved(form);
       showSuccess("Avisos guardados.");
+      getStoreTemplates().then(setTemplates).catch(() => {});
     } catch (e) {
       showError(e.message);
     } finally {
       setBusy(false);
     }
+  };
+
+  const createInMeta = async (key) => {
+    if (!window.confirm("¿Crear esta plantilla en Meta? Meta la revisa antes de aprobarla; suele tardar unos minutos.")) return;
+    setBusy(true);
+    try {
+      setTemplates(await createStoreTemplate(key));
+      showSuccess("Plantilla enviada a Meta. Queda en revisión.");
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const metaState = (flag, template) => {
+    const t = (templates || []).find((x) => x.key === TEMPLATE_KEY[flag]);
+    if (!t) return null;
+    const [label, color] = STATUS[t.status] || [t.status, "#6b7280"];
+    const unsaved = form[template] !== saved[template];
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+        <span style={{ color, fontWeight: 600 }}>● {label}</span>
+        {t.status === "NO_EXISTE" && (
+          <button type="button" className="wa-btn" disabled={busy || unsaved} onClick={() => createInMeta(t.key)}
+            title={unsaved ? "Guarda primero el nombre" : undefined}>
+            Crear plantilla en Meta
+          </button>
+        )}
+        {t.detail && <span className="wa-hint">{t.detail}</span>}
+        {t.status === "NO_EXISTE" && <span className="wa-hint">Texto: «{t.text}»</span>}
+      </div>
+    );
   };
 
   const row = (flag, template, title, hint) => (
@@ -59,6 +112,7 @@ function StoreNotices() {
       <Input aria-label={`Plantilla de ${title}`} value={form[template]} maxLength={80} disabled={busy || !on(flag)}
         onChange={(e) => setForm({ ...form, [template]: e.target.value.trim().toLowerCase() })} />
       <span className="wa-hint">{hint}</span>
+      {metaState(flag, template)}
     </div>
   );
 
@@ -67,7 +121,7 @@ function StoreNotices() {
       <strong>Avisos por WhatsApp al cliente</strong>
       <div className="wa-hint">
         Mensajes automáticos a quien compra en la página. Cada uno necesita su plantilla aprobada en Meta con el nombre que
-        escribas aquí; si la plantilla no existe, el mensaje queda con error en la cola de WhatsApp y el pedido no se afecta.
+        escribas aquí; la puedes crear con el botón. Enciende el aviso cuando la plantilla ya esté aprobada.
       </div>
       <div className="st-two">
         {row("STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "Recibimos tu pedido",
@@ -77,6 +131,7 @@ function StoreNotices() {
       </div>
       <div className="st-actions">
         <button type="button" className="wa-btn primary" disabled={busy || !dirty} onClick={save}>Guardar avisos</button>
+        <button type="button" className="wa-btn" disabled={busy} onClick={load}>Actualizar estado</button>
       </div>
     </div>
   );
