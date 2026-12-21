@@ -230,6 +230,53 @@
   border-radius: var(--pos-radius-sm);
 }
 
+.kiosk-pos-search-wrap .kiosk-pos-search-input {
+  padding-right: 40px !important;
+}
+
+.kiosk-pos-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pos-text-secondary);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.kiosk-pos-search-clear:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.kiosk-pos-search-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 10px;
+  font-size: 0.8125rem;
+  color: var(--pos-text-secondary);
+}
+
+.kiosk-pos-search-reset {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pos-text-secondary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .kiosk-pos-search-input::placeholder {
   color: #6b7280;
 }
