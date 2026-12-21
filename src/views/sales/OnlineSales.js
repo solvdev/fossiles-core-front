@@ -74,6 +74,8 @@ const EMPTY_EXCHANGE_REPLACEMENT = {
   replSize: "",
 };
 
+/** Venta en línea cobra en quetzales enteros: el precio del producto se redondea hacia arriba (Q 909.70 → Q 910). */
+const wholeUp = (v) => Math.ceil(Math.round(Number(v) * 100) / 100);
 const emptyItem = () => ({ productId: null, colorId: null, size: "", quantity: 1, unitPrice: "" });
 
 const getStatusBadge = (status) => {
@@ -1554,7 +1556,7 @@ function OnlineSales() {
   /** Precio normal de la línea: el del producto; si no hay, el que tiene escrito. */
   const basePriceOf = (it) => {
     const p = products.find((x) => x.id === it.productId);
-    return p && p.salePrice ? Number(p.salePrice) : parseFloat(it.unitPrice) || 0;
+    return p && p.salePrice ? wholeUp(p.salePrice) : parseFloat(it.unitPrice) || 0;
   };
 
   const applyPromotion = async () => {
@@ -1604,7 +1606,7 @@ function OnlineSales() {
   const handleItemProductSelect = (index, product) => {
     setFormData(prev => {
       const items = [...prev.items];
-      items[index] = { ...items[index], productId: product.id, unitPrice: product.salePrice || "" };
+      items[index] = { ...items[index], productId: product.id, unitPrice: product.salePrice ? wholeUp(product.salePrice) : "" };
       return { ...prev, items };
     });
   };
