@@ -260,6 +260,7 @@ function WaSettingsTab({ onSaved }) {
   const provider = values.AI_PROVIDER || "OPENAI";
   const mode = values.WA_SEND_MODE || "OFF";
   const aiOn = String(values.AI_ENABLED) === "true";
+  const aiTestOnly = String(values.AI_TEST_ONLY ?? "true") !== "false";
   const dirty = Object.keys({ ...values, ...original }).some((k) => String(values[k] ?? "") !== String(original[k] ?? ""));
   const fbOn = String(values.SOCIAL_MESSENGER_ENABLED) === "true";
   const igOn = String(values.SOCIAL_INSTAGRAM_ENABLED) === "true";
@@ -449,6 +450,21 @@ function WaSettingsTab({ onSaved }) {
                     onClick={() => change("AI_ENABLED", aiOn ? "false" : "true")} />
                   <strong>{aiOn ? "El bot contesta" : "El bot no contesta"}</strong>
                 </div>
+              </Block>
+
+              <Block title="A quién le contesta"
+                help="Para probar el bot con el número real sin que le conteste a los clientes. Los números de prueba se ponen en la sección Envío.">
+                <div className="wa-switch-row" style={{ justifyContent: "flex-start" }}>
+                  <button type="button" className={`wa-switch ${aiTestOnly ? "is-on" : ""}`} aria-pressed={aiTestOnly}
+                    aria-label="Solo números de prueba"
+                    onClick={() => change("AI_TEST_ONLY", aiTestOnly ? "false" : "true")} />
+                  <strong>{aiTestOnly ? "Solo a los números de prueba" : "A todos los clientes"}</strong>
+                </div>
+                <span className="wa-hint">
+                  {aiTestOnly
+                    ? "Los mensajes de los demás clientes quedan para el asesor, y los pedidos que tome el bot quedan como borrador de prueba."
+                    : "El bot le contesta a cualquier cliente que escriba y sus pedidos contra entrega crean la venta en línea."}
+                </span>
               </Block>
 
               <Block title="Modelo" help={MODEL_HINT[provider]}>
