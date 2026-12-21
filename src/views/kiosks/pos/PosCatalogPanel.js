@@ -112,6 +112,39 @@ function PosCatalogPanel({
     onPickSizedVariant(variant);
   };
 
+  const resultCount = isPackagingView ? packagingItems.length : groupedProducts.length;
+  const hasActiveFilters = Boolean(
+    String(productSearch || "").trim() || categoryFilter || audienceFilter || colorFilter || catalogGroup || brandFilter
+  );
+  // Si la búsqueda deja una sola opción con stock, Enter la agrega sin tocar la pantalla.
+  const sellable = filteredInventory.filter((item) => posVariantStockQty(item) > 0);
+  const singleVariant =
+    String(productSearch || "").trim() && sellable.length === 1 ? sellable[0] : null;
+
+  const clearAllFilters = () => {
+    onSearchChange("");
+    onCategoryFilterChange("");
+    onAudienceFilterChange("");
+    onColorFilterChange("");
+    setCatalogGroup("");
+    setBrandFilter("");
+  };
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === "Escape") {
+      onSearchChange("");
+      return;
+    }
+    if (e.key !== "Enter" || !singleVariant) return;
+    e.preventDefault();
+    if (!isPackagingView && posVariantNeedsSizePick(singleVariant)) {
+      handlePickSizedVariant(singleVariant);
+    } else {
+      handleAddProduct(singleVariant);
+    }
+    onSearchChange("");
+  };
+
   return (
     <Card className="kiosk-pos-block kiosk-pos-catalog">
       <CardBody>
@@ -121,9 +154,34 @@ function PosCatalogPanel({
             className="kiosk-pos-search-input"
             value={productSearch}
             onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            autoFocus
+            autoComplete="off"
             placeholder={isPackagingView ? "Buscar empaque SUM-…" : "Buscar código, nombre o color"}
           />
+          {productSearch ? (
+            <button
+              type="button"
+              className="kiosk-pos-search-clear"
+              onClick={() => onSearchChange("")}
+              title="Borrar búsqueda (Esc)"
+              aria-label="Borrar búsqueda"
+            >
+              ×
+            </button>
+          ) : null}
         </div>
+        {hasActiveFilters && (
+          <div className="kiosk-pos-search-summary">
+            <span>
+              {resultCount === 1 ? "1 resultado" : `${resultCount} resultados`}
+              {singleVariant ? " · Enter para agregarlo" : ""}
+            </span>
+            <button type="button" className="kiosk-pos-search-reset" onClick={clearAllFilters}>
+              Quitar filtros
+            </button>
+          </div>
+        )}
 
         {!entrecueros && (
           <div className="kiosk-pos-filter-row">
@@ -347,7 +405,7 @@ function PosCatalogPanel({
               return (
                 <div key={groupKey} className="kiosk-pos-product-card">
                   {imageUrl ? (
-                    <img src={imageUrl} alt={group.productName} className="kiosk-pos-product-image" />
+                    <img src={imageUrl} alt={group.productName} className="kiosk-pos-product-image" loading="lazy" decoding="async" />
                   ) : (
                     <div className="kiosk-pos-product-placeholder">
                       <i className="nc-icon nc-image" />

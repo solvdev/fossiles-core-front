@@ -356,6 +356,26 @@ export const buildColorOptions = (inventory) => {
   });
 };
 
+/** Palabras de la búsqueda, sin tildes ni mayúsculas: «café ana» y «ana cafe» encuentran lo mismo. */
+export const posSearchTokens = (search) =>
+  normalizePosLabel(search).split(/\s+/).filter(Boolean);
+
+const posSearchTextCache = new WeakMap();
+const posItemSearchText = (item) => {
+  let text = posSearchTextCache.get(item);
+  if (text == null) {
+    text = normalizePosLabel(
+      `${item.productCode || ""} ${item.productName || ""} ${item.colorName || ""} ${
+        item.categoryName || ""
+      } ${extractStockBrand(item.hardwareCondition) || ""} ${
+        getCinchoAudienceLabel(item.hardwareCondition) || ""
+      }`
+    );
+    posSearchTextCache.set(item, text);
+  }
+  return text;
+};
+
 export const filterPosInventory = (inventory, {
   search,
   categoryFilter,
@@ -365,17 +385,17 @@ export const filterPosInventory = (inventory, {
   catalogGroup,
   brandFilter,
 }) => {
-  const query = normalizePosLabel(search);
-  return (inventory || []).filter((item) => {
+  const tokens = posSearchTokens(search);
+  const matchesAll = (text) => tokens.every((token) => text.includes(token));
+  const filtered = (inventory || []).filter((item) => {
     if (!posVariantHasStock(item)) return false;
     const isPackaging = isPackagingProductCode(item.productCode);
     if (catalogView === "PACKAGING" && !isPackaging) return false;
     if (catalogView === "PRODUCTS" && isPackaging) return false;
     if (catalogView !== "PACKAGING" && !shouldShowInKioskPhysicalCount(item)) return false;
     if (catalogView === "PACKAGING") {
-      if (!query) return true;
-      const text = normalizePosLabel(`${item.productCode || ""} ${item.productName || ""}`);
-      return text.includes(query);
+      if (!tokens.length) return true;
+      return matchesAll(normalizePosLabel(`${item.productCode || ""} ${item.productName || ""}`));
     }
     if (catalogGroup) {
       if (!itemMatchesEntrecuerosGroup(item, catalogGroup)) return false;
@@ -385,14 +405,25 @@ export const filterPosInventory = (inventory, {
     if (!productMatchesAudienceFilter(item, audienceFilter)) return false;
     if (!itemMatchesBrand(item, brandFilter)) return false;
     if (!itemMatchesColor(item, colorFilter)) return false;
-    if (!query) return true;
-    const text = normalizePosLabel(
-      `${item.productCode || ""} ${item.productName || ""} ${item.colorName || ""} ${
-        extractStockBrand(item.hardwareCondition) || ""
-      } ${getCinchoAudienceLabel(item.hardwareCondition) || ""}`
-    );
-    return text.includes(query);
+    if (!tokens.length) return true;
+    return matchesAll(posItemSearchText(item));
   });
+  if (!tokens.length) return filtered;
+  // Lo más parecido primero: código exacto, código que empieza igual, nombre que empieza igual.
+  const full = tokens.join(" ");
+  const rank = (item) => {
+    const code = normalizePosLabel(item.productCode);
+    if (code === full) return 0;
+    if (code.startsWith(tokens[0])) return 1;
+    const name = normalizePosLabel(item.productName);
+    if (name.startsWith(tokens[0])) return 2;
+    if (name.split(/\s+/).some((word) => word.startsWith(tokens[0]))) return 3;
+    return 4;
+  };
+  return filtered
+    .map((item, index) => ({ item, index, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.item);
 };
 
 export const sortPackagingInventory = (items) =>
