@@ -453,7 +453,7 @@ function WaKioskTab() {
             </div>
             <div className="wa-template-hint">
               Factura: 1 nombre · 2 serie-número · 3 total · 4 garantía hasta · 5 código de cliente · botón: enlace a factura y garantía.{"\n"}
-              Oferta: 1 nombre · 2 lo que compró · 3 producto sugerido · 4 oferta (texto de la regla o precio).
+              Oferta: 1 nombre · 2 lo que compró · 3 lo que se le ofrece (categoría o producto) · 4 oferta (texto de la regla o precio).
             </div>
             <button type="button" className="wa-btn primary" onClick={saveCfg} disabled={savingCfg}>
               {savingCfg ? "Guardando…" : "Guardar"}
@@ -631,11 +631,11 @@ function WaKioskTab() {
                         ) : (
                           <>
                             <strong>{r.target_category_name || "Categoría"}</strong>
-                            <div className="sub">El más vendido que combine con lo que compró</div>
+                            <div className="sub">La categoría en general, según lo que compró (dama, caballero o niño)</div>
                           </>
                         )}
                       </td>
-                      <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || "Se manda el precio"}</td>
+                      <td className="sub" style={{ whiteSpace: "normal" }}>{r.offer_text || (r.target_product_id ? "Se manda el precio" : "Tenemos varios estilos para elegir")}</td>
                       <td className="num">{delayText(r, cfg.CROSS_SELL_DELAY_DAYS)}</td>
                       <td className="num">{r.priority}</td>
                       <td>
@@ -776,7 +776,7 @@ function WaKioskTab() {
                 <FormGroup>
                   <Label for="wa-rule-target-type">Ofrecer</Label>
                   <Input id="wa-rule-target-type" type="select" value={form.targetType} onChange={set("targetType")}>
-                    <option value="CATEGORY">Lo más vendido de una categoría</option>
+                    <option value="CATEGORY">Una categoría</option>
                     <option value="PRODUCT">Un producto específico</option>
                   </Input>
                 </FormGroup>
@@ -790,7 +790,7 @@ function WaKioskTab() {
                       {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </Input>
                     <small className="text-muted">
-                      El sistema elige el más vendido que combine con lo que compró: a dama lo de dama, a caballero lo de caballero, a niño lo de niño.
+                      El mensaje ofrece la categoría en general, sin nombrar un estilo: «Cinchos para dama», «Billeteras para caballero». A dama lo de dama, a caballero lo de caballero, a niño lo de niño.
                     </small>
                   </FormGroup>
                 </Col>
@@ -812,7 +812,7 @@ function WaKioskTab() {
                   <Label>Texto de la oferta ({"{{4}}"}, opcional)</Label>
                   <Input value={form.offerText} onChange={set("offerText")} placeholder="El cincho que hace juego con tu billetera" />
                   <small className="text-muted">
-                    Vacío = se manda el precio. No escribas el descuento: se cobra en kiosco con el código del cliente y el
+                    Vacío = se manda el precio (con categoría: «Tenemos varios estilos para elegir»). No escribas el descuento: se cobra en kiosco con el código del cliente y el
                     mensaje lo agrega solo cuando el descuento por código está encendido.
                   </small>
                 </FormGroup>
