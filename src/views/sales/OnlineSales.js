@@ -42,6 +42,7 @@ import DayNav from "../../components/onlineLedger/DayNav";
 import SalesSheet, { SheetAction } from "../../components/onlineSales/SalesSheet";
 import DriverGuideModal from "../../components/onlineSales/DriverGuideModal";
 import BotOrdersPanel from "../../components/onlineSales/BotOrdersPanel";
+import StoreOrdersPanel from "../../components/onlineSales/StoreOrdersPanel";
 import PendingExchangeReceptions, { ReceptionReasonModal } from "../../components/onlineSales/PendingExchangeReceptions";
 import { carrierOf, fold, statusOf } from "../../components/onlineLedger/onlineLedgerHelper";
 import "../../components/onlineLedger/OnlineLedger.css";
@@ -3130,6 +3131,10 @@ function OnlineSales() {
       <TabContent activeTab={activeTab}>
         {/* ═══ TAB VENTAS ═══ */}
         <TabPane tabId="ventas">
+          <StoreOrdersPanel
+            canConfirm={hasPermission("VENTAS.VENTAS_ONLINE.CREAR")}
+            onCreated={(message) => { setSuccessMsg(message); loadSales(); }}
+          />
           <BotOrdersPanel
             canConfirm={hasPermission("VENTAS.VENTAS_ONLINE.CREAR")}
             onCreated={(message) => { setSuccessMsg(message); loadSales(); }}

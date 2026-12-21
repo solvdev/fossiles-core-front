@@ -141,7 +141,7 @@ function BotOrderCard({ order, canConfirm, onDone }) {
 
 /**
  * Ventas en línea: pedidos que tomó el bot de WhatsApp con depósito o VisaLink (o en modo de prueba). No son ventas
- * todavía: al confirmarlos con la boleta o la autorización se crean como venta normal. Contra entrega se crea sola.
+ * todavía: al confirmarlos con la boleta o la autorización se crean como venta normal. Contra entrega también se confirma aquí.
  */
 function BotOrdersPanel({ canConfirm, onCreated }) {
   const [orders, setOrders] = useState([]);
