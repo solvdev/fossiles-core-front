@@ -15,7 +15,7 @@ const EMAILS = [
   ["STORE_EMAIL_ORDER", "Recibimos tu pedido", "Al entrar el pedido, con productos, total y enlace de seguimiento."],
   ["STORE_EMAIL_CONFIRMED", "Tu pedido está confirmado", "Cuando venta en línea confirma el pedido."],
   ["STORE_EMAIL_GUIDE", "Tu pedido va en camino", "Cuando el pedido ya tiene guía."],
-  ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura de un pedido con NIT. Contra entrega la pide por WhatsApp al pagar."],
+  ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
 ];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
 const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
