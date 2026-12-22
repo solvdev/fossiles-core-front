@@ -5,7 +5,7 @@ import { showError, showSuccess } from "utils/notificationHelper";
 
 const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE",
   "STORE_ORDER_TEMPLATE_TEXT", "STORE_GUIDE_TEMPLATE_TEXT",
-  "STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "STORE_CONFIRMED_TEMPLATE_TEXT", "STORE_EMAIL_CONFIRMED", "STORE_EMAIL_INVOICE",
+  "STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "STORE_CONFIRMED_TEMPLATE_TEXT", "STORE_EMAIL_CONFIRMED", "STORE_EMAIL_INVOICE", "STORE_EMAIL_CANCELLED",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
 const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE" };
 const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
@@ -15,6 +15,7 @@ const EMAILS = [
   ["STORE_EMAIL_ORDER", "Recibimos tu pedido", "Al entrar el pedido, con productos, total y enlace de seguimiento."],
   ["STORE_EMAIL_CONFIRMED", "Tu pedido está confirmado", "Cuando venta en línea confirma el pedido."],
   ["STORE_EMAIL_GUIDE", "Tu pedido va en camino", "Cuando el pedido ya tiene guía."],
+  ["STORE_EMAIL_CANCELLED", "Tu pedido fue cancelado", "Al descartar un pedido por confirmar, o al cancelar o anular su venta."],
   ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
 ];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
