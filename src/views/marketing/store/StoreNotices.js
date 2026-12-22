@@ -3,7 +3,7 @@ import { Input } from "reactstrap";
 import { createStoreTemplate, getStoreTemplates, getWaSettings, saveWaSettings } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 
-const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE"];
+const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE"];
 const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_GUIDE: "GUIDE" };
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
@@ -128,6 +128,25 @@ function StoreNotices() {
           "Al entrar el pedido. Variables: nombre, número de pedido y forma de pago.")}
         {row("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino",
           "Cuando el pedido ya tiene guía. Variables: nombre, número de pedido, transporte y guía.")}
+      </div>
+      <strong style={{ display: "block", marginTop: 16 }}>Avisos por correo al cliente</strong>
+      <div className="wa-hint">
+        Salen por el correo de salida configurado en Core, solo si el cliente escribió su correo al comprar. Cada envío
+        queda en la pestaña Correos.
+      </div>
+      <div className="st-two">
+        {["STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE"].map((flag) => (
+          <div className="wa-field" key={flag}>
+            <label htmlFor={`sn-${flag}`}>
+              <input id={`sn-${flag}`} type="checkbox" checked={on(flag)} disabled={busy} style={{ marginRight: 8 }}
+                onChange={(e) => setForm({ ...form, [flag]: e.target.checked ? "true" : "false" })} />
+              {flag === "STORE_EMAIL_ORDER" ? "Recibimos tu pedido" : "Tu pedido va en camino"}
+            </label>
+            <span className="wa-hint">
+              {flag === "STORE_EMAIL_ORDER" ? "Al entrar el pedido, con productos, total y enlace de seguimiento." : "Cuando el pedido ya tiene guía."}
+            </span>
+          </div>
+        ))}
       </div>
       <div className="st-actions">
         <button type="button" className="wa-btn primary" disabled={busy || !dirty} onClick={save}>Guardar avisos</button>

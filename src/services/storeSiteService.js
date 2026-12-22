@@ -15,6 +15,10 @@ const request = async (path, method, body, fallback) => {
   throw new Error(error.message || error.error || fallback);
 };
 
+export const getStoreEmails = (q) => request(`/emails${q ? `?q=${encodeURIComponent(q)}` : ""}`, "GET", undefined, "No se pudieron cargar los correos.");
+export const getStoreEmail = (id) => request(`/emails/${id}`, "GET", undefined, "No se pudo abrir el correo.");
+export const resendStoreEmail = (id) => request(`/emails/${id}/resend`, "POST", undefined, "No se pudo reenviar el correo.");
+
 export const getSlides = () => request("/slides", "GET", undefined, "No se pudo cargar la portada.");
 export const saveSlide = (slide) =>
   slide.id ? request(`/slides/${slide.id}`, "PUT", slide, "No se pudo guardar la foto.")

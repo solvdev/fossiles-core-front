@@ -3,6 +3,7 @@ import { getStoreProducts, publishStoreProducts, saveStoreProduct } from "servic
 import { showError, showSuccess } from "utils/notificationHelper";
 import StoreCatalog, { groupProducts } from "./StoreCatalog";
 import StoreLocations from "./StoreLocations";
+import StoreEmails from "./StoreEmails";
 import StoreOrders from "./StoreOrders";
 import StoreReviews from "./StoreReviews";
 import StoreUnpaid from "./StoreUnpaid";
@@ -32,6 +33,7 @@ const TABS = [
   ["products", "Productos"],
   ["orders", "Pedidos"],
   ["unpaid", "Sin terminar"],
+  ["emails", "Correos"],
   ["reviews", "Opiniones"],
   ["slides", "Portada"],
   ["sections", "Fotos de categorías"],
@@ -139,6 +141,7 @@ function StoreManager() {
 
       {tab === "orders" && <StoreOrders />}
       {tab === "unpaid" && <StoreUnpaid />}
+      {tab === "emails" && <StoreEmails />}
       {tab === "reviews" && <StoreReviews />}
       {tab === "slides" && <StoreSlides />}
       {tab === "sections" && <StoreSectionImages />}
