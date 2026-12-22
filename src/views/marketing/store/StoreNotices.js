@@ -4,8 +4,13 @@ import { createStoreTemplate, getStoreTemplates, getWaSettings, saveWaSettings }
 import { showError, showSuccess } from "utils/notificationHelper";
 
 const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE",
+  "STORE_ORDER_TEMPLATE_TEXT", "STORE_GUIDE_TEMPLATE_TEXT",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
 const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_GUIDE: "GUIDE" };
+const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT" };
+// Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
+const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
+const preview = (text, values) => (text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
   PENDING: ["En revisión de Meta", "#b45309"],
@@ -77,12 +82,15 @@ function StoreNotices() {
     }
   };
 
-  const createInMeta = async (key) => {
-    if (!window.confirm("¿Crear esta plantilla en Meta? Meta la revisa antes de aprobarla; suele tardar unos minutos.")) return;
+  const sendToMeta = async (t) => {
+    const question = t.status === "NO_EXISTE"
+      ? "¿Mandar esta plantilla a Meta para aprobación? Suele tardar unos minutos."
+      : "¿Mandar el texto nuevo a Meta? Meta lo vuelve a revisar; mientras tanto sigue saliendo el texto aprobado.";
+    if (!window.confirm(question)) return;
     setBusy(true);
     try {
-      setTemplates(await createStoreTemplate(key));
-      showSuccess("Plantilla enviada a Meta. Queda en revisión.");
+      setTemplates(await createStoreTemplate(t.key));
+      showSuccess("Enviado a Meta. Queda en revisión.");
     } catch (e) {
       showError(e.message);
     } finally {
@@ -93,20 +101,39 @@ function StoreNotices() {
   const metaState = (flag, template) => {
     const t = (templates || []).find((x) => x.key === TEMPLATE_KEY[flag]);
     if (!t) return null;
+    const textKey = TEXT_KEY[flag];
     const [label, color] = STATUS[t.status] || [t.status, "#6b7280"];
-    const unsaved = form[template] !== saved[template];
+    const draft = form[textKey] || t.text;
+    const unsaved = form[template] !== saved[template] || form[textKey] !== saved[textKey];
+    const exists = !["NO_EXISTE", "SIN_DATOS", "ERROR"].includes(t.status);
+    const canSend = t.status === "NO_EXISTE" || (exists && t.differs);
     return (
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
-        <span style={{ color, fontWeight: 600 }}>● {label}</span>
-        {t.status === "NO_EXISTE" && (
-          <button type="button" className="wa-btn" disabled={busy || unsaved} onClick={() => createInMeta(t.key)}
-            title={unsaved ? "Guarda primero el nombre" : undefined}>
-            Crear plantilla en Meta
-          </button>
-        )}
-        {t.detail && <span className="wa-hint">{t.detail}</span>}
-        {t.status === "NO_EXISTE" && <span className="wa-hint">Texto: «{t.text}»</span>}
-      </div>
+      <>
+        <label htmlFor={`sn-text-${flag}`} style={{ marginTop: 10 }}>Texto del mensaje (borrador)</label>
+        <Input id={`sn-text-${flag}`} type="textarea" rows={5} value={draft} maxLength={1024} disabled={busy}
+          onChange={(e) => setForm({ ...form, [textKey]: e.target.value })} />
+        <span className="wa-hint">
+          Puedes usar emojis y *negrita*. Variables: {t.variables.map((v, i) => `{{${i + 1}}} = ${v}`).join(", ")}. Deben ir todas,
+          y el texto no puede empezar ni terminar con una variable.
+        </span>
+        <div style={{ background: "#e7f8ee", border: "1px solid #cdebd8", borderRadius: 8, padding: "8px 12px", marginTop: 6, whiteSpace: "pre-wrap" }}>
+          <div className="wa-hint" style={{ marginBottom: 2 }}>Así le llega al cliente</div>
+          {preview(draft, EXAMPLE[t.key])}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <span style={{ color, fontWeight: 600 }}>● {label}</span>
+          {canSend && (
+            <button type="button" className="wa-btn" disabled={busy || unsaved || Boolean(t.problem)} onClick={() => sendToMeta(t)}
+              title={unsaved ? "Guarda primero el borrador" : undefined}>
+              {t.status === "NO_EXISTE" ? "Enviar a Meta para aprobación" : "Enviar el texto nuevo a Meta"}
+            </button>
+          )}
+          {unsaved && canSend && <span className="wa-hint">Guarda el borrador antes de enviarlo.</span>}
+          {exists && t.differs && !unsaved && <span className="wa-hint">El borrador es distinto al texto que tiene Meta.</span>}
+          {t.detail && <span className="wa-hint">{t.detail}</span>}
+        </div>
+        {t.problem && !unsaved && <span className="wa-hint" style={{ color: "#b91c1c" }}>{t.problem}</span>}
+      </>
     );
   };
 
@@ -128,8 +155,8 @@ function StoreNotices() {
     <div className="wa-card st-form">
       <strong>Avisos por WhatsApp al cliente</strong>
       <div className="wa-hint">
-        Mensajes automáticos a quien compra en la página. Cada uno necesita su plantilla aprobada en Meta con el nombre que
-        escribas aquí; la puedes crear con el botón. Enciende el aviso cuando la plantilla ya esté aprobada.
+        Mensajes automáticos a quien compra en la página. Escribe el texto y guárdalo: queda como borrador en Core y no va a
+        Meta hasta que lo envíes a aprobación. Enciende el aviso cuando la plantilla ya esté aprobada.
       </div>
       <div className="st-two">
         {row("STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "Recibimos tu pedido",
