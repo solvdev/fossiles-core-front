@@ -7,11 +7,12 @@ const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE"
   "STORE_ORDER_TEMPLATE_TEXT", "STORE_GUIDE_TEMPLATE_TEXT",
   "STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "STORE_CONFIRMED_TEMPLATE_TEXT", "STORE_EMAIL_CONFIRMED", "STORE_EMAIL_INVOICE", "STORE_EMAIL_CANCELLED",
   "STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "STORE_CANCELLED_TEMPLATE_TEXT",
+  "STORE_UNPAID_TEMPLATE", "STORE_UNPAID_TEMPLATE_TEXT",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
 const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE",
-  STORE_NOTIFY_CANCELLED: "CANCELLED" };
+  STORE_NOTIFY_CANCELLED: "CANCELLED", UNPAID: "UNPAID" };
 const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
-  STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT", STORE_NOTIFY_CANCELLED: "STORE_CANCELLED_TEMPLATE_TEXT" };
+  STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT", STORE_NOTIFY_CANCELLED: "STORE_CANCELLED_TEMPLATE_TEXT", UNPAID: "STORE_UNPAID_TEMPLATE_TEXT" };
 // Avisos por correo: título y cuándo sale cada uno.
 const EMAILS = [
   ["STORE_EMAIL_ORDER", "Recibimos tu pedido", "Al entrar el pedido, con productos, total y enlace de seguimiento."],
@@ -21,7 +22,7 @@ const EMAILS = [
   ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
 ];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
-const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], CANCELLED: ["María", "W261221-C8102C99"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
+const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], CANCELLED: ["María", "W261221-C8102C99"], UNPAID: ["María", "Bolso Dama Angela, Billetera Edward", "https://fossilescorp.com/carrito"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
 const preview = (text, values) => (text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
@@ -179,6 +180,16 @@ function StoreNotices() {
           "Cuando el pedido ya tiene guía. Variables: nombre, número de pedido, transporte y guía.")}
         {row("STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "Tu pedido fue cancelado",
           "Al descartar un pedido por confirmar, o al cancelar o anular su venta. Variables: nombre y número de pedido.")}
+        <div className="wa-field">
+          <label htmlFor="sn-UNPAID">Dejaste tu pedido sin terminar</label>
+          <Input id="sn-UNPAID" value={form.STORE_UNPAID_TEMPLATE} maxLength={80} disabled={busy}
+            onChange={(e) => setForm({ ...form, STORE_UNPAID_TEMPLATE: e.target.value.trim().toLowerCase() })} />
+          <span className="wa-hint">
+            No sale sola: la envía venta en línea con el botón de la pestaña Sin terminar. Meta la revisa como plantilla de
+            marketing. Variables: nombre, productos y enlace para terminar el pedido.
+          </span>
+          {metaState("UNPAID", "STORE_UNPAID_TEMPLATE")}
+        </div>
       </div>
       <strong style={{ display: "block", marginTop: 16 }}>Avisos por correo al cliente</strong>
       <div className="wa-hint">

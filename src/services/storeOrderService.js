@@ -35,6 +35,8 @@ export const getReviews = (status) =>
 export const setReviewStatus = (id, status) =>
   request(`/reviews/${id}`, { method: "PUT", body: JSON.stringify({ status }) }, "No se pudo cambiar la opinión.", CUSTOMERS);
 
+export const sendCartReminder = (id) =>
+  request(`/abandoned/${id}/whatsapp`, { method: "POST" }, "No se pudo enviar el mensaje.", CUSTOMERS);
 export const getUnpaidCarts = () => request("/abandoned", { method: "GET" }, "No se pudieron cargar los pedidos sin terminar.", CUSTOMERS);
 
 export const setCartContacted = (id, contacted) =>
