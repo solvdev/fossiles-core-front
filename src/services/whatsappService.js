@@ -126,6 +126,9 @@ export const replyWaImage = async (contactId, file, text) => {
   });
   return parseJson(response, "No se pudo enviar la foto.");
 };
+/** Foto de una respuesta rápida: ya está subida, se manda por su enlace. Devuelve la conversación actualizada. */
+export const replyWaImageLink = (contactId, url, text) =>
+  send("POST", `/conversations/${contactId}/reply-image-link`, { url, text }, "No se pudo enviar la foto.");
 /** Chat en vivo: id del último mensaje guardado. Si cambia, hay algo nuevo que cargar. */
 export const getWaConversationsPulse = () => get("/conversations/pulse", {}, "No se pudo consultar si hay mensajes nuevos.");
 /** Pone o quita una etiqueta del chat (Venta en línea, Kiosco, Seguimiento, Requiere asesor). Devuelve la conversación. */
@@ -146,6 +149,13 @@ export const setWaContactBlocked = (contactId, blocked) =>
 // Respuestas rápidas: en el chat se escribe /nombre. Guardar y borrar devuelven la lista completa.
 export const getWaQuickReplies = () => get("/quick-replies", {}, "No se pudieron cargar las respuestas rápidas.");
 export const saveWaQuickReply = (body) => send("PUT", "/quick-replies", body, "No se pudo guardar la respuesta rápida.");
+/** Sube una foto (JPG o PNG) para una respuesta rápida. Devuelve { url }. */
+export const uploadWaQuickReplyPhoto = async (file) => {
+  const form = new FormData();
+  form.append("file", file, file.name || "foto.jpg");
+  const response = await fetch(`${BASE}/quick-replies/photo`, { method: "POST", headers: getAuthHeader(), body: form });
+  return parseJson(response, "No se pudo subir la foto.");
+};
 export const deleteWaQuickReply = (id) => send("DELETE", `/quick-replies/${id}`, undefined, "No se pudo borrar la respuesta rápida.");
 
 // Contactos
