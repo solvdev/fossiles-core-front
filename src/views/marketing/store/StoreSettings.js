@@ -149,11 +149,21 @@ function StoreSettings({ onDiscounted }) {
               onChange={(e) => setForm({ ...form, META_PIXEL_ID: e.target.value.replace(/\D/g, "") })} />
             <span className="wa-hint">Solo el número del píxel.</span>
           </div>
+          <div className="wa-field">
+            <label htmlFor="se-ga-property">ID de la propiedad de Analytics (para el dashboard)</label>
+            <Input id="se-ga-property" value={form.GA_PROPERTY_ID || ""} maxLength={15} disabled={busy} placeholder="123456789"
+              onChange={(e) => setForm({ ...form, GA_PROPERTY_ID: e.target.value.replace(/\D/g, "") })} />
+            <span className="wa-hint">
+              Solo números; está en Analytics &gt; Administrar &gt; Detalles de la propiedad. Con esto Core lee las visitas y las
+              muestra en Dashboard de ventas &gt; Online. No cambia nada en la página.
+            </span>
+          </div>
         </div>
         <div className="st-actions">
           <button type="button" className="wa-btn primary"
-            disabled={busy || ((form.GA_ID || "") === (saved.GA_ID || "") && (form.META_PIXEL_ID || "") === (saved.META_PIXEL_ID || ""))}
-            onClick={() => save({ GA_ID: form.GA_ID || "", META_PIXEL_ID: form.META_PIXEL_ID || "" })}>
+            disabled={busy || ((form.GA_ID || "") === (saved.GA_ID || "") && (form.META_PIXEL_ID || "") === (saved.META_PIXEL_ID || "")
+              && (form.GA_PROPERTY_ID || "") === (saved.GA_PROPERTY_ID || ""))}
+            onClick={() => save({ GA_ID: form.GA_ID || "", META_PIXEL_ID: form.META_PIXEL_ID || "", GA_PROPERTY_ID: form.GA_PROPERTY_ID || "" })}>
             Guardar códigos
           </button>
         </div>

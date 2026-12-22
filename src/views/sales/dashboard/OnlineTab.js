@@ -8,6 +8,7 @@ import ProductRankingCard from "./ProductRankingCard";
 import RecentSalesTable from "./RecentSalesTable";
 import OnlineHeatmap from "./OnlineHeatmap";
 import AdSpendSection from "./AdSpendSection";
+import StoreInsightsSection from "./StoreInsightsSection";
 import { SourceDailyChart } from "./SalesCharts";
 import useSalesQuery from "./useSalesQuery";
 import {
@@ -147,6 +148,7 @@ export default function OnlineTab({ startDate, endDate, refreshToken, onAdSpendD
           {() => null}
         </SalesAsyncBoundary>
       )}
+      <StoreInsightsSection startDate={startDate} endDate={endDate} refreshToken={refreshToken} />
       <AdSpendSection
         startDate={startDate}
         endDate={endDate}

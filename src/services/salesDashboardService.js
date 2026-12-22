@@ -73,6 +73,10 @@ export const getKioskHeatmap = ({ startDate, endDate, refresh, signal } = {}) =>
 export const getSalesOnline = ({ startDate, endDate, refresh, signal } = {}) =>
   getDashboardSource("online", { startDate, endDate, refresh, signal }, "No se pudo cargar las ventas online.");
 
+/** Análisis de la página web: ventas de Core, visitas de Google Analytics y conclusiones. */
+export const getSalesStore = ({ startDate, endDate, refresh, signal } = {}) =>
+  getDashboardSource("store", { startDate, endDate, refresh, signal }, "No se pudo cargar el análisis de la página web.");
+
 export const getSalesVendor = ({ startDate, endDate, refresh, signal } = {}) =>
   getDashboardSource(
     "vendor",
