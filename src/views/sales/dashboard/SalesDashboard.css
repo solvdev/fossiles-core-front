@@ -376,6 +376,30 @@
   .kfin.sdash .sdash-kheat-filter .kfin-btnseg .kfin-btn { margin-left: 0; border-radius: 6px; }
 }
 
+/* Página web: conclusiones y embudo */
+.sdash .sdash-store { margin: 8px 0 16px; padding-top: 16px; border-top: 1px solid var(--kfin-line, #e5e2dc); }
+.sdash .sdash-store-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.sdash .sdash-store-sub { font-size: 0.82rem; color: var(--kfin-ink-2, #6b6a66); margin-bottom: 12px; }
+.sdash .sdash-ins-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sdash .sdash-ins { display: flex; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #f5f4f1; border-left: 4px solid #9ca3af; }
+.sdash .sdash-ins--good { background: #ecf7f0; border-left-color: #15803d; }
+.sdash .sdash-ins--bad { background: #fdeeee; border-left-color: #b91c1c; }
+.sdash .sdash-ins--warn { background: #fdf5e6; border-left-color: #b45309; }
+.sdash .sdash-ins-icon { font-size: 0.8rem; line-height: 1.5rem; width: 14px; text-align: center; flex: none; }
+.sdash .sdash-ins--good .sdash-ins-icon { color: #15803d; }
+.sdash .sdash-ins--bad .sdash-ins-icon { color: #b91c1c; }
+.sdash .sdash-ins--warn .sdash-ins-icon { color: #b45309; }
+.sdash .sdash-ins-text { font-size: 0.95rem; font-weight: 600; }
+.sdash .sdash-ins-action { font-size: 0.84rem; color: var(--kfin-ink-2, #6b6a66); margin-top: 2px; }
+.sdash .sdash-fun { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.sdash .sdash-fun-top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9rem; }
+.sdash .sdash-fun-top strong { font-variant-numeric: tabular-nums; }
+.sdash .sdash-fun-track { height: 10px; border-radius: 6px; background: #eeece7; overflow: hidden; margin-top: 4px; }
+.sdash .sdash-fun-track span { display: block; height: 100%; border-radius: 6px; }
+.sdash .sdash-fun-note { font-size: 0.76rem; color: var(--kfin-ink-2, #6b6a66); margin-top: 2px; }
+.sdash .sdash-setup { margin: 10px 0 0; padding-left: 18px; font-size: 0.88rem; display: grid; gap: 6px; }
+.sdash .sdash-setup code { word-break: break-all; }
+
 @media print {
   .sdash .sdash-mx-scroll { max-height: none; }
 }

@@ -28,6 +28,8 @@ jest.mock("services/salesDashboardService", () => ({
   getSalesKiosks: jest.fn(),
   getKioskHeatmap: jest.fn(),
   getSalesOnline: jest.fn(),
+  // El análisis de la página web tiene su propia consulta; aquí se queda cargando para no estorbar.
+  getSalesStore: () => new Promise(() => {}),
   getSalesVendor: jest.fn(),
 }));
 jest.mock("services/onlineAdSpendService", () => ({
