@@ -3,7 +3,8 @@ import { Input } from "reactstrap";
 import { createStoreTemplate, getStoreTemplates, getWaSettings, saveWaSettings } from "services/whatsappService";
 import { showError, showSuccess } from "utils/notificationHelper";
 
-const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE"];
+const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE",
+  "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
 const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_GUIDE: "GUIDE" };
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
@@ -16,7 +17,8 @@ const STATUS = {
   SIN_DATOS: ["Falta configurar WhatsApp", "#b91c1c"],
   ERROR: ["No se pudo consultar", "#b91c1c"],
 };
-const pick = (all) => Object.fromEntries(KEYS.map((k) => [k, String(all?.[k] ?? "")]));
+// Los ajustes vienen en «values»; la contraseña llega oculta y aquí va vacía (vacía = no cambiarla).
+const pick = (res) => Object.fromEntries(KEYS.map((k) => [k, k === "STORE_SMTP_PASSWORD" ? "" : String(res?.values?.[k] ?? "")]));
 
 /**
  * Avisos por WhatsApp al cliente de la página: «recibimos tu pedido» y «va en camino con guía». Son plantillas que
@@ -27,10 +29,13 @@ function StoreNotices() {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [templates, setTemplates] = useState(null);
+  const [hasPassword, setHasPassword] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const s = pick(await getWaSettings());
+      const res = await getWaSettings();
+      const s = pick(res);
+      setHasPassword(Boolean(res?.secretsSet?.STORE_SMTP_PASSWORD));
       setSaved(s);
       setForm(s);
     } catch (e) {
@@ -58,8 +63,11 @@ function StoreNotices() {
     }
     setBusy(true);
     try {
-      await saveWaSettings(form);
-      setSaved(form);
+      const res = await saveWaSettings(form);
+      const s = pick(res);
+      setHasPassword(Boolean(res?.secretsSet?.STORE_SMTP_PASSWORD));
+      setSaved(s);
+      setForm(s);
       showSuccess("Avisos guardados.");
       getStoreTemplates().then(setTemplates).catch(() => {});
     } catch (e) {
@@ -131,8 +139,8 @@ function StoreNotices() {
       </div>
       <strong style={{ display: "block", marginTop: 16 }}>Avisos por correo al cliente</strong>
       <div className="wa-hint">
-        Salen por el correo de salida configurado en Core, solo si el cliente escribió su correo al comprar. Cada envío
-        queda en la pestaña Correos.
+        Salen por el buzón de la tienda (abajo), aparte del correo de avisos internos de Core, y solo si el cliente
+        escribió su correo al comprar. Cada envío queda en la pestaña Correos.
       </div>
       <div className="st-two">
         {["STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE"].map((flag) => (
@@ -147,6 +155,39 @@ function StoreNotices() {
             </span>
           </div>
         ))}
+      </div>
+      <strong style={{ display: "block", marginTop: 16 }}>Buzón de salida de la tienda</strong>
+      <div className="wa-hint">
+        El buzón desde el que salen esos correos, por ejemplo pedidos@fossilescorp.com. Los datos los da quien aloja el correo.
+      </div>
+      <div className="st-two">
+        <div className="wa-field">
+          <label htmlFor="sn-smtp-user">Correo del buzón</label>
+          <Input id="sn-smtp-user" type="email" value={form.STORE_SMTP_USER} maxLength={120} disabled={busy} placeholder="pedidos@fossilescorp.com"
+            onChange={(e) => setForm({ ...form, STORE_SMTP_USER: e.target.value.trim() })} />
+        </div>
+        <div className="wa-field">
+          <label htmlFor="sn-smtp-pass">Contraseña del buzón</label>
+          <Input id="sn-smtp-pass" type="password" autoComplete="new-password" value={form.STORE_SMTP_PASSWORD} maxLength={200} disabled={busy}
+            placeholder={hasPassword ? "Ya guardada. Escribe solo para cambiarla" : ""}
+            onChange={(e) => setForm({ ...form, STORE_SMTP_PASSWORD: e.target.value })} />
+        </div>
+        <div className="wa-field">
+          <label htmlFor="sn-smtp-host">Servidor de salida (SMTP)</label>
+          <Input id="sn-smtp-host" value={form.STORE_SMTP_HOST} maxLength={120} disabled={busy} placeholder="smtp.bizmail.yahoo.com"
+            onChange={(e) => setForm({ ...form, STORE_SMTP_HOST: e.target.value.trim() })} />
+        </div>
+        <div className="wa-field">
+          <label htmlFor="sn-smtp-port">Puerto</label>
+          <Input id="sn-smtp-port" value={form.STORE_SMTP_PORT} maxLength={5} disabled={busy} placeholder="465"
+            onChange={(e) => setForm({ ...form, STORE_SMTP_PORT: e.target.value.replace(/\D/g, "") })} />
+          <span className="wa-hint">465 usa SSL; cualquier otro (587) usa STARTTLS.</span>
+        </div>
+        <div className="wa-field">
+          <label htmlFor="sn-smtp-name">Nombre que ve el cliente</label>
+          <Input id="sn-smtp-name" value={form.STORE_SMTP_FROM_NAME} maxLength={60} disabled={busy} placeholder="Fossiles"
+            onChange={(e) => setForm({ ...form, STORE_SMTP_FROM_NAME: e.target.value })} />
+        </div>
       </div>
       <div className="st-actions">
         <button type="button" className="wa-btn primary" disabled={busy || !dirty} onClick={save}>Guardar avisos</button>
