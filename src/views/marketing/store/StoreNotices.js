@@ -6,10 +6,12 @@ import { showError, showSuccess } from "utils/notificationHelper";
 const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE",
   "STORE_ORDER_TEMPLATE_TEXT", "STORE_GUIDE_TEMPLATE_TEXT",
   "STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "STORE_CONFIRMED_TEMPLATE_TEXT", "STORE_EMAIL_CONFIRMED", "STORE_EMAIL_INVOICE", "STORE_EMAIL_CANCELLED",
+  "STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "STORE_CANCELLED_TEMPLATE_TEXT",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
-const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE" };
+const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE",
+  STORE_NOTIFY_CANCELLED: "CANCELLED" };
 const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
-  STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT" };
+  STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT", STORE_NOTIFY_CANCELLED: "STORE_CANCELLED_TEMPLATE_TEXT" };
 // Avisos por correo: título y cuándo sale cada uno.
 const EMAILS = [
   ["STORE_EMAIL_ORDER", "Recibimos tu pedido", "Al entrar el pedido, con productos, total y enlace de seguimiento."],
@@ -19,7 +21,7 @@ const EMAILS = [
   ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
 ];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
-const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
+const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], CANCELLED: ["María", "W261221-C8102C99"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
 const preview = (text, values) => (text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
@@ -175,6 +177,8 @@ function StoreNotices() {
           "Cuando venta en línea confirma el pedido. Variables: nombre y número de pedido.")}
         {row("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino",
           "Cuando el pedido ya tiene guía. Variables: nombre, número de pedido, transporte y guía.")}
+        {row("STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "Tu pedido fue cancelado",
+          "Al descartar un pedido por confirmar, o al cancelar o anular su venta. Variables: nombre y número de pedido.")}
       </div>
       <strong style={{ display: "block", marginTop: 16 }}>Avisos por correo al cliente</strong>
       <div className="wa-hint">
