@@ -52,7 +52,98 @@ export const fmtDate = (v) => {
   return d && m && y ? `${d}/${m}/${y.slice(2)}` : String(v);
 };
 
-const EMPTY_STAGES = { units: 0, noTask: 0, pending: 0, inProgress: 0, warehouse: 0, done: 0 };
+const EMPTY_STAGES = { units: 0, noTask: 0, pending: 0, pendingLeather: 0, pendingDieCut: 0, inProgress: 0, warehouse: 0, done: 0 };
+
+const n0 = (v) => Math.max(0, Number(v || 0));
+
+/**
+ * Dónde está cada pieza, de lo más atrasado a lo más avanzado. Parte «por iniciar» en
+ * esperando cuero / por troquelar / troquelado, con lo que manda el back.
+ */
+export const LOCATIONS = [
+  { key: "noTask", label: "Sin tarea", short: "sin tarea", color: "#d1d5db", text: "#4b5563", bg: "#f3f4f6" },
+  { key: "waitLeather", label: "Esperando cuero", short: "esperando cuero", color: "#f87171", text: "#b91c1c", bg: "#fee2e2" },
+  { key: "toDieCut", label: "Por troquelar", short: "por troquelar", color: "#fb923c", text: "#c2410c", bg: "#ffedd5" },
+  { key: "dieCut", label: "Troquelado, espera mesa", short: "troqueladas esperando mesa", color: "#fbbf24", text: "#b45309", bg: "#fef3c7" },
+  { key: "inProgress", label: "En mesa", short: "en mesa", color: "#3b82f6", text: "#1d4ed8", bg: "#dbeafe" },
+  { key: "warehouse", label: "Producido, en bodega/QA", short: "producidas por recibir", color: "#8b5cf6", text: "#6d28d9", bg: "#ede9fe" },
+  { key: "done", label: "Terminado", short: "terminadas", color: "#10b981", text: "#047857", bg: "#d1fae5" },
+];
+
+/** Piezas en cada lugar (suman lo pedido). */
+export function locationUnits(stages) {
+  const s = stages || EMPTY_STAGES;
+  const pending = n0(s.pending);
+  const dieCut = Math.min(n0(s.pendingDieCut), pending);
+  const toDieCut = Math.min(n0(s.pendingLeather), pending - dieCut);
+  return {
+    noTask: n0(s.noTask),
+    waitLeather: pending - dieCut - toDieCut,
+    toDieCut,
+    dieCut,
+    inProgress: n0(s.inProgress),
+    warehouse: n0(s.warehouse),
+    done: n0(s.done),
+  };
+}
+
+/**
+ * Pasos del flujo con las piezas que ya pasaron por cada uno (acumulado):
+ * tarea armada → cuero entregado → troquelado → entró a mesa → producido → recibido en bodega.
+ */
+export function flowSteps(stages) {
+  const u = locationUnits(stages);
+  const total = n0(stages?.units);
+  const received = u.done;
+  const produced = received + u.warehouse;
+  const onTable = produced + u.inProgress;
+  const dieCut = onTable + u.dieCut;
+  const leather = dieCut + u.toDieCut;
+  const withTask = total - u.noTask;
+  return [
+    { key: "task", label: "Tarea armada", units: withTask },
+    { key: "leather", label: "Cuero entregado", units: leather },
+    { key: "dieCut", label: "Troquelado", units: dieCut },
+    { key: "table", label: "Entró a mesa", units: onTable },
+    { key: "produced", label: "Producido", units: produced },
+    { key: "received", label: "Recibido en bodega", units: received },
+  ].map((st) => ({ ...st, total, pct: pctOf(st.units, total), complete: total > 0 && st.units >= total }));
+}
+
+/** Lugar donde está la mayor parte de lo que falta; «Terminado» si ya no falta nada. */
+export function mainLocation(stages) {
+  const u = locationUnits(stages);
+  const total = n0(stages?.units);
+  const done = LOCATIONS[LOCATIONS.length - 1];
+  if (total > 0 && u.done >= total) return { ...done, units: u.done, all: true };
+  let best = null;
+  LOCATIONS.slice(0, -1).forEach((loc) => {
+    if (u[loc.key] > 0 && (!best || u[loc.key] > best.units)) best = { ...loc, units: u[loc.key] };
+  });
+  if (!best) return { ...LOCATIONS[0], units: 0, all: false };
+  return { ...best, all: best.units >= total };
+}
+
+/** «120 esperando cuero · 30 en mesa · …» para el título de un chip. */
+export function locationsText(stages) {
+  const u = locationUnits(stages);
+  return LOCATIONS.filter((loc) => u[loc.key] > 0).map((loc) => `${fmtInt(u[loc.key])} ${loc.short}`).join(" · ");
+}
+
+/** Líneas de una OP agrupadas por producto, con sus colores, para el tablero de estatus. */
+export function linesByProduct(lines) {
+  const map = new Map();
+  (lines || []).forEach((l) => {
+    const key = `${l.productId ?? ""}|${l.productCode || ""}|${l.brandName || ""}`;
+    if (!map.has(key)) {
+      map.set(key, { key, productCode: l.productCode, productName: l.productName, brandName: l.brandName, stages: { ...EMPTY_STAGES }, colors: [] });
+    }
+    const g = map.get(key);
+    addStages(g.stages, l.stages);
+    g.colors.push(l);
+  });
+  return [...map.values()];
+}
 
 export const pctOf = (part, total) => (total > 0 ? Math.round((Number(part || 0) * 100) / total) : 0);
 

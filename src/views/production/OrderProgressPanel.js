@@ -3,6 +3,7 @@ import { Alert, Button, Card, CardBody, CardHeader, Col, Input, Row, Spinner, Ta
 import { getOrderProgress } from "services/productionProgressService";
 import {
   LINE_STAGE_FILTERS,
+  LOCATIONS,
   ORDER_STATUS_LABELS,
   ORDER_TYPE_LABELS,
   STAGES,
@@ -16,10 +17,15 @@ import {
   filterOrderLines,
   fmtHours,
   fmtInt,
+  flowSteps,
   groupLinesByCode,
   hasRepeatedCodes,
   lineColorsIn,
   lineMissingHours,
+  linesByProduct,
+  locationUnits,
+  locationsText,
+  mainLocation,
   missingUnits,
   orderMissingHours,
   orderTypesIn,
@@ -100,6 +106,100 @@ function StageChips({ stages }) {
           <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: st.color, marginRight: 4 }} />
           <strong>{fmtInt(stages[st.key])}</strong> {st.short}
         </span>
+      ))}
+    </div>
+  );
+}
+
+/** Dónde está la orden: mayor parte de lo que falta. */
+function WhereChip({ stages }) {
+  const loc = mainLocation(stages);
+  if (!Number(stages?.units)) return null;
+  const text = loc.key === "done" ? "Terminado"
+    : loc.all ? loc.label
+      : `Mayor parte: ${loc.label.toLowerCase()} (${fmtInt(loc.units)})`;
+  return <Chip color={loc.text} bg={loc.bg} border={loc.bg} strong title={locationsText(stages)}>{text}</Chip>;
+}
+
+/** Pasos del flujo de la orden, con cuántas piezas ya pasaron por cada uno. */
+function OrderFlow({ stages }) {
+  const steps = flowSteps(stages);
+  if (!Number(stages?.units)) return null;
+  return (
+    <div className="d-flex flex-wrap" style={{ gap: 4, marginTop: 8 }}>
+      {steps.map((st, i) => {
+        const tone = st.complete ? "#047857" : st.units > 0 ? "#1d4ed8" : "#9ca3af";
+        const fill = st.complete ? "#10b981" : "#3b82f6";
+        return (
+          <div
+            key={st.key}
+            title={`${st.label}: ${fmtInt(st.units)} de ${fmtInt(st.total)} pzas (${st.pct}%)`}
+            style={{
+              flex: "1 1 120px", minWidth: 110, border: `1px solid ${st.complete ? "#a7f3d0" : "#e5e7eb"}`,
+              background: st.complete ? "#ecfdf5" : "#fff", borderRadius: 8, padding: "5px 8px",
+            }}
+          >
+            <div style={{ fontSize: 11, fontWeight: 700, color: tone, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              <span style={{
+                display: "inline-block", width: 16, height: 16, lineHeight: "16px", textAlign: "center", borderRadius: 999,
+                background: st.complete ? "#10b981" : st.units > 0 ? "#dbeafe" : "#f3f4f6",
+                color: st.complete ? "#fff" : tone, fontSize: 10, marginRight: 5,
+              }}>
+                {st.complete ? "✓" : i + 1}
+              </span>
+              {st.label}
+            </div>
+            <div style={{ fontSize: 12, color: "#374151", margin: "2px 0 3px" }}>
+              <strong style={{ fontSize: 14, color: tone }}>{fmtInt(st.units)}</strong>
+              <span style={{ color: MUTED }}> / {fmtInt(st.total)} · {st.pct}%</span>
+            </div>
+            <div style={{ height: 4, borderRadius: 2, background: "#f3f4f6", overflow: "hidden" }}>
+              <div style={{ width: `${Math.min(100, st.pct)}%`, height: "100%", background: fill }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Estatus por producto y color: cada color es un chip pintado según dónde está. */
+function StatusBoard({ lines }) {
+  const groups = useMemo(() => linesByProduct(lines), [lines]);
+  if (!groups.length) return null;
+  return (
+    <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff", maxHeight: 360, overflow: "auto" }}>
+      {groups.map((g, gi) => (
+        <div key={g.key} className="d-flex flex-wrap align-items-start" style={{ gap: "4px 10px", padding: "6px 10px", borderTop: gi ? "1px solid #f3f4f6" : "none" }}>
+          <div style={{ flex: "0 0 230px", minWidth: 180, fontSize: 13 }}>
+            <strong>{g.productCode || "—"}</strong> <span style={{ color: "#4b5563" }}>{g.productName}</span>
+            <div style={{ fontSize: 11, color: MUTED }}>
+              {g.brandName ? `Marca: ${g.brandName} · ` : ""}{fmtInt(g.stages.units)} pzas · {fmtInt(g.colors.length)} {g.colors.length === 1 ? "color" : "colores"}
+            </div>
+          </div>
+          <div className="d-flex flex-wrap" style={{ gap: 4, flex: "1 1 300px" }}>
+            {g.colors.map((l) => {
+              const loc = mainLocation(l.stages);
+              const u = locationUnits(l.stages);
+              const mixed = !loc.all && loc.key !== "done";
+              return (
+                <span
+                  key={l.itemId}
+                  title={`${l.colorName || "Sin color"}: ${locationsText(l.stages) || "sin piezas"}`}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, borderRadius: 8, padding: "2px 8px",
+                    background: loc.bg, color: loc.text, border: `1px solid ${loc.color}`, whiteSpace: "nowrap",
+                  }}
+                >
+                  <strong>{l.colorName || "Sin color"}</strong>
+                  <span>{fmtInt(l.stages?.units)}</span>
+                  <span style={{ fontWeight: 700 }}>· {loc.label}{mixed ? ` (${fmtInt(loc.units)})` : ""}</span>
+                  {mixed && u.done > 0 && <span style={{ color: "#047857" }}>· {fmtInt(u.done)} ✓</span>}
+                </span>
+              );
+            })}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -322,6 +422,12 @@ function OrderRow({ order, open, onToggle, todayYmd, now }) {
           </span>
         </div>
 
+        <div className="d-flex flex-wrap align-items-center" style={{ gap: 6, marginTop: 6 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: MUTED }}>Dónde está</span>
+          <WhereChip stages={s} />
+        </div>
+        <OrderFlow stages={s} />
+
         <div className="d-flex flex-wrap align-items-center" style={{ gap: "4px 12px", marginTop: 8 }}>
           <div style={{ flex: "1 1 260px", minWidth: 200 }}>
             <StageBar stages={s} />
@@ -414,6 +520,21 @@ function OrderDetail({ order, todayYmd }) {
           {f.active && (
             <Button size="sm" color="link" className="my-0 px-1" onClick={clear}>Quitar filtro</Button>
           )}
+        </div>
+      )}
+
+      {f.lines.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <div className="d-flex flex-wrap align-items-center" style={{ gap: "2px 10px", marginBottom: 4 }}>
+            <span style={SECTION_TITLE}>Estatus por producto y color</span>
+            {LOCATIONS.map((loc) => (
+              <span key={loc.key} style={{ fontSize: 11, color: loc.text, whiteSpace: "nowrap" }}>
+                <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: loc.color, marginRight: 3 }} />
+                {loc.label}
+              </span>
+            ))}
+          </div>
+          <StatusBoard lines={f.lines} />
         </div>
       )}
 
