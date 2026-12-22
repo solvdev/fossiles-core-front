@@ -10,6 +10,7 @@ import WaKioskTab from "./WaKioskTab";
 import WaContactsTab from "./WaContactsTab";
 import WaLogTab from "./WaLogTab";
 import WaSettingsTab from "./WaSettingsTab";
+import WaTemplatesTab from "./WaTemplatesTab";
 import "./WhatsAppCenter.css";
 
 const TABS = [
@@ -18,6 +19,7 @@ const TABS = [
   { key: "results", label: "Resultados" },
   { key: "campaigns", label: "Campañas en línea" },
   { key: "kiosk", label: "Kioscos: garantía y remarketing" },
+  { key: "templates", label: "Plantillas" },
   { key: "contacts", label: "Contactos y etiquetas" },
   { key: "log", label: "Bitácora" },
   { key: "settings", label: "Configuración" },
@@ -120,6 +122,7 @@ function WhatsAppCenter() {
         {tab === "conversations" && <WaConversationsTab onChange={refresh} />}
         {tab === "campaigns" && <WaCampaignsTab />}
         {tab === "kiosk" && <WaKioskTab />}
+        {tab === "templates" && <WaTemplatesTab />}
         {tab === "contacts" && <WaContactsTab />}
         {tab === "log" && <WaLogTab />}
         {tab === "settings" && <WaSettingsTab onSaved={refresh} />}

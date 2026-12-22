@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Input, Modal, ModalBody, Spinner } from "reactstrap";
 import { useAuth } from "contexts/AuthContext";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaThread, setWaBotPaused, setWaChatLabel, waBotTake, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaImageLink, replyWaThread, setWaBotPaused, setWaChatLabel, waBotTake, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
 import WaChatSale from "./WaChatSale";
 import WaQuickReplies, { fillQuickReply, quickReplyShortcut } from "./WaQuickReplies";
+import { prepareImage } from "./waImages";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
 const FILTERS = ["Todas", "Sin responder", "Esperan asesor", "Kioscos", "Venta en línea", "Seguimiento", "Facebook", "Instagram", "Bloqueados"];
@@ -56,35 +57,8 @@ const lastPreview = (c) => {
   return `📷 Foto${caption ? ` · ${caption}` : ""}`;
 };
 
-/** Peso máximo de una foto al subirla: el servidor web rechaza archivos de más de 1 MB. */
-const MAX_UPLOAD = 900 * 1024;
 /** Fotos por envío: cada una sale como un mensaje aparte. */
 const MAX_PHOTOS = 10;
-
-/**
- * WhatsApp solo acepta JPG y PNG. Lo que ya cumple y pesa poco va tal cual; lo demás (WEBP, PNG o fotos pesadas) se
- * convierte a JPG en el navegador, bajando calidad y tamaño hasta que quepa en MAX_UPLOAD.
- */
-const prepareImage = async (file) => {
-  const ok = file.type === "image/jpeg" || file.type === "image/png";
-  if (ok && file.size <= MAX_UPLOAD) return file;
-  const bitmap = await createImageBitmap(file);
-  let blob = null;
-  for (const [side, quality] of [[2000, 0.88], [2000, 0.78], [1600, 0.78], [1600, 0.66], [1280, 0.66], [1024, 0.6]]) {
-    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (blob && blob.size <= MAX_UPLOAD) break;
-  }
-  if (!blob) throw new Error("No se pudo preparar la foto.");
-  return new File([blob], "foto.jpg", { type: "image/jpeg" });
-};
 
 const hhmm = (d) => d.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
 
@@ -254,18 +228,18 @@ function WaConversationsTab({ onChange }) {
   const removePhoto = (id) => {
     setPhotos((list) => {
       const gone = list.find((p) => p.id === id);
-      if (gone) URL.revokeObjectURL(gone.preview);
+      if (gone && gone.file) URL.revokeObjectURL(gone.preview);
       return list.filter((p) => p.id !== id);
     });
   };
 
   const clearPhotos = () => {
-    photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview));
+    photosRef.current.forEach((p) => p.file && URL.revokeObjectURL(p.preview));
     setPhotos([]);
   };
 
   // Al salir de la pantalla se sueltan las vistas previas que quedaron.
-  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
+  useEffect(() => () => photosRef.current.forEach((p) => p.file && URL.revokeObjectURL(p.preview)), []);
 
   /** Adjunta una o varias fotos (hasta MAX_PHOTOS en total); cada una se manda como un mensaje. */
   const attach = async (files) => {
@@ -365,6 +339,12 @@ function WaConversationsTab({ onChange }) {
     if (/\{codigo\}/i.test(body)) showWarning("Este cliente todavía no tiene código: cambia {codigo} antes de enviar.");
     setText(text.slice(0, start) + body + text.slice(end));
     setSlash(null);
+    // Las fotos de la respuesta quedan adjuntas, listas para salir con el mensaje (se pueden quitar antes de enviar).
+    const links = (row.photos || []).filter((link) => !photosRef.current.some((p) => p.link === link));
+    const room = MAX_PHOTOS - photosRef.current.length;
+    if (links.length > room) showWarning(`Se pueden mandar hasta ${MAX_PHOTOS} fotos a la vez.`);
+    const added = links.slice(0, Math.max(0, room)).map((link) => ({ id: `${Date.now()}-${Math.random()}`, link, preview: link }));
+    if (added.length) setPhotos((list) => [...list, ...added]);
     const at = start + body.length;
     requestAnimationFrame(() => {
       if (!box) return;
@@ -464,7 +444,10 @@ function WaConversationsTab({ onChange }) {
       // se quedan adjuntas para reintentar.
       for (let i = 0; i < queue.length; i += 1) {
         if (queue.length > 1) setProgress(`${i + 1}/${queue.length}`);
-        const data = await replyWaImage(selected, queue[i].file, i === 0 ? text.trim() : "");
+        const caption = i === 0 ? text.trim() : "";
+        const data = queue[i].link
+          ? await replyWaImageLink(selected, queue[i].link, caption)
+          : await replyWaImage(selected, queue[i].file, caption);
         if (liveRef.current.selected === selected) setThread(data);
         removePhoto(queue[i].id);
         if (i === 0) setText("");
@@ -811,8 +794,8 @@ function WaConversationsTab({ onChange }) {
                         <button key={r.id} type="button" role="option" aria-selected={i === slash.index} className={i === slash.index ? "is-on" : ""}
                           ref={i === slash.index ? (el) => el && el.scrollIntoView({ block: "nearest" }) : undefined}
                           onMouseDown={(e) => e.preventDefault()} onClick={() => insertReply(r)}>
-                          <b>/{r.shortcut}</b>
-                          <span>{r.body}</span>
+                          <b>/{r.shortcut}{(r.photos || []).length > 0 && <em className="wa-slash-photos">{r.photos.length === 1 ? "1 foto" : `${r.photos.length} fotos`}</em>}</b>
+                          <span>{r.body || "Solo fotos"}</span>
                         </button>
                       ))}
                       {slashMatches.length === 0 && (
