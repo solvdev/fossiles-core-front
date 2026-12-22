@@ -19,6 +19,7 @@ const when = (iso) => {
 
 function OrderDetail({ order, legacy }) {
   const facts = [
+    ["Teléfono", order.phone],
     ["Correo", order.email],
     ["NIT", order.nit],
     ["Entrega", order.address],
