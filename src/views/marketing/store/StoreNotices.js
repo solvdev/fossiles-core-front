@@ -5,11 +5,20 @@ import { showError, showSuccess } from "utils/notificationHelper";
 
 const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE",
   "STORE_ORDER_TEMPLATE_TEXT", "STORE_GUIDE_TEMPLATE_TEXT",
+  "STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "STORE_CONFIRMED_TEMPLATE_TEXT", "STORE_EMAIL_CONFIRMED", "STORE_EMAIL_INVOICE",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
-const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_GUIDE: "GUIDE" };
-const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT" };
+const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE" };
+const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
+  STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT" };
+// Avisos por correo: título y cuándo sale cada uno.
+const EMAILS = [
+  ["STORE_EMAIL_ORDER", "Recibimos tu pedido", "Al entrar el pedido, con productos, total y enlace de seguimiento."],
+  ["STORE_EMAIL_CONFIRMED", "Tu pedido está confirmado", "Cuando venta en línea confirma el pedido."],
+  ["STORE_EMAIL_GUIDE", "Tu pedido va en camino", "Cuando el pedido ya tiene guía."],
+  ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
+];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
-const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
+const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
 const preview = (text, values) => (text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
@@ -161,6 +170,8 @@ function StoreNotices() {
       <div className="st-two">
         {row("STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "Recibimos tu pedido",
           "Al entrar el pedido. Variables: nombre, número de pedido y forma de pago.")}
+        {row("STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "Tu pedido ha sido confirmado",
+          "Cuando venta en línea confirma el pedido. Variables: nombre y número de pedido.")}
         {row("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino",
           "Cuando el pedido ya tiene guía. Variables: nombre, número de pedido, transporte y guía.")}
       </div>
@@ -170,16 +181,14 @@ function StoreNotices() {
         escribió su correo al comprar. Cada envío queda en la pestaña Correos.
       </div>
       <div className="st-two">
-        {["STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE"].map((flag) => (
+        {EMAILS.map(([flag, title, hint]) => (
           <div className="wa-field" key={flag}>
             <label htmlFor={`sn-${flag}`}>
               <input id={`sn-${flag}`} type="checkbox" checked={on(flag)} disabled={busy} style={{ marginRight: 8 }}
                 onChange={(e) => setForm({ ...form, [flag]: e.target.checked ? "true" : "false" })} />
-              {flag === "STORE_EMAIL_ORDER" ? "Recibimos tu pedido" : "Tu pedido va en camino"}
+              {title}
             </label>
-            <span className="wa-hint">
-              {flag === "STORE_EMAIL_ORDER" ? "Al entrar el pedido, con productos, total y enlace de seguimiento." : "Cuando el pedido ya tiene guía."}
-            </span>
+            <span className="wa-hint">{hint}</span>
           </div>
         ))}
       </div>
