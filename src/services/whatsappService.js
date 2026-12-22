@@ -47,6 +47,8 @@ export const getWaResults = (params) => get("/results", params, "No se pudieron 
 export const getWaDemographics = (params) => get("/results/demographics", params, "No se pudo cargar el perfil de compradores.");
 
 // Configuración
+export const getStoreTemplates = () => get("/store-templates", {}, "No se pudo consultar las plantillas en Meta.");
+export const createStoreTemplate = (key) => send("POST", `/store-templates/${key}`, undefined, "No se pudo crear la plantilla en Meta.");
 export const getWaSettings = () => get("/settings", {}, "No se pudo cargar la configuración.");
 export const saveWaSettings = (values) => send("PUT", "/settings", values, "No se pudo guardar la configuración.");
 export const clearWaSecret = (key) => send("DELETE", `/settings/secret/${key}`, undefined, "No se pudo quitar el secreto.");
