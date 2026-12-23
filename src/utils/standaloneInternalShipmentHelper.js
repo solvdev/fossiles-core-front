@@ -16,7 +16,7 @@ export function parseStandaloneInternalMeta(notes) {
     const upper = line.toUpperCase();
     if (upper.startsWith("DESTINO:")) {
       const dest = line.slice(8).trim();
-      const m = dest.match(/^Personal interno\s*[—-]\s*(.+?)(?:\s*\/\s*(?:Planilla|Defectos))?\s*$/i);
+      const m = dest.match(/^(?:Personal interno|Externo)\s*[—-]\s*(.+?)(?:\s*\/\s*(?:Planilla|Defectos|Externo))?\s*$/i);
       recipientName = m ? m[1].trim() : dest;
     } else if (upper.startsWith("COLABORADOR_PHONE:")) {
       recipientPhone = line.slice(18).trim();
@@ -26,6 +26,9 @@ export function parseStandaloneInternalMeta(notes) {
       applyHalfPrice = false;
     } else if (upper.startsWith("REQUEST_TYPE:DEFECTOS")) {
       requestType = "DEFECTOS";
+    } else if (upper.startsWith("REQUEST_TYPE:EXTERNO")) {
+      requestType = "EXTERNO";
+      applyHalfPrice = false;
     } else if (upper.startsWith("REQUEST_TYPE:PLANILLA")) {
       requestType = "PLANILLA";
     } else if (upper.startsWith("DOCUMENT_DATE:")) {
@@ -76,6 +79,9 @@ export function computeInternalEnviUnitPrice(catalogPrice, meta, employeeDiscoun
   if (meta?.discountPercent != null && Number(meta.discountPercent) >= 0) {
     return ref * (Number(meta.discountPercent) / 100);
   }
+  if (meta?.requestType === "EXTERNO") {
+    return ref; // Externo sin descuento: precio de lista.
+  }
   if (meta?.requestType === "PLANILLA" || meta?.applyHalfPrice !== false) {
     return ref * 0.5;
   }
@@ -88,6 +94,15 @@ export function getInternalEnviPriceNote(metaOrHalf) {
       ? metaOrHalf
       : { applyHalfPrice: metaOrHalf !== false };
 
+  if (meta.requestType === "EXTERNO") {
+    if (meta.discountAmount != null && Number(meta.discountAmount) > 0) {
+      return `Precio unitario Q${Number(meta.discountAmount).toFixed(2)}`;
+    }
+    if (meta.discountPercent != null && Number(meta.discountPercent) > 0) {
+      return `Precio con ${100 - Number(meta.discountPercent)}% de descuento sobre precio de lista`;
+    }
+    return "Precio de lista.";
+  }
   if (meta.discountAmount != null && Number(meta.discountAmount) >= 0) {
     return `Precio unitario Q${Number(meta.discountAmount).toFixed(2)}`;
   }
@@ -103,14 +118,44 @@ export function getInternalEnviPriceNote(metaOrHalf) {
 const REQUEST_TYPE_PRINT_LABELS = {
   PLANILLA: "Planilla",
   DEFECTOS: "Defectos",
+  EXTERNO: "Externo",
 };
+
+export const EXTERNAL_PAYMENT_METHODS = [
+  { value: "EFECTIVO", label: "Efectivo" },
+  { value: "DEPOSITO", label: "Depósito" },
+  { value: "TRANSFERENCIA", label: "Transferencia" },
+  { value: "TARJETA", label: "Tarjeta" },
+];
+
+export function formatExternalPaymentMethod(method) {
+  return EXTERNAL_PAYMENT_METHODS.find((m) => m.value === method)?.label || method || "—";
+}
+
+export function isExternalRequest(source) {
+  return String(source?.requestType || "").toUpperCase() === "EXTERNO";
+}
+
+/** Total a cobrar de una solicitud (precio de catálogo de cada línea con el descuento del tipo de solicitud). */
+export function computeInternalRequestTotal(request) {
+  const meta = {
+    requestType: request?.requestType,
+    discountPercent: request?.discountPercent,
+    discountAmount: request?.discountAmount,
+  };
+  return (request?.lines || []).reduce((sum, line) => {
+    const unit = computeInternalEnviUnitPrice(line.catalogPrice, meta, line.employeeDiscountPercent);
+    return sum + (unit != null ? unit * (Number(line.quantity) || 0) : 0);
+  }, 0);
+}
 
 /** Texto legible para la sección Notas del ENVIO INTERNO impreso. */
 export function buildInternalEnviPrintNotes(notes) {
   const meta = parseStandaloneInternalMeta(notes);
   const recipient = meta.recipientName || "Colaborador";
   const typeLabel = REQUEST_TYPE_PRINT_LABELS[meta.requestType] || "Planilla";
-  let text = `INTERNAL_ENVI:1 DESTINO: Personal interno — ${recipient} / ${typeLabel}`;
+  const who = meta.requestType === "EXTERNO" ? "Externo" : "Personal interno";
+  let text = `INTERNAL_ENVI:1 DESTINO: ${who} — ${recipient} / ${typeLabel}`;
   const userNotes = getStandaloneInternalUserNotes(notes);
   if (userNotes) {
     text += ` — ${userNotes}`;
@@ -143,7 +188,7 @@ export function resolveInternalEnviCollaborator(shipment) {
   const meta = parseStandaloneInternalMeta(shipment?.notes);
   if (meta.recipientName) return meta.recipientName;
   const location = String(shipment?.locationName || "").trim();
-  const fromLocation = location.match(/^Personal interno\s*[—-]\s*(.+?)(?:\s*\/\s*(?:Planilla|Defectos))?\s*$/i);
+  const fromLocation = location.match(/^(?:Personal interno|Externo)\s*[—-]\s*(.+?)(?:\s*\/\s*(?:Planilla|Defectos|Externo))?\s*$/i);
   if (fromLocation) return fromLocation[1].trim();
   return location || "—";
 }
@@ -155,6 +200,15 @@ export function formatInternalRequestTypeLabel(source) {
   }
   if (requestType === "PLANILLA") {
     return "Planilla (50%)";
+  }
+  if (requestType === "EXTERNO") {
+    if (source?.discountAmount != null && Number(source.discountAmount) > 0) {
+      return `Externo (Q${Number(source.discountAmount).toFixed(2)})`;
+    }
+    if (source?.discountPercent != null && Number(source.discountPercent) > 0) {
+      return `Externo (${100 - Number(source.discountPercent)}% desc.)`;
+    }
+    return "Externo (precio de lista)";
   }
   if (source?.discountAmount != null && Number(source.discountAmount) >= 0) {
     return `Defectos (Q${Number(source.discountAmount).toFixed(2)})`;
@@ -282,6 +336,14 @@ export function buildPseudoOrderFromStandaloneShipment(shipment) {
 }
 
 export function buildPricingMetaFromRequest(request) {
+  if (request?.requestType === "EXTERNO") {
+    return {
+      requestType: "EXTERNO",
+      discountPercent: request.discountPercent != null ? Number(request.discountPercent) : null,
+      discountAmount: request.discountAmount != null ? Number(request.discountAmount) : null,
+      applyHalfPrice: false,
+    };
+  }
   if (!request || request.requestType !== "DEFECTOS") {
     return { requestType: "PLANILLA", discountPercent: 50, applyHalfPrice: true };
   }

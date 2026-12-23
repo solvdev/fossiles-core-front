@@ -76,12 +76,16 @@ export const generateOpiForInternalShipment = async (shipmentId) => {
   return parseJson(response, "No se pudo generar la OPI.");
 };
 
-/** `lines`: bodega elegida por producto/color/talla; sin ellas sale de Devoluciones. */
-export const approveInternalShipmentRequest = async (id, lines) => {
+/**
+ * `lines`: bodega elegida por producto/color/talla; sin ellas sale de Devoluciones.
+ * `payment`: { paymentMethod, paymentReference }, obligatorio en solicitudes de externos.
+ */
+export const approveInternalShipmentRequest = async (id, lines, payment) => {
+  const body = { ...(lines?.length ? { lines } : {}), ...(payment || {}) };
   const response = await fetch(`${API_URL}/internal-shipment-requests/${id}/approve`, {
     method: "POST",
     headers: headers(),
-    ...(lines?.length ? { body: JSON.stringify({ lines }) } : {}),
+    ...(Object.keys(body).length ? { body: JSON.stringify(body) } : {}),
   });
   return parseJson(response, "No se pudo aprobar la solicitud.");
 };
