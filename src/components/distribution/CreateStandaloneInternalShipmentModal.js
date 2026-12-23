@@ -52,6 +52,10 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
   const [requestType, setRequestType] = useState("PLANILLA");
   const [defectDiscountMode, setDefectDiscountMode] = useState("PERCENT");
   const [defectDiscountValue, setDefectDiscountValue] = useState("50");
+  const [referredBy, setReferredBy] = useState("");
+  // Externo: LIST (precio de lista), PERCENT (% de descuento) o AMOUNT (precio unitario fijo).
+  const [externalPriceMode, setExternalPriceMode] = useState("LIST");
+  const [externalPriceValue, setExternalPriceValue] = useState("");
   const [lines, setLines] = useState([emptyLine()]);
   const [products, setProducts] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -71,6 +75,9 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
     setRequestType("PLANILLA");
     setDefectDiscountMode("PERCENT");
     setDefectDiscountValue("50");
+    setReferredBy("");
+    setExternalPriceMode("LIST");
+    setExternalPriceValue("");
     setLines([emptyLine()]);
   }, []);
 
@@ -207,12 +214,25 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
     if (requestType === "PLANILLA") {
       return { requestType: "PLANILLA", discountPercent: 50 };
     }
+    if (requestType === "EXTERNO") {
+      const extValue = Number(externalPriceValue);
+      if (externalPriceMode === "AMOUNT") {
+        return { requestType: "EXTERNO", discountAmount: extValue };
+      }
+      if (externalPriceMode === "PERCENT") {
+        // El back guarda el porcentaje del precio que se cobra, no el descuento.
+        return { requestType: "EXTERNO", discountPercent: 100 - extValue };
+      }
+      return { requestType: "EXTERNO" };
+    }
     const value = Number(defectDiscountValue);
     if (defectDiscountMode === "AMOUNT") {
       return { requestType: "DEFECTOS", discountAmount: value };
     }
     return { requestType: "DEFECTOS", discountPercent: value };
   };
+
+  const isExternal = requestType === "EXTERNO";
 
   const handleSubmit = async () => {
     const name = String(recipientName || "").trim();
@@ -226,8 +246,23 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
         return;
       }
     } else if (!name) {
-      showError("Indique el nombre del colaborador");
+      showError(isExternal ? "Indique el nombre de la persona externa" : "Indique el nombre del colaborador");
       return;
+    }
+    if (isExternal) {
+      if (!referredBy.trim()) {
+        showError("Indique quién de la empresa refiere a la persona externa");
+        return;
+      }
+      const extValue = Number(externalPriceValue);
+      if (externalPriceMode === "PERCENT" && !(extValue > 0 && extValue < 100)) {
+        showError("El descuento debe ser mayor a 0 y menor a 100");
+        return;
+      }
+      if (externalPriceMode === "AMOUNT" && !(extValue > 0)) {
+        showError("Indique un precio unitario válido");
+        return;
+      }
     }
 
     if (!String(slipNumber || "").trim()) {
@@ -281,6 +316,7 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
         discountPercent: pricingMeta.discountPercent ?? null,
         discountAmount: pricingMeta.discountAmount ?? null,
         recipientName: requestType === "PLANILLA" ? name || "Colaborador" : name,
+        referredBy: isExternal ? referredBy.trim() : null,
         recipientPhone: recipientPhone.trim() || null,
         recipientTaxId: recipientTaxId.trim() || null,
         notes: notes.trim() || null,
@@ -305,6 +341,9 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
           La solicitud queda <strong>pendiente</strong> hasta que Contabilidad autorice el envío. Si hay stock en
           Devoluciones se genera el <strong>ENVI</strong>. Si falta stock, se crea una <strong>OPI</strong>
           en borrador para producir el faltante (aún no se despacha).
+          {isExternal && (
+            <> Para una <strong>persona externa</strong>, Contabilidad registra con qué pagó al autorizar.</>
+          )}
         </Alert>
         {loadingCatalog && (
           <div className="text-center py-3">
@@ -324,7 +363,7 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
           </Col>
           <Col md="5">
             <FormGroup>
-              <Label>Colaborador *</Label>
+              <Label>{isExternal ? "Persona externa *" : "Colaborador *"}</Label>
               {requestType === "PLANILLA" ? (
                 <>
                   <FilterableSelect
@@ -378,6 +417,12 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
                 onChange={(e) => {
                   setRequestType(e.target.value);
                   if (e.target.value !== "PLANILLA") {
+                    if (employeeId) {
+                      // Venía un empleado elegido: sus datos no aplican a otro tipo de solicitud.
+                      setRecipientName("");
+                      setRecipientPhone("");
+                      setRecipientTaxId("");
+                    }
                     setEmployeeId("");
                     setPlanillaEligibility(null);
                   }
@@ -388,9 +433,45 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
               >
                 <option value="PLANILLA">Planilla (50% descuento)</option>
                 <option value="DEFECTOS">Descuento por defectos</option>
+                <option value="EXTERNO">Externo (no es de la empresa)</option>
               </Input>
             </FormGroup>
           </Col>
+          {isExternal && (
+            <>
+              <Col md="2">
+                <FormGroup>
+                  <Label>Precio</Label>
+                  <Input
+                    type="select"
+                    value={externalPriceMode}
+                    onChange={(e) => {
+                      setExternalPriceMode(e.target.value);
+                      setExternalPriceValue("");
+                    }}
+                  >
+                    <option value="LIST">Precio de lista</option>
+                    <option value="PERCENT">Con descuento (%)</option>
+                    <option value="AMOUNT">Precio fijo (Q)</option>
+                  </Input>
+                </FormGroup>
+              </Col>
+              <Col md="2">
+                <FormGroup>
+                  <Label>{externalPriceMode === "AMOUNT" ? "Precio unit. Q" : "Descuento %"}</Label>
+                  <Input
+                    type="number"
+                    min={0.01}
+                    max={externalPriceMode === "PERCENT" ? 99 : undefined}
+                    step={externalPriceMode === "PERCENT" ? 1 : 0.01}
+                    disabled={externalPriceMode === "LIST"}
+                    value={externalPriceValue}
+                    onChange={(e) => setExternalPriceValue(e.target.value)}
+                  />
+                </FormGroup>
+              </Col>
+            </>
+          )}
           {requestType === "DEFECTOS" && (
             <>
               <Col md="2">
@@ -421,13 +502,13 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
               </Col>
             </>
           )}
-          <Col md={requestType === "DEFECTOS" ? 2 : 4}>
+          <Col md={requestType === "PLANILLA" ? 4 : 2}>
             <FormGroup>
               <Label>Fecha documento</Label>
               <Input type="date" value={documentDate} onChange={(e) => setDocumentDate(e.target.value)} />
             </FormGroup>
           </Col>
-          <Col md={requestType === "DEFECTOS" ? 3 : 4}>
+          <Col md={requestType === "PLANILLA" ? 4 : 2}>
             <FormGroup>
               <Label>Observaciones</Label>
               <Input
@@ -440,6 +521,22 @@ function CreateStandaloneInternalShipmentModal({ isOpen, toggle, onCreated }) {
             </FormGroup>
           </Col>
         </Row>
+
+        {isExternal && (
+          <Row>
+            <Col md="6">
+              <FormGroup>
+                <Label>¿Quién lo refiere o autoriza? *</Label>
+                <Input
+                  value={referredBy}
+                  maxLength={200}
+                  onChange={(e) => setReferredBy(e.target.value)}
+                  placeholder="Persona de la empresa que responde por este envío"
+                />
+              </FormGroup>
+            </Col>
+          </Row>
+        )}
 
         <div className="d-flex justify-content-between align-items-center mb-2">
           <strong>Productos</strong>

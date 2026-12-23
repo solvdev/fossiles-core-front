@@ -50,6 +50,7 @@ import { formatDateTimeGt } from "utils/dateTimeHelper";
 import { hasStockByWarehouse } from "utils/enviSourceHelper";
 import {
   canGenerateOpiForApprovedEnvi,
+  isExternalRequest,
   canGenerateOpiForExistingEnvi,
   formatInternalRequestTypeLabel,
   formatQty,
@@ -178,12 +179,12 @@ function AuthorizeShipments() {
   // La paginación va sobre lo que deja ver el filtro de stock.
   const requestsPagination = usePagination(visibleRequests, 20);
 
-  const approveRequest = async (request, lines) => {
+  const approveRequest = async (request, lines, payment) => {
     if (!canApprove || !request?.id) return;
     try {
       setActionId(request.id);
       setError("");
-      const updated = await approveInternalShipmentRequest(request.id, lines);
+      const updated = await approveInternalShipmentRequest(request.id, lines, payment);
       showSuccess(`Envío autorizado. ENVI: ${updated?.shipmentNumber || "—"}`);
       await Promise.all([loadRequests(), loadExistingEnvi()]);
       setDetailRequestId(null);
@@ -310,7 +311,8 @@ function AuthorizeShipments() {
   /** Devuelve true si el envío quedó autorizado (false si se canceló o falló). */
   const handleApprove = async (request) => {
     if (!canApprove || !request?.id) return false;
-    if (hasStockByWarehouse(request)) {
+    // El externo siempre pasa por el modal: ahí se registra con qué pagó.
+    if (hasStockByWarehouse(request) || isExternalRequest(request)) {
       return new Promise((resolve) => setSourcePick({ request, resolve }));
     }
     const ok = window.confirm(
@@ -331,9 +333,9 @@ function AuthorizeShipments() {
     setSourcePick(null);
   };
 
-  const confirmSourcePick = async (lines) => {
+  const confirmSourcePick = async (lines, payment) => {
     try {
-      await approveRequest(sourcePick.request, lines);
+      await approveRequest(sourcePick.request, lines, payment);
       closeSourcePick(true);
     } catch {
       closeSourcePick(false); // El error ya se notificó en approveRequest.
@@ -473,6 +475,7 @@ function AuthorizeShipments() {
                       <option value="">Todos</option>
                       <option value="PLANILLA">Planilla</option>
                       <option value="DEFECTOS">Defectos</option>
+                      <option value="EXTERNO">Externo</option>
                       <option value="OPI">Producción OPI</option>
                     </Input>
                   </FormGroup>
@@ -533,7 +536,7 @@ function AuthorizeShipments() {
                       <th>#</th>
                       <th>Boleta (BLS)</th>
                       <th>Fecha</th>
-                      <th>Colaborador</th>
+                      <th>Recibe</th>
                       <th>Tipo</th>
                       <th>Líneas</th>
                       <th>Estado</th>
@@ -669,7 +672,7 @@ function AuthorizeShipments() {
                     <tr>
                       <th>ENVI</th>
                       <th>Fecha</th>
-                      <th>Colaborador</th>
+                      <th>Recibe</th>
                       <th>Tipo</th>
                       <th>Estado</th>
                       <th className="text-right">Acciones</th>
@@ -773,7 +776,7 @@ function AuthorizeShipments() {
         <EnviSourceModal
           request={sourcePick.request}
           busy={actionId === sourcePick.request.id}
-          onConfirm={(lines) => void confirmSourcePick(lines)}
+          onConfirm={(lines, payment) => void confirmSourcePick(lines, payment)}
           onCancel={() => closeSourcePick(false)}
         />
       )}
