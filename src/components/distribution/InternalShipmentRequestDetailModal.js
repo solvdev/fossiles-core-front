@@ -19,8 +19,10 @@ import { getInternalShipmentRequestById } from "services/internalShipmentRequest
 import { formatDateTimeGt } from "utils/dateTimeHelper";
 import {
   computeInternalEnviUnitPrice,
+  formatExternalPaymentMethod,
   formatInternalRequestTypeLabel,
   formatQty,
+  isExternalRequest,
   needsOpiProductionAuthorization,
 } from "utils/standaloneInternalShipmentHelper";
 import { showError } from "utils/notificationHelper";
@@ -186,7 +188,10 @@ function InternalShipmentRequestDetailModal({
               {request.slipNumber && (
                 <div><strong>Boleta física (BLS):</strong> <Badge color="primary">{request.slipNumber}</Badge></div>
               )}
-              <div><strong>Colaborador:</strong> {request.recipientName || "—"}</div>
+              <div><strong>{isExternalRequest(request) ? "Persona externa" : "Colaborador"}:</strong> {request.recipientName || "—"}</div>
+              {request.referredBy && (
+                <div><strong>Lo refiere:</strong> {request.referredBy}</div>
+              )}
               <div><strong>Teléfono:</strong> {request.recipientPhone || "—"}</div>
               <div><strong>NIT/DPI:</strong> {request.recipientTaxId || "—"}</div>
               <div><strong>Tipo:</strong> {formatInternalRequestTypeLabel(request)}</div>
@@ -198,6 +203,13 @@ function InternalShipmentRequestDetailModal({
               <div><strong>Solicitado:</strong> {request.requestedAt ? formatDateTimeGt(request.requestedAt) : "—"}</div>
               {request.shipmentNumber && (
                 <div><strong>ENVI generado:</strong> {request.shipmentNumber}</div>
+              )}
+              {request.paymentMethod && (
+                <div>
+                  <strong>Pago:</strong> {formatExternalPaymentMethod(request.paymentMethod)}
+                  {request.paymentReference ? ` · Ref. ${request.paymentReference}` : ""}
+                  {request.paymentAmount != null ? ` · Q ${Number(request.paymentAmount).toFixed(2)}` : ""}
+                </div>
               )}
               {request.productionOrderCode && (
                 <div>

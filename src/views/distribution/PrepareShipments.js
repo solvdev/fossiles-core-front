@@ -1542,7 +1542,9 @@ function PrepareShipments() {
         const who = meta.recipientName || pseudoOrder.customerName || "Colaborador";
         const doc = {
           ...shipment,
-          locationName: who ? `Personal interno — ${who}` : shipment.locationName,
+          locationName: who
+            ? `${meta.requestType === "EXTERNO" ? "Externo" : "Personal interno"} — ${who}`
+            : shipment.locationName,
           notes: getStandaloneInternalUserNotes(shipment?.notes),
           packingItems: [],
           shippingCost: 0,
