@@ -73,6 +73,7 @@ import InventoryKardex from "views/inventory/InventoryKardex.js";
 import ProductKardexHistorico from "views/inventory/ProductKardexHistorico.js";
 import InventoryTransfers from "views/inventory/InventoryTransfers.js";
 import InventoryAdjustments from "views/inventory/InventoryAdjustments.js";
+import SpecialOutflows from "views/inventory/SpecialOutflows.js";
 import CriticalInventory from "views/inventory/CriticalInventory.js";
 import InventoryLocationTypes from "views/inventory/InventoryLocationTypes.js";
 import PublicMaterialKardexMobile from "views/public/PublicMaterialKardexMobile.js";
@@ -920,6 +921,19 @@ const routes = [
           productsView: "INVENTARIOS.AJUSTES_PRODUCTOS.VER",
           productsCreate: "INVENTARIOS.AJUSTES_PRODUCTOS.CREAR",
           productsEdit: "INVENTARIOS.AJUSTES_PRODUCTOS.EDITAR",
+        },
+      },
+      {
+        // Producto que sale de Bodega PT o Devoluciones sin ser envío ni venta (gerencia, regalo, muestra, fotos).
+        path: "/special-outflows",
+        name: "Salidas Especiales",
+        mini: "SE",
+        component: <SpecialOutflows />,
+        layout: "/admin",
+        module: "INVENTARIOS",
+        permissions: {
+          view: "INVENTARIOS.SALIDAS_ESPECIALES.VER",
+          create: "INVENTARIOS.SALIDAS_ESPECIALES.CREAR",
         },
       },
       {
