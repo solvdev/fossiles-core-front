@@ -38,6 +38,10 @@ const ORIGINS = [
   { key: "ANUNCIO", label: "Anuncio de Meta", hint: "El chat llegó desde un anuncio o publicación.", tone: "ad" },
   { key: "RECOMPRA", label: "Volvió a comprar tras su factura", hint: "Solo recibió su factura por WhatsApp. No se le ofreció nada: no se atribuye a marketing.", tone: "rec" },
 ];
+/** Cómo se sabe de dónde vino la venta, dicho sin palabras como «probable» o «confirmada». */
+const PROOF = { WEB: "Pedido de la página", ANUNCIO: "Llegó de un anuncio", REMARKETING: "Usó su código", CHAT: "Creada en el chat" };
+const NO_PROOF = { REMARKETING: "recibieron oferta y compraron", CHAT: "escribieron y compraron" };
+const NO_PROOF_ONE = { REMARKETING: "Recibió oferta y compró", CHAT: "Escribió y compró", ANUNCIO: "Llegó de un anuncio" };
 const ATTRIBUTED = ["REMARKETING", "CHAT", "WEB", "ANUNCIO"];
 const LABEL = Object.fromEntries(ORIGINS.map((o) => [o.key, o.label]));
 const NETWORK = { WHATSAPP: "WhatsApp", WHATSAPP_2: "WhatsApp 2", FACEBOOK: "Facebook", INSTAGRAM: "Instagram", WEB: "Página web" };
@@ -138,8 +142,8 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
   const certainty = (o) => {
     if (o.key === "RECOMPRA") return <span className="wa-pill">No se atribuye</span>;
     if (o.sales === 0) return <span className="wa-pill">—</span>;
-    if (o.confirmed === o.sales) return <span className="wa-pill ok">Confirmado</span>;
-    return <span className="wa-pill warn">{num(o.confirmed)} confirmadas · {num(o.sales - o.confirmed)} probables</span>;
+    if (o.confirmed === o.sales) return <span className="wa-pill ok">{PROOF[o.key] || "Con prueba"}</span>;
+    return <span className="wa-pill warn">{num(o.confirmed)} {o.key === "REMARKETING" ? "usaron su código" : "creadas en el chat"} · {num(o.sales - o.confirmed)} {NO_PROOF[o.key] || "sin prueba"}</span>;
   };
 
   return (
@@ -147,7 +151,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
       {view === "GENERAL" && (
         <>
       <Section n="1" title="¿De dónde vino cada venta?"
-        hint={`Cada venta cuenta una sola vez y en un solo origen. «Confirmada» = hay un dato que lo prueba (código canjeado, venta creada desde el chat, pedido de la página). «Probable» = solo coincide el celular y compró dentro de ${days} días.`} />
+        hint={`Cada venta cuenta una sola vez y en un solo origen. «Usó su código», «La cerró el bot o un asesor» y «Pedido de la página» tienen un dato que lo prueba. «Recibió oferta y compró» solo dice que el mismo celular compró dentro de ${days} días después del mensaje: no prueba que compró por la oferta.`} />
 
       <div className="wa-kpis">
         <div className="wa-kpi">
@@ -161,7 +165,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
           <div className="k">De eso, remarketing</div>
           <div className="v">{q(rmk.amount)}</div>
           <div className="s">{num(rmk.sales)} ventas · {pct(rmk.amount, linkedAmount)} de lo ligado</div>
-          <div className="s">{num(rmk.withCode)} con código canjeado · {num(rmk.sales - rmk.confirmed)} probables</div>
+          <div className="s">{num(rmk.withCode)} usaron su código · {num(rmk.sales - rmk.confirmed)} recibieron oferta y compraron</div>
         </div>
         <div className="wa-kpi">
           <div className="k">Todo lo vendido en el periodo</div>
@@ -195,7 +199,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
             <thead>
               <tr>
                 <th>Origen</th><th className="text-end">Ventas</th><th className="text-end">Monto</th>
-                <th className="text-end">% de lo ligado</th><th>Certeza</th><th>Dónde compró</th>
+                <th className="text-end">% de lo ligado</th><th>Cómo lo sabemos</th><th>Dónde compró</th>
                 <th className="text-end">Ya era cliente</th><th className="text-end">Periodo anterior</th>
               </tr>
             </thead>
@@ -507,7 +511,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
         <div className="wa-table-wrap">
           <table className="wa-table wa-res-table">
             <thead>
-              <tr><th>Fecha</th><th>Cliente</th><th>Venta</th><th>Origen</th><th>Certeza</th><th>¿Cliente nuevo?</th><th className="text-end">Monto</th></tr>
+              <tr><th>Fecha</th><th>Cliente</th><th>Venta</th><th>Origen</th><th>Cómo lo sabemos</th><th>¿Cliente nuevo?</th><th className="text-end">Monto</th></tr>
             </thead>
             <tbody>
               {sales.length === 0 && <tr><td colSpan={7} className="wa-empty">Sin ventas ligadas en estas fechas.</td></tr>}
@@ -519,9 +523,9 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
                     <div className="wa-hint">#{s.sale_ref}</div></td>
                   <td><span className={`wa-org-dot ${(ORIGINS.find((o) => o.key === s.origin) || {}).tone || ""}`} /> {LABEL[s.origin] || s.origin}</td>
                   <td>{s.origin === "RECOMPRA" ? <span className="wa-pill">No se atribuye</span>
-                    : s.confirmed ? <span className="wa-pill ok">{s.code ? "Código canjeado" : s.chat_source === "BOT" ? "La cerró el bot"
-                      : s.chat_source === "ASESOR" ? "La cerró un asesor" : "Confirmada"}</span>
-                    : <span className="wa-pill warn">Probable</span>}</td>
+                    : s.confirmed ? <span className="wa-pill ok">{s.code ? "Usó su código" : s.chat_source === "BOT" ? "La cerró el bot"
+                      : s.chat_source === "ASESOR" ? "La cerró un asesor" : (PROOF[s.origin] || "Con prueba")}</span>
+                    : <span className="wa-pill warn">{NO_PROOF_ONE[s.origin] || "Sin prueba"}</span>}</td>
                   <td>{s.is_returning ? "Ya había comprado" : "Primera compra"}</td>
                   <td className="text-end"><b>{q(s.amount)}</b></td>
                 </tr>
