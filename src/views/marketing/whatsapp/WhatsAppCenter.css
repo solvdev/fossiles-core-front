@@ -534,6 +534,11 @@ body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer
 .wa-day { align-self: center; margin: 6px 0; }
 .wa-day span { background: #fff; border: 1px solid var(--wa-line); border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 600; color: var(--wa-muted); }
 .wa-day span::first-letter { text-transform: uppercase; }
+.wa-pending-order { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.wa-po-text { flex: 1 1 260px; min-width: 0; }
+.wa-po-error { color: var(--wa-bad); font-weight: 600; }
+.wa-po-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wa-po-form select, .wa-po-form input { min-height: 34px; padding: 0 10px; border: 1px solid var(--wa-line); border-radius: 8px; background: #fff; color: inherit; font-size: 13px; }
 .wa-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .wa-slash { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); z-index: 20; background: #fff; border: 1px solid var(--wa-line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); overflow: hidden; }
 .wa-slash-items { max-height: 260px; overflow: auto; }
