@@ -261,6 +261,8 @@ function WaSettingsTab({ onSaved }) {
   const mode = values.WA_SEND_MODE || "OFF";
   const aiOn = String(values.AI_ENABLED) === "true";
   const aiTestOnly = String(values.AI_TEST_ONLY ?? "true") !== "false";
+  const aiAudio = String(values.AI_AUDIO_ENABLED) === "true";
+  const aiVision = String(values.AI_VISION_ENABLED) === "true";
   const dirty = Object.keys({ ...values, ...original }).some((k) => String(values[k] ?? "") !== String(original[k] ?? ""));
   const fbOn = String(values.SOCIAL_MESSENGER_ENABLED) === "true";
   const igOn = String(values.SOCIAL_INSTAGRAM_ENABLED) === "true";
@@ -486,6 +488,38 @@ function WaSettingsTab({ onSaved }) {
                   <label htmlFor="wa-s-bu">URL base {provider === "OPENAI_COMPATIBLE" ? "" : "(opcional)"}</label>
                   <Input id="wa-s-bu" {...bind("AI_BASE_URL")} placeholder={provider === "ANTHROPIC" ? "https://api.anthropic.com" : "https://api.openai.com/v1"} />
                 </div>
+              </Block>
+
+              <Block title="Audios y fotos del cliente"
+                help="Con esto apagado el bot solo sabe que le mandaron «un audio» o «una foto», y normalmente pide que se lo escriban.">
+                <div className="wa-switch-row" style={{ justifyContent: "flex-start" }}>
+                  <button type="button" className={`wa-switch ${aiAudio ? "is-on" : ""}`} aria-pressed={aiAudio}
+                    aria-label="Entender notas de voz"
+                    onClick={() => change("AI_AUDIO_ENABLED", aiAudio ? "false" : "true")} />
+                  <strong>Entender notas de voz</strong>
+                </div>
+                <span className="wa-hint">
+                  El audio se pasa a texto y el bot lo contesta como si el cliente lo hubiera escrito. En Conversaciones se
+                  puede oír y leer.
+                </span>
+                {aiAudio && provider !== "OPENAI" && (
+                  <>
+                    <Secret id="wa-s-audk" k="AI_AUDIO_API_KEY" label="API key de OpenAI para los audios" values={values}
+                      secretsSet={secretsSet} onChange={change} onClear={clear} />
+                    <span className="wa-hint">Los audios siempre se pasan a texto con OpenAI, aunque el bot use otro proveedor.</span>
+                  </>
+                )}
+                <div className="wa-switch-row" style={{ justifyContent: "flex-start", marginTop: 12 }}>
+                  <button type="button" className={`wa-switch ${aiVision ? "is-on" : ""}`} aria-pressed={aiVision}
+                    aria-label="Ver las fotos que manda el cliente"
+                    onClick={() => change("AI_VISION_ENABLED", aiVision ? "false" : "true")} />
+                  <strong>Ver las fotos que manda el cliente</strong>
+                </div>
+                <span className="wa-hint">
+                  El bot compara la foto con las del catálogo para decir qué producto es o cuáles se le parecen. Las boletas
+                  de pago y los productos dañados los pasa a un asesor. El modelo debe aceptar imágenes (por ejemplo
+                  gpt-4o-mini o Claude).
+                </span>
               </Block>
 
               <Block title="Instrucciones" help="Cómo habla y qué hace el bot. Si responde empezando con [ASESOR], se pausa para ese cliente y queda en «Esperan asesor».">
