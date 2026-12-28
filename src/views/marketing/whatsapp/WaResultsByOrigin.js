@@ -69,8 +69,9 @@ function Funnel({ steps }) {
  * recompra tras factura). Debajo, lo que sirve para decidir (qué oferta, qué producto, qué anuncio) y para vigilar
  * (chats esperando, pedidos sin confirmar).
  */
-function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
+function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "GENERAL", onView, charts, kiosk }) {
   const [filter, setFilter] = useState("ALL");
+  const [chartMode, setChartMode] = useState("DAY");
   if (!d || !d.origins) {
     return <div className="wa-res-note">No se pudo calcular el desglose por origen. Vuelve a intentar en un momento.</div>;
   }
@@ -119,10 +120,13 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
   const ads = d.ads || [];
   const baseRate = baseline ? ratio(baseline.repeat_buyers, baseline.customers) : null;
 
-  const products = ORIGINS.map((o) => ({ ...o, list: (d.products || []).filter((r) => r.origin === o.key).slice(0, 4) }))
+  const VIEW_ORIGINS = { REMARKETING: ["REMARKETING"], CHAT: ["CHAT", "WEB", "ANUNCIO"] };
+  const inView = (key) => !VIEW_ORIGINS[view] || VIEW_ORIGINS[view].includes(key);
+  const products = ORIGINS.filter((o) => inView(o.key))
+    .map((o) => ({ ...o, list: (d.products || []).filter((r) => r.origin === o.key).slice(0, view === "GENERAL" ? 4 : 8) }))
     .filter((o) => o.list.length > 0);
 
-  const allSales = d.sales || [];
+  const allSales = (d.sales || []).filter((x) => inView(x.origin));
   const sales = filter === "ALL" ? allSales : allSales.filter((s) => s.origin === filter);
 
   const certainty = (o) => {
@@ -134,7 +138,9 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
 
   return (
     <>
-      <Section n="2" title="¿De dónde vino cada venta?"
+      {view === "GENERAL" && (
+        <>
+      <Section n="1" title="¿De dónde vino cada venta?"
         hint={`Cada venta cuenta una sola vez y en un solo origen. «Confirmada» = hay un dato que lo prueba (código canjeado, venta creada desde el chat, pedido de la página). «Probable» = solo coincide el celular y compró dentro de ${days} días.`} />
 
       <div className="wa-kpis">
@@ -225,7 +231,18 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
         )}
       </div>
 
-      {weeks.length > 0 && (
+      <div className="wa-card-head wa-org-chart-head">
+        <div className="wa-card-title">Ritmo de envíos y ventas</div>
+        <div className="wa-chips" role="group" aria-label="Agrupar la gráfica">
+          <button type="button" className={`wa-chip round ${chartMode === "DAY" ? "is-on" : ""}`} aria-pressed={chartMode === "DAY"}
+            onClick={() => setChartMode("DAY")}>Por día</button>
+          <button type="button" className={`wa-chip round ${chartMode === "WEEK" ? "is-on" : ""}`} aria-pressed={chartMode === "WEEK"}
+            onClick={() => setChartMode("WEEK")}>Por semana</button>
+        </div>
+      </div>
+      {chartMode === "DAY" && (charts || <div className="wa-res-note">Sin datos por día en estas fechas.</div>)}
+      {chartMode === "WEEK" && weeks.length === 0 && <div className="wa-res-note">Sin ventas ligadas en estas fechas.</div>}
+      {chartMode === "WEEK" && weeks.length > 0 && (
         <div className="wa-card">
           <div className="wa-card-head">
             <div>
@@ -252,7 +269,36 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
         </div>
       )}
 
-      <Section n="3" title="Remarketing: ¿está funcionando y qué oferta conviene?"
+        </>
+      )}
+
+      {view === "GENERAL" && onView && (
+        <div className="wa-kpis wa-org-shortcuts">
+          <button type="button" className="wa-kpi" onClick={() => onView("REMARKETING")}>
+            <div className="k">Remarketing</div>
+            <div className="v">{rf && Number(rf.reached) > 0 ? pct(rf.bought, rf.reached) : num(rmk.sales)}</div>
+            <div className="s">{rf && Number(rf.reached) > 0
+              ? `compró dentro de ${days} días (${num(rf.bought)} de ${num(rf.reached)} clientes)` : "ventas en el periodo"}</div>
+            <div className="s go">Ver embudo y ofertas →</div>
+          </button>
+          <button type="button" className="wa-kpi" onClick={() => onView("CHAT")}>
+            <div className="k">Chat y venta en línea</div>
+            <div className={`v ${at && Number(at.waiting_over_1h) > 0 ? "bad" : ""}`}>{at ? num(at.waiting) : "—"}</div>
+            <div className="s">chats esperando respuesta ahora{po && Number(po.pending) > 0 ? ` · ${num(po.pending)} pedidos por confirmar` : ""}</div>
+            <div className="s go">Ver atención y anuncios →</div>
+          </button>
+          <button type="button" className="wa-kpi" onClick={() => onView("KIOSCOS")}>
+            <div className="k">Kioscos</div>
+            <div className="v">{kiosk ? pct(kiosk.withPhone, kiosk.sales) : "—"}</div>
+            <div className="s">de las ventas de kiosco llevan celular{kiosk ? ` (${num(kiosk.withPhone)} de ${num(kiosk.sales)})` : ""}</div>
+            <div className="s go">Ver envío y quién compra →</div>
+          </button>
+        </div>
+      )}
+
+      {view === "REMARKETING" && (
+        <>
+      <Section n="1" title="Remarketing: ¿está funcionando y qué oferta conviene?"
         hint="Clientes a los que se les mandó una oferta, campaña o felicitación. El embudo solo cuenta a quienes ya tuvieron el plazo completo para comprar." />
       <div className="wa-split">
         <div className="wa-card">
@@ -315,7 +361,12 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
         </div>
       </div>
 
-      <Section n="4" title="Chat de venta en línea: ¿se está atendiendo y vendiendo?"
+        </>
+      )}
+
+      {view === "CHAT" && (
+        <>
+      <Section n="1" title="Chat de venta en línea: ¿se está atendiendo y vendiendo?"
         hint="Personas que escribieron por su cuenta. Un chat que espera horas es una venta que se puede perder." />
       <div className="wa-kpis">
         <div className="wa-kpi">
@@ -401,8 +452,11 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
         </div>
       </div>
 
-      <Section n="5" title="¿Qué se vende por cada origen?"
-        hint="Las categorías que más dinero trajeron en cada origen. Sirve para decidir qué ofrecer en cada canal." />
+        </>
+      )}
+
+      <Section n="2" title={view === "REMARKETING" ? "¿Qué se vende con remarketing?" : "¿Qué se vende por cada origen?"}
+        hint="Las categorías que más dinero trajeron. Sirve para decidir qué ofrecer en cada canal." />
       {products.length === 0 ? <div className="wa-res-note">Sin ventas ligadas en estas fechas.</div> : (
         <div className="wa-card">
           <div className="wa-res-lists wa-org-products">
@@ -425,7 +479,11 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
         </div>
       )}
 
-      <div className="wa-card flush">
+      <details className="wa-card flush wa-res-more">
+        <summary>
+          <span className="wa-card-title">Ver las ventas una por una</span>
+          <span className="wa-hint"> · {num(allSales.length)} ventas, para revisar de dónde sale cada cifra</span>
+        </summary>
         <div className="wa-card-head">
           <div>
             <div className="wa-card-title">Ventas ligadas, una por una</div>
@@ -434,7 +492,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
           <div className="wa-chips" role="group" aria-label="Filtrar ventas por origen">
             <button type="button" className={`wa-chip round ${filter === "ALL" ? "is-on" : ""}`} aria-pressed={filter === "ALL"}
               onClick={() => setFilter("ALL")}>Todas<span className="n">{num(allSales.length)}</span></button>
-            {byOrigin.filter((o) => o.sales > 0).map((o) => (
+            {byOrigin.filter((o) => o.sales > 0 && inView(o.key)).map((o) => (
               <button key={o.key} type="button" className={`wa-chip round ${filter === o.key ? "is-on" : ""}`}
                 aria-pressed={filter === o.key} onClick={() => setFilter(o.key)}>{o.label}</button>
             ))}
@@ -465,8 +523,8 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd }) {
             </tbody>
           </table>
         </div>
-      </div>
-      {recompra.sales > 0 && (
+      </details>
+      {view === "GENERAL" && recompra.sales > 0 && (
         <div className="wa-res-note">
           La recompra tras factura ({num(recompra.sales)} ventas, {q(recompra.amount)}) se muestra para que se vea, pero no entra en
           «ventas ligadas»: a esos clientes solo se les mandó su factura.
