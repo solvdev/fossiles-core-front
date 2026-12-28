@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { formatWaDate } from "services/whatsappService";
 
 const num = (v) => Number(v || 0).toLocaleString("es-GT");
 const q = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -10,6 +9,13 @@ const pct = (part, whole) => {
   return `${r > 0 && r < 10 ? r.toFixed(1) : Math.round(r)} %`;
 };
 const share = (part, whole) => Math.max(0, Math.min(100, ratio(part, whole) || 0));
+/** Fecha y hora de la venta tal como viene (ya está en hora de Guatemala): no se convierte de zona. */
+const saleDate = (v) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(v || ""));
+  if (!m) return "—";
+  const h = Number(m[4]);
+  return `${m[3]}/${m[2]}/${m[1].slice(2)}, ${String(h % 12 || 12).padStart(2, "0")}:${m[5]} ${h < 12 ? "a. m." : "p. m."}`;
+};
 const weekLabel = (v) => {
   const [, m, d] = String(v).slice(0, 10).split("-");
   return `${d}/${m}`;
@@ -456,7 +462,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
       )}
 
       <Section n="2" title={view === "REMARKETING" ? "¿Qué se vende con remarketing?" : "¿Qué se vende por cada origen?"}
-        hint="Las categorías que más dinero trajeron. Sirve para decidir qué ofrecer en cada canal." />
+        hint="Las categorías que más dinero trajeron, repartiendo el total de cada venta (con descuentos y envío) entre sus productos. Sirve para decidir qué ofrecer en cada canal." />
       {products.length === 0 ? <div className="wa-res-note">Sin ventas ligadas en estas fechas.</div> : (
         <div className="wa-card">
           <div className="wa-res-lists wa-org-products">
@@ -507,7 +513,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
               {sales.length === 0 && <tr><td colSpan={7} className="wa-empty">Sin ventas ligadas en estas fechas.</td></tr>}
               {sales.map((s) => (
                 <tr key={`${s.channel}-${s.sale_ref}-${s.at}`}>
-                  <td>{formatWaDate(s.at)}</td>
+                  <td>{saleDate(s.at)}</td>
                   <td><b>{s.customer_name || "—"}</b><div className="wa-hint">{s.p8 || ""}</div></td>
                   <td><span className="wa-pill info">{s.channel === "KIOSCO" ? "Kiosco" : "En línea"}</span>
                     <div className="wa-hint">#{s.sale_ref}</div></td>
