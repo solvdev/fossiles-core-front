@@ -26,6 +26,7 @@ import {
   listPendingAuthorizations,
   listPendingReintegros,
   rejectKioskExchange,
+  voidKioskExchange,
   reintegrateKioskReturn,
 } from "services/kioskExchangeService";
 import {
@@ -61,6 +62,7 @@ const statusBadge = (status) => {
   if (normalized === "PENDING_REINTEGRO") return "info";
   if (normalized === "REINTEGRATED") return "success";
   if (normalized === "REJECTED") return "danger";
+  if (normalized === "VOID") return "secondary";
   return "secondary";
 };
 
@@ -71,6 +73,7 @@ const statusLabel = (status) => {
   if (normalized === "REINTEGRATED") return "Reintegrado a bodega";
   if (normalized === "COMPLETED") return "Completado";
   if (normalized === "REJECTED") return "Rechazado";
+  if (normalized === "VOID") return "Anulado";
   return status || "—";
 };
 
@@ -78,6 +81,7 @@ const ROW_ACCENT = {
   PENDING_AUTHORIZATION: "#e0a100",
   PENDING_REINTEGRO: "#2f5d9e",
   REJECTED: "#d64545",
+  VOID: "#9aa0a6",
 };
 
 const rowStyle = (row) => {
@@ -440,6 +444,18 @@ function KioskReturns() {
     }
   };
 
+  const handleVoid = async (slip, reason) => {
+    try {
+      await voidKioskExchange(slip.id, selectedKiosk || slip.kioskLocationId, reason);
+      showSuccess(`Boleta ${slip.slipNumber} anulada. El kiosko ya puede registrarla de nuevo.`);
+      await loadData();
+      return true;
+    } catch (err) {
+      showError(err.message || "No se pudo anular la boleta de cambio.");
+      return false;
+    }
+  };
+
   const handleAuthorizeExtra = async (row) => {
     try {
       await authorizeExtraRequest(row.id);
@@ -555,6 +571,7 @@ function KioskReturns() {
                         <option value="PENDING_REINTEGRO">Pendiente reintegro</option>
                         <option value="REINTEGRATED">Reintegrado a bodega</option>
                         <option value="REJECTED">Rechazado</option>
+                        <option value="VOID">Anulado</option>
                       </Input>
                     </Col>
                 </>
@@ -898,6 +915,7 @@ function KioskReturns() {
         canReintegrate={canManageReturns}
         onAuthorize={handleAuthorize}
         onReject={handleReject}
+        onVoid={handleVoid}
         onReintegrate={handleReintegrate}
         onPrint={handlePrintSlip}
       />
