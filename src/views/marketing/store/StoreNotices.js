@@ -5,13 +5,16 @@ import { showError, showSuccess } from "utils/notificationHelper";
 
 const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "STORE_EMAIL_ORDER", "STORE_EMAIL_GUIDE",
   "STORE_ORDER_TEMPLATE_TEXT", "STORE_GUIDE_TEMPLATE_TEXT",
+  "STORE_NOTIFY_ASK_CARD", "STORE_ASK_CARD_TEMPLATE", "STORE_ASK_CARD_TEMPLATE_TEXT",
+  "STORE_NOTIFY_ASK_COD", "STORE_ASK_COD_TEMPLATE", "STORE_ASK_COD_TEMPLATE_TEXT",
   "STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "STORE_CONFIRMED_TEMPLATE_TEXT", "STORE_EMAIL_CONFIRMED", "STORE_EMAIL_INVOICE", "STORE_EMAIL_CANCELLED",
   "STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "STORE_CANCELLED_TEMPLATE_TEXT",
   "STORE_UNPAID_TEMPLATE", "STORE_UNPAID_TEMPLATE_TEXT",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
-const TEMPLATE_KEY = { STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE",
+const TEMPLATE_KEY = { STORE_NOTIFY_ASK_CARD: "ASK_CARD", STORE_NOTIFY_ASK_COD: "ASK_COD", STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE",
   STORE_NOTIFY_CANCELLED: "CANCELLED", UNPAID: "UNPAID" };
-const TEXT_KEY = { STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
+const TEXT_KEY = { STORE_NOTIFY_ASK_CARD: "STORE_ASK_CARD_TEMPLATE_TEXT", STORE_NOTIFY_ASK_COD: "STORE_ASK_COD_TEMPLATE_TEXT",
+  STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
   STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT", STORE_NOTIFY_CANCELLED: "STORE_CANCELLED_TEMPLATE_TEXT", UNPAID: "STORE_UNPAID_TEMPLATE_TEXT" };
 // Avisos por correo: título y cuándo sale cada uno.
 const EMAILS = [
@@ -22,7 +25,8 @@ const EMAILS = [
   ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
 ];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
-const EXAMPLE = { ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], CANCELLED: ["María", "W261221-C8102C99"], UNPAID: ["María", "Bolso Dama Angela, Billetera Edward", "https://fossilescorp.com/carrito"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
+const EXAMPLE = { ASK_CARD: ["María", "W261221-C8102C99", "Q 334.00"],
+  ASK_COD: ["María", "W261221-C8102C99", "Q 334.00", "11 calle 15-25 zona 3, Villa Nueva, Guatemala"], ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], CANCELLED: ["María", "W261221-C8102C99"], UNPAID: ["María", "Bolso Dama Angela, Billetera Edward", "https://fossilescorp.com/carrito"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
 const preview = (text, values) => (text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
 const STATUS = {
   APPROVED: ["Aprobada en Meta", "#15803d"],
@@ -75,7 +79,8 @@ function StoreNotices() {
   const dirty = KEYS.some((k) => form[k] !== saved[k]);
 
   const save = async () => {
-    if ((on("STORE_NOTIFY_ORDER") && !form.STORE_ORDER_TEMPLATE.trim()) || (on("STORE_NOTIFY_GUIDE") && !form.STORE_GUIDE_TEMPLATE.trim())) {
+    if ((on("STORE_NOTIFY_ASK_CARD") && !form.STORE_ASK_CARD_TEMPLATE.trim()) || (on("STORE_NOTIFY_ASK_COD") && !form.STORE_ASK_COD_TEMPLATE.trim())
+      || (on("STORE_NOTIFY_ORDER") && !form.STORE_ORDER_TEMPLATE.trim()) || (on("STORE_NOTIFY_GUIDE") && !form.STORE_GUIDE_TEMPLATE.trim())) {
       showError("Escribe el nombre de la plantilla aprobada en Meta.");
       return;
     }
@@ -174,6 +179,10 @@ function StoreNotices() {
       <div className="st-two">
         {row("STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "Recibimos tu pedido",
           "Al entrar el pedido. Variables: nombre, número de pedido y forma de pago.")}
+        {row("STORE_NOTIFY_ASK_CARD", "STORE_ASK_CARD_TEMPLATE", "Pedir el número de autorización (pago con tarjeta)",
+          "Al entrar un pedido pagado con tarjeta, en lugar de «Recibimos tu pedido». Lo que conteste el cliente aparece en el pedido por confirmar. Variables: nombre, número de pedido y total.")}
+        {row("STORE_NOTIFY_ASK_COD", "STORE_ASK_COD_TEMPLATE", "Pedir que confirme su dirección (contra entrega)",
+          "Al entrar un pedido contra entrega, en lugar de «Recibimos tu pedido». Variables: nombre, número de pedido, total y dirección.")}
         {row("STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "Tu pedido ha sido confirmado",
           "Cuando venta en línea confirma el pedido. Variables: nombre y número de pedido.")}
         {row("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino",
