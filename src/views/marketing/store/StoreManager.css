@@ -119,3 +119,26 @@
 
 /* Opiniones */
 .wa-center .st-stars { color: #c98a00; letter-spacing: 1px; }
+
+/* Ajustes y descuentos: una columna cómoda de leer, tarjetas con aire y avisos en filas */
+.wa-center .st-settings { max-width: 980px; display: flex; flex-direction: column; gap: 20px; }
+.wa-center .st-settings .wa-card { margin: 0; padding: 22px 24px; }
+.wa-center .st-settings .st-form { gap: 18px; }
+.wa-center .st-settings .st-two { gap: 18px 20px; }
+.wa-center .st-settings .wa-card h5 { margin-bottom: 4px; }
+.wa-center .st-settings .wa-switch-row + .wa-switch-row { padding-top: 16px; border-top: 1px solid var(--wa-line-soft); }
+.wa-center .sn-list { border: 1px solid var(--wa-line); border-radius: 12px; overflow: hidden; }
+.wa-center .sn-item + .sn-item { border-top: 1px solid var(--wa-line-soft); }
+.wa-center .sn-item.is-open { background: #fafbfc; }
+.wa-center .sn-head { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+.wa-center .sn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wa-center .sn-status { flex: none; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.wa-center .sn-manual { flex: none; width: 52px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--wa-muted); }
+.wa-center .sn-body { padding: 4px 16px 18px 82px; }
+.wa-center .sn-section { padding-top: 16px; border-top: 1px solid var(--wa-line-soft); }
+@media (max-width: 700px) {
+  .wa-center .sn-head { flex-wrap: wrap; }
+  .wa-center .sn-text { flex-basis: calc(100% - 70px); }
+  .wa-center .sn-body { padding-left: 16px; }
+  .wa-center .st-settings .wa-card { padding: 16px; }
+}

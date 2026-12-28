@@ -52,6 +52,7 @@ function StoreNotices() {
   const [busy, setBusy] = useState(false);
   const [templates, setTemplates] = useState(null);
   const [hasPassword, setHasPassword] = useState(false);
+  const [open, setOpen] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -127,7 +128,7 @@ function StoreNotices() {
     const canSend = t.status === "NO_EXISTE" || (exists && t.differs);
     return (
       <>
-        <label htmlFor={`sn-text-${flag}`} style={{ marginTop: 10 }}>Texto del mensaje (borrador)</label>
+        <label htmlFor={`sn-text-${flag}`} style={{ marginTop: 8 }}>Texto del mensaje (borrador)</label>
         <Input id={`sn-text-${flag}`} type="textarea" rows={5} value={draft} maxLength={1024} disabled={busy}
           onChange={(e) => setForm({ ...form, [textKey]: e.target.value })} />
         <span className="wa-hint">
@@ -155,106 +156,137 @@ function StoreNotices() {
     );
   };
 
-  const row = (flag, template, title, hint) => (
-    <div className="wa-field">
-      <label htmlFor={`sn-${flag}`}>
-        <input id={`sn-${flag}`} type="checkbox" checked={on(flag)} disabled={busy} style={{ marginRight: 8 }}
-          onChange={(e) => setForm({ ...form, [flag]: e.target.checked ? "true" : "false" })} />
-        {title}
-      </label>
-      <Input aria-label={`Plantilla de ${title}`} value={form[template]} maxLength={80} disabled={busy || !on(flag)}
-        onChange={(e) => setForm({ ...form, [template]: e.target.value.trim().toLowerCase() })} />
-      <span className="wa-hint">{hint}</span>
-      {metaState(flag, template)}
+  const toggle = (flag) => setForm({ ...form, [flag]: on(flag) ? "false" : "true" });
+
+  // Un aviso por fila: interruptor, cuándo sale y cómo está en Meta. «Editar» abre el nombre y el texto de la plantilla.
+  const notice = (flag, template, title, hint) => {
+    const t = (templates || []).find((x) => x.key === TEMPLATE_KEY[flag]);
+    const [label, color] = t ? (STATUS[t.status] || [t.status, "#6b7280"]) : [null, null];
+    const isOpen = open === flag;
+    return (
+      <div className={`sn-item ${isOpen ? "is-open" : ""}`} key={flag}>
+        <div className="sn-head">
+          {flag === "UNPAID"
+            ? <span className="sn-manual">Manual</span>
+            : <button type="button" className={`wa-switch ${on(flag) ? "is-on" : ""}`} aria-pressed={on(flag)} aria-label={title}
+                disabled={busy} onClick={() => toggle(flag)} />}
+          <div className="sn-text">
+            <span className="wa-label">{title}</span>
+            <span className="wa-hint">{hint}</span>
+          </div>
+          {label && <span className="sn-status" style={{ color }}>● {label}</span>}
+          <button type="button" className="wa-btn sm" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : flag)}>
+            {isOpen ? "Cerrar" : "Editar"}
+          </button>
+        </div>
+        {isOpen && (
+          <div className="sn-body">
+            <div className="wa-field">
+              <label htmlFor={`sn-name-${flag}`}>Nombre de la plantilla en Meta</label>
+              <Input id={`sn-name-${flag}`} value={form[template]} maxLength={80} disabled={busy}
+                onChange={(e) => setForm({ ...form, [template]: e.target.value.trim().toLowerCase() })} />
+              {metaState(flag, template)}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const saveBar = (
+    <div className="st-actions">
+      <button type="button" className="wa-btn primary" disabled={busy || !dirty} onClick={save}>Guardar avisos</button>
+      <button type="button" className="wa-btn" disabled={busy} onClick={load}>Actualizar estado</button>
+      {dirty && <span className="wa-hint">Hay cambios sin guardar.</span>}
     </div>
   );
 
   return (
-    <div className="wa-card st-form">
-      <strong>Avisos por WhatsApp al cliente</strong>
-      <div className="wa-hint">
-        Mensajes automáticos a quien compra en la página. Escribe el texto y guárdalo: queda como borrador en Core y no va a
-        Meta hasta que lo envíes a aprobación. Enciende el aviso cuando la plantilla ya esté aprobada.
-      </div>
-      <div className="st-two">
-        {row("STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "Recibimos tu pedido",
-          "Al entrar el pedido. Variables: nombre, número de pedido y forma de pago.")}
-        {row("STORE_NOTIFY_ASK_CARD", "STORE_ASK_CARD_TEMPLATE", "Pedir el número de autorización (pago con tarjeta)",
-          "Al entrar un pedido pagado con tarjeta, en lugar de «Recibimos tu pedido». Lo que conteste el cliente aparece en el pedido por confirmar. Variables: nombre, número de pedido y total.")}
-        {row("STORE_NOTIFY_ASK_COD", "STORE_ASK_COD_TEMPLATE", "Pedir que confirme su dirección (contra entrega)",
-          "Al entrar un pedido contra entrega, en lugar de «Recibimos tu pedido». Variables: nombre, número de pedido, total y dirección.")}
-        {row("STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "Tu pedido ha sido confirmado",
-          "Cuando venta en línea confirma el pedido. Variables: nombre y número de pedido.")}
-        {row("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino",
-          "Cuando el pedido ya tiene guía. Variables: nombre, número de pedido, transporte y guía.")}
-        {row("STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "Tu pedido fue cancelado",
-          "Al descartar un pedido por confirmar, o al cancelar o anular su venta. Variables: nombre y número de pedido.")}
-        <div className="wa-field">
-          <label htmlFor="sn-UNPAID">Dejaste tu pedido sin terminar</label>
-          <Input id="sn-UNPAID" value={form.STORE_UNPAID_TEMPLATE} maxLength={80} disabled={busy}
-            onChange={(e) => setForm({ ...form, STORE_UNPAID_TEMPLATE: e.target.value.trim().toLowerCase() })} />
-          <span className="wa-hint">
-            No sale sola: la envía venta en línea con el botón de la pestaña Sin terminar. Meta la revisa como plantilla de
-            marketing. Variables: nombre, productos y enlace para terminar el pedido.
-          </span>
-          {metaState("UNPAID", "STORE_UNPAID_TEMPLATE")}
-        </div>
-      </div>
-      <strong style={{ display: "block", marginTop: 16 }}>Avisos por correo al cliente</strong>
-      <div className="wa-hint">
-        Salen por el buzón de la tienda (abajo), aparte del correo de avisos internos de Core, y solo si el cliente
-        escribió su correo al comprar. Cada envío queda en la pestaña Correos.
-      </div>
-      <div className="st-two">
-        {EMAILS.map(([flag, title, hint]) => (
-          <div className="wa-field" key={flag}>
-            <label htmlFor={`sn-${flag}`}>
-              <input id={`sn-${flag}`} type="checkbox" checked={on(flag)} disabled={busy} style={{ marginRight: 8 }}
-                onChange={(e) => setForm({ ...form, [flag]: e.target.checked ? "true" : "false" })} />
-              {title}
-            </label>
-            <span className="wa-hint">{hint}</span>
+    <>
+      <div className="wa-card st-form">
+        <div>
+          <h5>Avisos por WhatsApp al cliente</h5>
+          <div className="wa-hint">
+            Mensajes automáticos a quien compra en la página. Con «Editar» escribes el texto y lo guardas como borrador; no va a
+            Meta hasta que lo envíes a aprobación. Enciende el aviso cuando la plantilla ya esté aprobada.
           </div>
-        ))}
+        </div>
+        <div className="sn-list">
+          {notice("STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "Recibimos tu pedido", "Al entrar el pedido.")}
+          {notice("STORE_NOTIFY_ASK_CARD", "STORE_ASK_CARD_TEMPLATE", "Pedir el número de autorización",
+            "Al entrar un pedido pagado con tarjeta, en lugar de «Recibimos tu pedido». La respuesta aparece en el pedido por confirmar.")}
+          {notice("STORE_NOTIFY_ASK_COD", "STORE_ASK_COD_TEMPLATE", "Pedir que confirme su dirección",
+            "Al entrar un pedido contra entrega, en lugar de «Recibimos tu pedido».")}
+          {notice("STORE_NOTIFY_CONFIRMED", "STORE_CONFIRMED_TEMPLATE", "Tu pedido ha sido confirmado", "Cuando venta en línea confirma el pedido.")}
+          {notice("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino", "Cuando el pedido ya tiene guía.")}
+          {notice("STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "Tu pedido fue cancelado",
+            "Al descartar un pedido por confirmar, o al cancelar o anular su venta.")}
+          {notice("UNPAID", "STORE_UNPAID_TEMPLATE", "Dejaste tu pedido sin terminar",
+            "No sale sola: la envía venta en línea desde la pestaña Sin terminar. Meta la revisa como plantilla de marketing.")}
+        </div>
+        {saveBar}
       </div>
-      <strong style={{ display: "block", marginTop: 16 }}>Buzón de salida de la tienda</strong>
-      <div className="wa-hint">
-        El buzón desde el que salen esos correos, por ejemplo pedidos@fossilescorp.com. Los datos los da quien aloja el correo.
+
+      <div className="wa-card st-form">
+        <div>
+          <h5>Avisos por correo al cliente</h5>
+          <div className="wa-hint">
+            Salen por el buzón de la tienda, aparte del correo de avisos internos de Core, y solo si el cliente escribió su
+            correo al comprar. Cada envío queda en la pestaña Correos.
+          </div>
+        </div>
+        <div className="sn-list">
+          {EMAILS.map(([flag, title, hint]) => (
+            <div className="sn-item" key={flag}>
+              <div className="sn-head">
+                <button type="button" className={`wa-switch ${on(flag) ? "is-on" : ""}`} aria-pressed={on(flag)} aria-label={title}
+                  disabled={busy} onClick={() => toggle(flag)} />
+                <div className="sn-text">
+                  <span className="wa-label">{title}</span>
+                  <span className="wa-hint">{hint}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="sn-section">
+          <span className="wa-label">Buzón de salida de la tienda</span>
+          <div className="wa-hint">
+            El buzón desde el que salen esos correos, por ejemplo pedidos@fossilescorp.com. Los datos los da quien aloja el correo.
+          </div>
+        </div>
+        <div className="st-two">
+          <div className="wa-field">
+            <label htmlFor="sn-smtp-user">Correo del buzón</label>
+            <Input id="sn-smtp-user" type="email" value={form.STORE_SMTP_USER} maxLength={120} disabled={busy} placeholder="pedidos@fossilescorp.com"
+              onChange={(e) => setForm({ ...form, STORE_SMTP_USER: e.target.value.trim() })} />
+          </div>
+          <div className="wa-field">
+            <label htmlFor="sn-smtp-pass">Contraseña del buzón</label>
+            <Input id="sn-smtp-pass" type="password" autoComplete="new-password" value={form.STORE_SMTP_PASSWORD} maxLength={200} disabled={busy}
+              placeholder={hasPassword ? "Ya guardada. Escribe solo para cambiarla" : ""}
+              onChange={(e) => setForm({ ...form, STORE_SMTP_PASSWORD: e.target.value })} />
+          </div>
+          <div className="wa-field">
+            <label htmlFor="sn-smtp-host">Servidor de salida (SMTP)</label>
+            <Input id="sn-smtp-host" value={form.STORE_SMTP_HOST} maxLength={120} disabled={busy} placeholder="smtp.bizmail.yahoo.com"
+              onChange={(e) => setForm({ ...form, STORE_SMTP_HOST: e.target.value.trim() })} />
+          </div>
+          <div className="wa-field">
+            <label htmlFor="sn-smtp-port">Puerto</label>
+            <Input id="sn-smtp-port" value={form.STORE_SMTP_PORT} maxLength={5} disabled={busy} placeholder="465"
+              onChange={(e) => setForm({ ...form, STORE_SMTP_PORT: e.target.value.replace(/\D/g, "") })} />
+            <span className="wa-hint">465 usa SSL; cualquier otro (587) usa STARTTLS.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="sn-smtp-name">Nombre que ve el cliente</label>
+            <Input id="sn-smtp-name" value={form.STORE_SMTP_FROM_NAME} maxLength={60} disabled={busy} placeholder="Fossiles"
+              onChange={(e) => setForm({ ...form, STORE_SMTP_FROM_NAME: e.target.value })} />
+          </div>
+        </div>
+        {saveBar}
       </div>
-      <div className="st-two">
-        <div className="wa-field">
-          <label htmlFor="sn-smtp-user">Correo del buzón</label>
-          <Input id="sn-smtp-user" type="email" value={form.STORE_SMTP_USER} maxLength={120} disabled={busy} placeholder="pedidos@fossilescorp.com"
-            onChange={(e) => setForm({ ...form, STORE_SMTP_USER: e.target.value.trim() })} />
-        </div>
-        <div className="wa-field">
-          <label htmlFor="sn-smtp-pass">Contraseña del buzón</label>
-          <Input id="sn-smtp-pass" type="password" autoComplete="new-password" value={form.STORE_SMTP_PASSWORD} maxLength={200} disabled={busy}
-            placeholder={hasPassword ? "Ya guardada. Escribe solo para cambiarla" : ""}
-            onChange={(e) => setForm({ ...form, STORE_SMTP_PASSWORD: e.target.value })} />
-        </div>
-        <div className="wa-field">
-          <label htmlFor="sn-smtp-host">Servidor de salida (SMTP)</label>
-          <Input id="sn-smtp-host" value={form.STORE_SMTP_HOST} maxLength={120} disabled={busy} placeholder="smtp.bizmail.yahoo.com"
-            onChange={(e) => setForm({ ...form, STORE_SMTP_HOST: e.target.value.trim() })} />
-        </div>
-        <div className="wa-field">
-          <label htmlFor="sn-smtp-port">Puerto</label>
-          <Input id="sn-smtp-port" value={form.STORE_SMTP_PORT} maxLength={5} disabled={busy} placeholder="465"
-            onChange={(e) => setForm({ ...form, STORE_SMTP_PORT: e.target.value.replace(/\D/g, "") })} />
-          <span className="wa-hint">465 usa SSL; cualquier otro (587) usa STARTTLS.</span>
-        </div>
-        <div className="wa-field">
-          <label htmlFor="sn-smtp-name">Nombre que ve el cliente</label>
-          <Input id="sn-smtp-name" value={form.STORE_SMTP_FROM_NAME} maxLength={60} disabled={busy} placeholder="Fossiles"
-            onChange={(e) => setForm({ ...form, STORE_SMTP_FROM_NAME: e.target.value })} />
-        </div>
-      </div>
-      <div className="st-actions">
-        <button type="button" className="wa-btn primary" disabled={busy || !dirty} onClick={save}>Guardar avisos</button>
-        <button type="button" className="wa-btn" disabled={busy} onClick={load}>Actualizar estado</button>
-      </div>
-    </div>
+    </>
   );
 }
 

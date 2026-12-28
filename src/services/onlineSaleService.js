@@ -626,6 +626,10 @@ export const getStoreOrdersToConfirm = () => storeOrderRequest('', {}, 'No se pu
 export const confirmStoreOrder = (id, authorization) =>
   storeOrderRequest(`/${id}/confirm`, { method: 'POST', body: JSON.stringify({ authorization }) }, 'No se pudo confirmar el pedido.');
 
+/** El bot le escribe al cliente pidiendo la autorización (tarjeta) o que confirme su dirección (contra entrega). */
+export const askStoreOrder = (id) =>
+  storeOrderRequest(`/${id}/ask`, { method: 'POST' }, 'No se pudo mandar el mensaje.');
+
 export const discardStoreOrder = (id, reason) =>
   storeOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
 

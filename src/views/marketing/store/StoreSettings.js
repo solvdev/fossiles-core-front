@@ -71,8 +71,9 @@ function StoreSettings({ onDiscounted }) {
   const sections = CATEGORIES[discount.department][1];
 
   return (
-    <>
-      <div className="wa-card st-form mb-3">
+    <div className="st-settings">
+      <div className="wa-card st-form">
+        <h5>Carrito y formas de pago</h5>
         <div className="wa-switch-row">
           <div>
             <span className="wa-label">Carrito {cartOn ? "encendido" : "apagado"}</span>
@@ -94,8 +95,8 @@ function StoreSettings({ onDiscounted }) {
         </div>
       </div>
 
-      <div className="wa-card st-form mb-3">
-        <strong>Envío y textos</strong>
+      <div className="wa-card st-form">
+        <h5>Envío y textos</h5>
         <div className="st-two">
           <div className="wa-field">
             <label htmlFor="se-ship">Costo de envío (Q)</label>
@@ -131,48 +132,7 @@ function StoreSettings({ onDiscounted }) {
       </div>
 
       <div className="wa-card st-form">
-        <strong>Medición de visitas y ventas</strong>
-        <div className="wa-hint">
-          Con estos códigos la página le avisa a Google y a Meta qué se ve, qué se agrega al carrito y qué se compra. Nunca en la pantalla
-          donde se escribe la tarjeta, y nunca con el nombre, teléfono o dirección del cliente. Vacío = apagado.
-        </div>
-        <div className="st-two">
-          <div className="wa-field">
-            <label htmlFor="se-ga">Google Analytics</label>
-            <Input id="se-ga" value={form.GA_ID || ""} maxLength={16} disabled={busy} placeholder="G-AB12CD34EF"
-              onChange={(e) => setForm({ ...form, GA_ID: e.target.value.trim().toUpperCase() })} />
-            <span className="wa-hint">El «ID de medición», empieza con G-.</span>
-          </div>
-          <div className="wa-field">
-            <label htmlFor="se-pixel">Píxel de Meta (Facebook e Instagram)</label>
-            <Input id="se-pixel" value={form.META_PIXEL_ID || ""} maxLength={20} disabled={busy} placeholder="123456789012345"
-              onChange={(e) => setForm({ ...form, META_PIXEL_ID: e.target.value.replace(/\D/g, "") })} />
-            <span className="wa-hint">Solo el número del píxel.</span>
-          </div>
-          <div className="wa-field">
-            <label htmlFor="se-ga-property">ID de la propiedad de Analytics (para el dashboard)</label>
-            <Input id="se-ga-property" value={form.GA_PROPERTY_ID || ""} maxLength={15} disabled={busy} placeholder="123456789"
-              onChange={(e) => setForm({ ...form, GA_PROPERTY_ID: e.target.value.replace(/\D/g, "") })} />
-            <span className="wa-hint">
-              Solo números; está en Analytics &gt; Administrar &gt; Detalles de la propiedad. Con esto Core lee las visitas y las
-              muestra en Dashboard de ventas &gt; Online. No cambia nada en la página.
-            </span>
-          </div>
-        </div>
-        <div className="st-actions">
-          <button type="button" className="wa-btn primary"
-            disabled={busy || ((form.GA_ID || "") === (saved.GA_ID || "") && (form.META_PIXEL_ID || "") === (saved.META_PIXEL_ID || "")
-              && (form.GA_PROPERTY_ID || "") === (saved.GA_PROPERTY_ID || ""))}
-            onClick={() => save({ GA_ID: form.GA_ID || "", META_PIXEL_ID: form.META_PIXEL_ID || "", GA_PROPERTY_ID: form.GA_PROPERTY_ID || "" })}>
-            Guardar códigos
-          </button>
-        </div>
-      </div>
-
-      <StoreNotices />
-
-      <div className="wa-card st-form">
-        <strong>Descuento web</strong>
+        <h5>Descuento web</h5>
         <div className="wa-hint">Solo cambia el precio en la página, no en kioscos. Cada producto también lo tiene en su ficha. 0 = quitar.</div>
         <div className="st-two">
           <div className="wa-field">
@@ -216,7 +176,48 @@ function StoreSettings({ onDiscounted }) {
           </button>
         </div>
       </div>
-    </>
+
+      <StoreNotices />
+
+      <div className="wa-card st-form">
+        <h5>Medición de visitas y ventas</h5>
+        <div className="wa-hint">
+          Con estos códigos la página le avisa a Google y a Meta qué se ve, qué se agrega al carrito y qué se compra. Nunca en la pantalla
+          donde se escribe la tarjeta, y nunca con el nombre, teléfono o dirección del cliente. Vacío = apagado.
+        </div>
+        <div className="st-two">
+          <div className="wa-field">
+            <label htmlFor="se-ga">Google Analytics</label>
+            <Input id="se-ga" value={form.GA_ID || ""} maxLength={16} disabled={busy} placeholder="G-AB12CD34EF"
+              onChange={(e) => setForm({ ...form, GA_ID: e.target.value.trim().toUpperCase() })} />
+            <span className="wa-hint">El «ID de medición», empieza con G-.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="se-pixel">Píxel de Meta (Facebook e Instagram)</label>
+            <Input id="se-pixel" value={form.META_PIXEL_ID || ""} maxLength={20} disabled={busy} placeholder="123456789012345"
+              onChange={(e) => setForm({ ...form, META_PIXEL_ID: e.target.value.replace(/\D/g, "") })} />
+            <span className="wa-hint">Solo el número del píxel.</span>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="se-ga-property">ID de la propiedad de Analytics (para el dashboard)</label>
+            <Input id="se-ga-property" value={form.GA_PROPERTY_ID || ""} maxLength={15} disabled={busy} placeholder="123456789"
+              onChange={(e) => setForm({ ...form, GA_PROPERTY_ID: e.target.value.replace(/\D/g, "") })} />
+            <span className="wa-hint">
+              Solo números; está en Analytics &gt; Administrar &gt; Detalles de la propiedad. Con esto Core lee las visitas y las
+              muestra en Dashboard de ventas &gt; Online. No cambia nada en la página.
+            </span>
+          </div>
+        </div>
+        <div className="st-actions">
+          <button type="button" className="wa-btn primary"
+            disabled={busy || ((form.GA_ID || "") === (saved.GA_ID || "") && (form.META_PIXEL_ID || "") === (saved.META_PIXEL_ID || "")
+              && (form.GA_PROPERTY_ID || "") === (saved.GA_PROPERTY_ID || ""))}
+            onClick={() => save({ GA_ID: form.GA_ID || "", META_PIXEL_ID: form.META_PIXEL_ID || "", GA_PROPERTY_ID: form.GA_PROPERTY_ID || "" })}>
+            Guardar códigos
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
