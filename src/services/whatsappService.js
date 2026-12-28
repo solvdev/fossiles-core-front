@@ -111,6 +111,12 @@ export const processWaQueue = () => send("POST", "/queue/process", undefined, "N
 
 // Conversaciones
 export const getWaConversations = (params) => get("/conversations", params, "No se pudieron cargar las conversaciones.");
+/** Contadores de las pestañas de la bandeja: { pending, bot, advisor }. */
+export const getWaConversationCounts = () => get("/conversations/counts", {}, "No se pudieron cargar los contadores.");
+/** Etiquetas del chat: las fijas del sistema y las que creó el equipo ({ id, tag, name, color, fixed }). */
+export const getWaChatLabels = () => get("/chat-labels", {}, "No se pudieron cargar las etiquetas.");
+export const saveWaChatLabel = (body) => send("PUT", "/chat-labels", body, "No se pudo guardar la etiqueta.");
+export const deleteWaChatLabel = (id) => send("DELETE", `/chat-labels/${id}`, null, "No se pudo borrar la etiqueta.");
 export const getWaThread = (contactId) => get(`/conversations/${contactId}`, {}, "No se pudo cargar la conversación.");
 export const replyWaThread = (contactId, text) =>
   send("POST", `/conversations/${contactId}/reply`, { text }, "No se pudo enviar el mensaje.");
