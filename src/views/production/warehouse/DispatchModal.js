@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
 import {
-  Button, FormGroup, Input, Label, Modal, ModalBody, ModalFooter, ModalHeader, Spinner,
+  Alert, Button, FormGroup, Input, Label, Modal, ModalBody, ModalFooter, ModalHeader, Spinner,
 } from "reactstrap";
 import { showError, showWarning } from "utils/notificationHelper";
 
 const CARRIERS_WITH_GUIDE = ["FORZA_DELIVERY", "GUATEX"];
+// El servidor no deja enviar lo que producción no ha terminado; si bodega lo surte de stock, lo dice en
+// el mensaje y hay que confirmarlo aparte.
+const FROM_STOCK_HINT = "Surtir de stock";
 
 const DispatchModal = ({
   isOpen,
@@ -16,8 +19,10 @@ const DispatchModal = ({
 }) => {
   const [dispatchData, setDispatchData] = useState({ guideNumber: "", shippingCarrier: "" });
   const [dispatching, setDispatching] = useState(false);
+  const [notProduced, setNotProduced] = useState("");
 
   useEffect(() => {
+    setNotProduced("");
     if (sale) {
       setDispatchData({
         guideNumber: sale.guideNumber || "",
@@ -26,15 +31,25 @@ const DispatchModal = ({
     }
   }, [sale]);
 
-  const handleDispatch = async () => {
+  const handleDispatch = async (fromStock = false) => {
     setDispatching(true);
     try {
-      const result = await dispatchCustomerShipment(productionOrderId, sale.onlineSaleId, dispatchData);
+      const result = await dispatchCustomerShipment(
+        productionOrderId,
+        sale.onlineSaleId,
+        fromStock ? { ...dispatchData, fromStock: "true" } : dispatchData
+      );
+      setNotProduced("");
       // El despacho sale igual; el servidor avisa si falta la guía de Forza o Guatex.
       if (result?.warning) showWarning(result.warning);
       if (onSuccess) await onSuccess();
     } catch (err) {
-      showError(err.message || "Error al despachar envío");
+      const message = err.message || "Error al despachar envío";
+      if (!fromStock && message.includes(FROM_STOCK_HINT)) {
+        setNotProduced(message);
+      } else {
+        showError(message);
+      }
     } finally {
       setDispatching(false);
     }
@@ -83,12 +98,27 @@ const DispatchModal = ({
             </small>
           )}
         </FormGroup>
+        {notProduced && (
+          <Alert color="warning" className="mb-0">
+            <strong>Esta pieza todavía no se ha producido.</strong>
+            <div>{notProduced}</div>
+            <div className="mt-2">
+              Si la surte de stock, sale de la existencia de bodega y producción ya no la hará.
+            </div>
+          </Alert>
+        )}
       </ModalBody>
       <ModalFooter>
         <Button color="secondary" onClick={onClose}>Cancelar</Button>
-        <Button color="success" onClick={handleDispatch} disabled={dispatching}>
-          {dispatching ? <Spinner size="sm" /> : "Confirmar despacho"}
-        </Button>
+        {notProduced ? (
+          <Button color="warning" onClick={() => handleDispatch(true)} disabled={dispatching}>
+            {dispatching ? <Spinner size="sm" /> : "Surtir de stock y enviar"}
+          </Button>
+        ) : (
+          <Button color="success" onClick={() => handleDispatch(false)} disabled={dispatching}>
+            {dispatching ? <Spinner size="sm" /> : "Confirmar despacho"}
+          </Button>
+        )}
       </ModalFooter>
     </Modal>
   );

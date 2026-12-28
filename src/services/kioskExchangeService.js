@@ -116,6 +116,18 @@ export const rejectKioskExchange = async (slipId, kioskLocationId, reason) => {
   return parseJson(response, "No se pudo rechazar el cambio.");
 };
 
+export const voidKioskExchange = async (slipId, kioskLocationId, reason) => {
+  const response = await fetch(
+    `${API_URL}/kiosk-pos/exchanges/${slipId}/void${toQuery({ kioskLocationId })}`,
+    {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ reason }),
+    }
+  );
+  return parseJson(response, "No se pudo anular la boleta de cambio.");
+};
+
 export const reintegrateKioskReturn = async (slipId, kioskLocationId) => {
   const response = await fetch(
     `${API_URL}/kiosk-pos/exchanges/${slipId}/reintegrate${toQuery({ kioskLocationId })}`,

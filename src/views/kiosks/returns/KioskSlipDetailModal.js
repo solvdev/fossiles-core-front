@@ -17,6 +17,7 @@ export const SLIP_STATUS_LABELS = {
   REINTEGRATED: "Reintegrado a bodega",
   COMPLETED: "Completado",
   REJECTED: "Rechazado",
+  VOID: "Anulado",
 };
 
 const STATUS_BANNER = {
@@ -35,6 +36,11 @@ const STATUS_BANNER = {
   REINTEGRATED: { tone: "ok", title: "Reintegrado a bodega", body: "" },
   COMPLETED: { tone: "ok", title: "Completado", body: "" },
   REJECTED: { tone: "danger", title: "Rechazado", body: "" },
+  VOID: {
+    tone: "muted",
+    title: "Anulado",
+    body: "Se deshizo el movimiento de inventario y el número de boleta quedó libre para registrarla de nuevo.",
+  },
 };
 
 /** Línea a entregar: true si el stock informado del kiosko no alcanza. */
@@ -196,16 +202,21 @@ function KioskSlipDetailModal({
   canReintegrate,
   onAuthorize,
   onReject,
+  onVoid,
   onReintegrate,
   onPrint,
 }) {
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [voiding, setVoiding] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
 
   useEffect(() => {
     setRejecting(false);
     setRejectReason("");
+    setVoiding(false);
+    setVoidReason("");
     setBusy(false);
   }, [slip?.id, isOpen]);
 
@@ -252,6 +263,14 @@ function KioskSlipDetailModal({
     void run(() => onReject(slip, rejectReason.trim()));
   };
 
+  // El back decide quién puede anular (solo administradores) con canVoid.
+  const canVoid = Boolean(slip?.canVoid) && typeof onVoid === "function";
+
+  const handleConfirmVoid = () => {
+    if (!voidReason.trim()) return;
+    void run(() => onVoid(slip, voidReason.trim()));
+  };
+
   const handleReintegrate = () => {
     if (!window.confirm(`¿Reintegrar la devolución ${slip.slipNumber} a bodega?`)) return;
     void run(() => onReintegrate(slip));
@@ -292,6 +311,14 @@ function KioskSlipDetailModal({
                       <strong>Motivo:</strong> {slip.rejectionReason || "—"}
                       {slip.authorizedByName && (
                         <> · por {slip.authorizedByName}{slip.authorizedAt ? ` (${formatDateTimeGt(slip.authorizedAt)})` : ""}</>
+                      )}
+                    </div>
+                  )}
+                  {status === "VOID" && (
+                    <div style={{ fontSize: 13, color: "#444", marginTop: 2 }}>
+                      <strong>Motivo:</strong> {slip.voidReason || "—"}
+                      {slip.voidedByName && (
+                        <> · por {slip.voidedByName}{slip.voidedAt ? ` (${formatDateTimeGt(slip.voidedAt)})` : ""}</>
                       )}
                     </div>
                   )}
@@ -383,6 +410,24 @@ function KioskSlipDetailModal({
                 />
               </div>
             )}
+
+            {voiding && (
+              <div className="mt-3" style={{ padding: 12, borderRadius: 8, background: "#fdeaea", border: "1px solid #f4bcbc" }}>
+                <div style={{ fontWeight: 700, color: "#b42323", marginBottom: 4 }}>Motivo de la anulación *</div>
+                <div style={{ fontSize: 12.5, color: "#444", marginBottom: 6 }}>
+                  Se deshace el inventario del cambio (lo que ingresó vuelve a salir y lo entregado regresa al
+                  kiosko) y el número de boleta queda libre para registrarla de nuevo.
+                </div>
+                <Input
+                  type="textarea"
+                  rows={3}
+                  autoFocus
+                  value={voidReason}
+                  onChange={(e) => setVoidReason(e.target.value)}
+                  placeholder="Indica por qué se anula la boleta"
+                />
+              </div>
+            )}
           </>
         )}
       </ModalBody>
@@ -417,7 +462,22 @@ function KioskSlipDetailModal({
             {busy ? <Spinner size="sm" /> : "Reintegrar a bodega"}
           </Button>
         )}
-        {!rejecting && (
+        {slip && canVoid && !voiding && (
+          <Button color="danger" outline onClick={() => setVoiding(true)} disabled={busy}>
+            Anular boleta
+          </Button>
+        )}
+        {slip && canVoid && voiding && (
+          <>
+            <Button color="secondary" outline onClick={() => setVoiding(false)} disabled={busy}>
+              Volver
+            </Button>
+            <Button color="danger" onClick={handleConfirmVoid} disabled={busy || !voidReason.trim()}>
+              {busy ? <Spinner size="sm" /> : "Confirmar anulación"}
+            </Button>
+          </>
+        )}
+        {!rejecting && !voiding && (
           <Button color="secondary" onClick={onClose} disabled={busy}>Cerrar</Button>
         )}
       </ModalFooter>
