@@ -743,8 +743,8 @@ function WaConversationsTab({ onChange }) {
           <div className="wa-inbox-tabs" role="tablist" aria-label="Quién tiene el chat">
             {TABS.map((t) => (
               <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
-                className={`wa-inbox-tab ${tab === t.key ? "is-on" : ""} ${t.key === "POR_ATENDER" ? "alert" : ""}`} onClick={() => setTab(t.key)}>
-                {t.text}
+                className={`wa-inbox-tab ${tab === t.key ? "is-on" : ""} ${t.key === "POR_ATENDER" ? "is-urgent" : ""}`} onClick={() => setTab(t.key)}>
+                <span className="t">{t.text}</span>
                 {t.count && counts[t.count] != null && <span className="n">{counts[t.count]}</span>}
               </button>
             ))}
@@ -776,7 +776,7 @@ function WaConversationsTab({ onChange }) {
             </div>
           )}
           <div className="wa-inbox-foot">
-            <span>{visible.length} {visible.length === 1 ? "chat" : "chats"}{list.length >= 300 ? " · se muestran los 300 más recientes" : ""}</span>
+            <span>{visible.length} {visible.length === 1 ? "chat" : "chats"}{list.length >= 300 ? " · los 300 más recientes" : ""}</span>
             {tab !== "BLOQUEADOS" && <button type="button" className="wa-link" onClick={() => setTab("BLOQUEADOS")}>Ver bloqueados</button>}
           </div>
         </div>
