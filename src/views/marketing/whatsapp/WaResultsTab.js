@@ -30,6 +30,14 @@ const dayLabel = (v) => {
   return `${d}/${m}`;
 };
 
+/** Vistas de Resultados: cada una responde una pregunta y la mira una persona distinta. */
+const VIEWS = [
+  { key: "GENERAL", label: "General" },
+  { key: "REMARKETING", label: "Remarketing" },
+  { key: "CHAT", label: "Chat y venta en línea" },
+  { key: "KIOSCOS", label: "Kioscos" },
+];
+
 /** Rangos rápidos de fechas. */
 const PRESETS = [
   { key: "7", label: "7 días" },
@@ -155,6 +163,7 @@ function WaResultsTab() {
   const [loading, setLoading] = useState(false);
   const [sel, setSel] = useState(null);
   const [salesFilter, setSalesFilter] = useState("ALL");
+  const [view, setView] = useState("GENERAL");
 
   const lastDays = useRef("");
   const load = useCallback(async (f) => {
@@ -242,6 +251,15 @@ function WaResultsTab() {
   const cost = health && health.pricesSet ? Number(health.cost_usd || 0) : null;
   const perUsd = cost !== null && cost > 0 ? Number(t.amount || 0) / cost : null;
 
+  // Ventas ligadas por día (los cuatro orígenes que se atribuyen), sobre los mismos días de la gráfica de mensajes.
+  const LINKED = ["REMARKETING", "CHAT", "WEB", "ANUNCIO"];
+  const byDay = {};
+  (data?.byOrigin?.daily || []).filter((r) => LINKED.includes(r.origin)).forEach((r) => {
+    const k = String(r.day).slice(0, 10);
+    byDay[k] = (byDay[k] || 0) + Number(r.amount || 0);
+  });
+  const linkedDaily = daily.map((r) => ({ day: r.day, amount: byDay[String(r.day).slice(0, 10)] || 0 }));
+
   return (
     <div className="wa-res">
       <div className="wa-card wa-res-toolbar">
@@ -290,7 +308,14 @@ function WaResultsTab() {
         <div className="wa-empty"><Spinner size="sm" /></div>
       ) : (
         <div className={loading ? "wa-res-body is-loading" : "wa-res-body"}>
-          {(health || coverage) && (
+          <div className="wa-seg wa-res-views" role="group" aria-label="Vistas de resultados">
+            {VIEWS.map((v) => (
+              <button key={v.key} type="button" className={view === v.key ? "is-on" : ""} aria-pressed={view === v.key}
+                onClick={() => setView(v.key)}>{v.label}</button>
+            ))}
+          </div>
+
+          {view === "KIOSCOS" && (health || coverage) && (
             <>
               <Section n="1" title="¿Está saliendo bien el envío?"
                 hint="Sin celular en la venta no sale ningún mensaje: es lo primero que hay que cuidar en caja." />
@@ -405,10 +430,21 @@ function WaResultsTab() {
             </>
           )}
 
-          <WaResultsByOrigin d={data.byOrigin} days={days} baseline={base} msgCostUsd={cost}
-            aiCostUsd={ai.ready !== false ? Number(aiT.cost_usd || 0) : 0} />
+          {view !== "KIOSCOS" && (
+            <WaResultsByOrigin d={data.byOrigin} days={days} baseline={base} msgCostUsd={cost} view={view} onView={setView}
+              aiCostUsd={ai.ready !== false ? Number(aiT.cost_usd || 0) : 0}
+              kiosk={covSales > 0 ? { sales: covSales, withPhone: covPhone } : null}
+              charts={daily.length > 0 && (
+                <div className="wa-card"><div className="wa-res-charts">
+                  <DayBars title="Mensajes enviados por día" rows={daily} valueOf={(r) => r.messages} format={num} tone="read"
+                    summary={`${num(daily.reduce((a, r) => a + Number(r.messages || 0), 0))} en el periodo`} />
+                  <DayBars title="Ventas ligadas por día" rows={linkedDaily} valueOf={(r) => r.amount} format={q} tone="ok"
+                    summary={q(linkedDaily.reduce((a, r) => a + Number(r.amount || 0), 0))} />
+                </div></div>
+              )} />
+          )}
 
-          {Number(chatT.sales) > 0 && (
+          {view === "CHAT" && Number(chatT.sales) > 0 && (
             <div className="wa-card flush">
               <div className="wa-card-head">
                 <div>
@@ -433,7 +469,7 @@ function WaResultsTab() {
             </div>
           )}
 
-          {showCodes && (
+          {view === "REMARKETING" && showCodes && (
             <div className="wa-card flush">
               <div className="wa-card-head">
                 <div>
@@ -496,11 +532,15 @@ function WaResultsTab() {
             </div>
           )}
 
-          <Section n="6" title="¿Quién compra en los kioscos?"
-            hint="Sexo y edad de quien pagó, según lo que se anota en caja. Son todas las ventas de kiosco, hayan recibido mensaje o no." />
-          <WaBuyersProfile from={filters.from} to={filters.to} includeTest={filters.includeTest} />
+          {view === "KIOSCOS" && (
+            <>
+              <Section n="2" title="¿Quién compra en los kioscos?"
+                hint="Sexo y edad de quien pagó, según lo que se anota en caja. Son todas las ventas de kiosco, hayan recibido mensaje o no." />
+              <WaBuyersProfile from={filters.from} to={filters.to} includeTest={filters.includeTest} />
+            </>
+          )}
 
-          {showBot && (
+          {view === "CHAT" && showBot && (
             <details className="wa-card flush wa-res-more">
               <summary>
                 <span className="wa-card-title">Chatbot e IA</span>
