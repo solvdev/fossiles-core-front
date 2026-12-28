@@ -24,11 +24,48 @@ const waLink = (order) => {
   return `https://wa.me/${digits.length === 8 ? `502${digits}` : digits}?text=${encodeURIComponent(text)}`;
 };
 
+const WA_STATUS = {
+  EN_COLA: "por salir", ENVIADO: "enviado", ENTREGADO: "entregado", LEIDO: "leído",
+  FALLIDO: "no se pudo entregar", OMITIDO: "no se envió", CANCELADO: "no se envió",
+};
+
+/** Lo que el bot ya le escribió al cliente por WhatsApp y lo que contestó. Sin mensaje del bot no se muestra nada. */
+function WhatsAppReply({ order }) {
+  if (!order.waStatus) return null;
+  const failed = ["FALLIDO", "OMITIDO", "CANCELADO"].includes(order.waStatus);
+  const replies = order.waReplies || [];
+  const asked = order.waAsked
+    ? (order.paid ? "El bot le pidió el número de autorización" : "El bot le pidió confirmar su dirección")
+    : "El bot le avisó que recibimos su pedido";
+  return (
+    <div className={`bo-wa ${failed ? "bad" : ""}`}>
+      <div className="bo-wa-head">WhatsApp · {asked} ({WA_STATUS[order.waStatus] || order.waStatus})</div>
+      {replies.length === 0 && (
+        <div className="bo-wa-wait">{failed ? "Escríbele tú con el botón de abajo." : "El cliente aún no contesta."}</div>
+      )}
+      {replies.map((r, n) => <div className="bo-wa-msg" key={`${n}-${r.slice(0, 12)}`}>{r}</div>)}
+      {order.paid && order.waAuthorization && (
+        <div className={`bo-wa-check ${order.waMatches ? "ok" : "no"}`}>
+          {order.waMatches
+            ? `Autorización ${order.waAuthorization}: coincide con el cobro.`
+            : `Mandó ${order.waAuthorization}, pero no coincide con el cobro. Pídele que lo revise.`}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StoreOrderCard({ order, canConfirm, onDone }) {
   const [authorization, setAuthorization] = useState("");
+  const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(order.error || "");
   const authId = `so-auth-${order.id}`;
+
+  // El número que mandó el cliente se pone solo en la casilla, mientras el asesor no haya escrito otro.
+  useEffect(() => {
+    if (!typed && order.waAuthorization) setAuthorization(order.waAuthorization);
+  }, [order.waAuthorization, typed]);
   const link = waLink(order);
 
   const confirm = async () => {
@@ -98,20 +135,22 @@ function StoreOrderCard({ order, canConfirm, onDone }) {
         <div><dt>NIT</dt><dd>{order.nit || "CF"}{order.email ? ` · ${order.email}` : ""}</dd></div>
         {order.promotion && <div><dt>Descuento</dt><dd>{order.promotion}</dd></div>}
         {order.giftWrap && <div><dt>Empaque</dt><dd>De regalo</dd></div>}
-        {order.notes && <div><dt>Notas</dt><dd>{order.notes}</dd></div>}
+        {order.notes && <div><dt>Indicaciones</dt><dd>{order.notes}</dd></div>}
       </dl>
+
+      <WhatsAppReply order={order} />
 
       {canConfirm ? (
         <div className="bo-actions">
           {link && (
             <a className="ol-btn" href={link} target="_blank" rel="noopener noreferrer">
-              {order.paid ? "Pedir autorización por WhatsApp" : "Confirmar por WhatsApp"}
+              {order.waStatus ? "Escribirle yo por WhatsApp" : order.paid ? "Pedir autorización por WhatsApp" : "Confirmar por WhatsApp"}
             </a>
           )}
           {order.paid && (
             <div className="bo-field grow">
               <label htmlFor={authId}>No. de autorización que da el cliente</label>
-              <input id={authId} value={authorization} onChange={(e) => setAuthorization(e.target.value)} disabled={busy}
+              <input id={authId} value={authorization} onChange={(e) => { setTyped(true); setAuthorization(e.target.value); }} disabled={busy}
                 autoComplete="off" maxLength={40} onKeyDown={(e) => { if (e.key === "Enter") confirm(); }} />
             </div>
           )}
@@ -163,7 +202,7 @@ function StoreOrdersPanel({ canConfirm, onCreated }) {
       <button type="button" className="bo-bar" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="bo-dot" aria-hidden="true" />
         <strong>{orders.length} {orders.length === 1 ? "pedido de la página espera" : "pedidos de la página esperan"} confirmación</strong>
-        <span className="bo-hint">Habla con el cliente y confirma; con tarjeta pide el número de autorización</span>
+        <span className="bo-hint">Confirma con el cliente; con tarjeta se necesita el número de autorización</span>
         <span className="bo-toggle">{open ? "Ocultar" : "Ver"}</span>
       </button>
       {open && (
