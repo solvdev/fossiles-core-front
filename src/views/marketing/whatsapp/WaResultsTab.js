@@ -474,7 +474,7 @@ function WaResultsTab() {
               <div className="wa-card-head">
                 <div>
                   <div className="wa-card-title">Códigos de cliente</div>
-                  <div className="wa-hint">El código que llega con la factura: sirve para la garantía y, si está activo, como descuento.</div>
+                  <div className="wa-hint">El código que llega con la factura: sirve para la garantía y, si está activo, como descuento. No se suma a una promoción: si la promoción da más, el código solo se registra y el cliente lo conserva.</div>
                 </div>
               </div>
               <div className="wa-res-stats">
@@ -483,6 +483,9 @@ function WaResultsTab() {
                   <div className="k">Usados</div>
                   <div className="v">{num(ct.used)}</div>
                   <div className="s">{pct(ct.used, ct.issued)} de los emitidos{Number(ct.reverted) > 0 ? ` · ${num(ct.reverted)} anulados` : ""}</div>
+                  {Number(ct.tracked) > 0 && (
+                    <div className="s">{num(Number(ct.used) - Number(ct.tracked))} con descuento · {num(ct.tracked)} solo registrados</div>
+                  )}
                 </div>
                 <div><div className="k">Ventas con código</div><div className="v">{q(ct.sales_amount)}</div></div>
                 <div><div className="k">Descuento dado</div><div className="v">{q(ct.discount_amount)}</div></div>
@@ -518,7 +521,13 @@ function WaResultsTab() {
                               <td>{r.customer_name || "—"}<div className="sub">primera compra {r.original_sale}</div></td>
                               <td>{r.sale_number}</td>
                               <td className="num">{q(r.sale_total)}</td>
-                              <td className="num">{q(r.discount_amount)}</td>
+                              <td className="num">
+                                {r.reason === "REGISTRO" ? (
+                                  <span className="wa-pill" title="La compra ya traía una promoción que daba más, o el código no aplicaba ese día. El cliente conserva su descuento para otra compra.">
+                                    Sin descuento · lo conserva
+                                  </span>
+                                ) : q(r.discount_amount)}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
