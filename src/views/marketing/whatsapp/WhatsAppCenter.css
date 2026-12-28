@@ -741,3 +741,38 @@ body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer
 .wa-color-dot.c-gray { background: #c9ced6; } .wa-color-dot.c-green { background: #3fa37c; } .wa-color-dot.c-blue { background: #4a6fd8; }
 .wa-color-dot.c-yellow { background: #e6c229; } .wa-color-dot.c-red { background: #d9534a; } .wa-color-dot.c-purple { background: #8a5bd0; }
 .wa-color-dot.c-orange { background: #e8913a; }
+
+/* Resultados por origen */
+.wa-org-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; background: #c4cad3; }
+.wa-org-dot.rmk, .wa-org-stack .rmk, .wa-org-bg.rmk { background: var(--wa-accent); }
+.wa-org-dot.chat, .wa-org-stack .chat, .wa-org-bg.chat { background: var(--wa-info); }
+.wa-org-dot.web, .wa-org-stack .web, .wa-org-bg.web { background: var(--wa-auto); }
+.wa-org-dot.ad, .wa-org-stack .ad, .wa-org-bg.ad { background: #c2410c; }
+.wa-org-dot.rec { background: #9aa3af; }
+.wa-org-stack { display: flex; gap: 2px; height: 14px; border-radius: 999px; overflow: hidden; background: var(--wa-line-soft); margin: 0 16px 12px; }
+.wa-org-stack span { display: block; height: 100%; }
+.wa-org-stack.thin { height: 10px; margin: 0; flex: 1; }
+.wa-org-week { display: grid; grid-template-columns: 130px 1fr 120px; gap: 12px; align-items: center; padding: 6px 0; font-size: 13px; }
+.wa-org-week .lbl { color: var(--wa-muted); }
+.wa-org-week b { text-align: right; font-variant-numeric: tabular-nums; }
+.wa-org-muted td { background: #fafbfc; color: var(--wa-muted); }
+.wa-org-funnel { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.wa-org-funnel .row { display: grid; grid-template-columns: 150px 1fr 110px; gap: 12px; align-items: center; margin: 0; }
+.wa-org-funnel .lbl b { display: block; font-size: 13px; }
+.wa-org-funnel .lbl span { font-size: 12px; color: var(--wa-muted); }
+.wa-org-funnel .val { text-align: right; font-variant-numeric: tabular-nums; }
+.wa-org-funnel .val b { font-size: 16px; }
+.wa-org-funnel .val span { font-size: 12px; color: var(--wa-muted); margin-left: 6px; }
+.wa-org-funnel .wa-res-bar { height: 14px; }
+.wa-org-funnel .wa-res-bar span.s1 { background: #c4cad3; }
+.wa-org-funnel .wa-res-bar span.s2 { background: #8fa3bf; }
+.wa-org-products { padding: 0; border-bottom: 0; }
+.wa-org-ad { display: flex; gap: 10px; align-items: center; }
+.wa-org-ad img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
+.wa-res-keys i.wa-org-bg { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+@media (max-width: 700px) {
+  .wa-org-funnel .row { grid-template-columns: 1fr 90px; }
+  .wa-org-funnel .row .wa-res-bar { grid-column: 1 / -1; order: 3; }
+  .wa-org-week { grid-template-columns: 1fr 110px; }
+  .wa-org-week .wa-org-stack { grid-column: 1 / -1; order: 3; }
+}

@@ -3,6 +3,7 @@ import { Input, Spinner } from "reactstrap";
 import { formatWaDate, formatWaPhone, getWaResults } from "services/whatsappService";
 import { showError } from "utils/notificationHelper";
 import WaBuyersProfile from "./WaBuyersProfile";
+import WaResultsByOrigin from "./WaResultsByOrigin";
 
 const num = (v) => Number(v || 0).toLocaleString("es-GT");
 const q = (v) => `Q ${Number(v || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -241,31 +242,6 @@ function WaResultsTab() {
   const cost = health && health.pricesSet ? Number(health.cost_usd || 0) : null;
   const perUsd = cost !== null && cost > 0 ? Number(t.amount || 0) / cost : null;
 
-  let verdict = null;
-  if (data) {
-    if (Number(t.reached) === 0) {
-      verdict = { tone: "", text: "No salieron mensajes en estas fechas." };
-    } else if (!hasMatured && data.totals && "matured_reached" in data.totals) {
-      verdict = {
-        tone: "warn",
-        text: `Todavía es pronto para medir ventas: ningún mensaje de este periodo ha cumplido ${days} días. Por ahora revisa que el envío esté saliendo bien.`,
-      };
-    } else if (hasMatured) {
-      verdict = {
-        tone: "ok",
-        text: `${pct(t.matured_buyers, t.matured_reached)} de los clientes con mensaje volvió a comprar dentro de ${days} días`
-          + (baseRate !== null ? `; antes de WhatsApp era ${pct(base.repeat_buyers, base.customers)}.` : "."),
-      };
-    }
-  }
-
-  const steps = current ? [
-    { key: "reached", label: "Recibieron", note: "clientes con mensaje enviado", value: current.reached, tone: "s1" },
-    ...(current.delivered !== undefined ? [{ key: "delivered", label: "Entregados", note: "llegó al teléfono", value: current.delivered, tone: "s2" }] : []),
-    { key: "read", label: "Leyeron", note: "abrieron el mensaje", value: current.read, tone: "s3" },
-    { key: "buyers", label: "Compraron", note: `dentro de ${days} días`, value: current.buyers, tone: "s4" },
-  ] : [];
-
   return (
     <div className="wa-res">
       <div className="wa-card wa-res-toolbar">
@@ -314,8 +290,6 @@ function WaResultsTab() {
         <div className="wa-empty"><Spinner size="sm" /></div>
       ) : (
         <div className={loading ? "wa-res-body is-loading" : "wa-res-body"}>
-          {verdict && <div className={`wa-banner wa-res-verdict ${verdict.tone}`}>{verdict.text}</div>}
-
           {(health || coverage) && (
             <>
               <Section n="1" title="¿Está saliendo bien el envío?"
@@ -431,255 +405,8 @@ function WaResultsTab() {
             </>
           )}
 
-          <Section n="2" title="¿Está trayendo ventas?"
-            hint={`Compras del mismo celular dentro de ${days} días después de un mensaje. No prueba que el mensaje causó la compra: por eso se compara con lo que pasaba antes de WhatsApp.`} />
-          <div className="wa-res-top">
-            <div className="wa-res-hero">
-              <div className="k">Compras después de un mensaje</div>
-              <div className="v">{q(t.amount)}</div>
-              <div className="s">
-                {hasSales
-                  ? `${num(t.sales)} compras · ${num(t.buyers)} clientes · ticket promedio ${q(ticket)}`
-                  : "Todavía no hay compras ligadas a un mensaje en estas fechas."}
-              </div>
-              {prev && (
-                <div className="wa-res-delta">
-                  {delta !== null
-                    ? `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta))} % contra el periodo anterior (${q(prev.amount)})`
-                    : `Periodo anterior (${dayLabel(prev.from)} – ${dayLabel(prev.to)}): ${q(prev.amount)}`}
-                </div>
-              )}
-              <div className="wa-res-split" aria-hidden="true">
-                <span className="kiosk" style={{ width: `${share(t.kiosk_amount, splitTotal)}%` }} />
-                <span className="online" style={{ width: `${share(t.online_amount, splitTotal)}%` }} />
-              </div>
-              <div className="wa-res-legend">
-                <div>
-                  <span className="dot kiosk" />
-                  <div>
-                    <div className="t">Kioscos</div>
-                    <div className="n">{q(t.kiosk_amount)}</div>
-                    <div className="d">{num(t.kiosk_sales)} compras · {pct(t.kiosk_amount, splitTotal)}</div>
-                  </div>
-                </div>
-                <div>
-                  <span className="dot online" />
-                  <div>
-                    <div className="t">Venta en línea</div>
-                    <div className="n">{q(t.online_amount)}</div>
-                    <div className="d">{num(t.online_sales)} compras · {pct(t.online_amount, splitTotal)}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="wa-res-tiles">
-              <div className="wa-kpi">
-                <div className="k">Volvieron a comprar</div>
-                <div className="v">{hasMatured ? pct(t.matured_buyers, t.matured_reached) : "—"}</div>
-                <div className="wa-res-bar"><span className="ok" style={{ width: `${Math.min(100, (nowRate || 0) * 5)}%` }} /></div>
-                <div className="s">
-                  {hasMatured
-                    ? `${num(t.matured_buyers)} de ${num(t.matured_reached)} clientes cuyo mensaje ya cumplió ${days} días`
-                    : `Ningún mensaje ha cumplido ${days} días todavía`}
-                  {isSmall(t.matured_reached) && <span className="wa-pill warn wa-res-small">muestra pequeña</span>}
-                </div>
-              </div>
-              <div className="wa-kpi">
-                <div className="k">Antes de WhatsApp</div>
-                <div className="v">{base ? pct(base.repeat_buyers, base.customers) : "—"}</div>
-                <div className="wa-res-bar"><span style={{ width: `${Math.min(100, (baseRate || 0) * 5)}%` }} /></div>
-                <div className="s">
-                  {base && Number(base.customers) > 0
-                    ? `${num(base.repeat_buyers)} de ${num(base.customers)} clientes con celular volvían en ${days} días (6 meses antes del primer envío)`
-                    : "Sin ventas con celular antes del primer envío"}
-                </div>
-              </div>
-              <div className="wa-kpi">
-                <div className="k">Clientes con mensaje</div>
-                <div className="v">{num(t.reached)}</div>
-                <div className="s">
-                  {prev ? `${num(prev.reached)} en el periodo anterior` : "en el periodo elegido"}
-                </div>
-              </div>
-              <div className="wa-kpi">
-                <div className="k">Costo de los mensajes</div>
-                <div className="v">{cost !== null ? usd(cost) : "—"}</div>
-                <div className="s">
-                  {cost === null
-                    ? "Falta el precio por mensaje en Configuración"
-                    : perUsd !== null ? `${q(perUsd)} en compras por cada US$ 1` : "Estimado de lo que cobra Meta"}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {daily.length > 1 && (
-            <div className="wa-card wa-res-charts">
-              <DayBars title="Mensajes enviados por día" rows={daily} valueOf={(r) => r.messages} format={num} tone="read"
-                summary={`${num(daily.reduce((a, r) => a + Number(r.messages || 0), 0))} en el periodo`} />
-              <DayBars title="Compras ligadas por día" rows={daily} valueOf={(r) => r.amount} format={q} tone="ok"
-                summary={q(daily.reduce((a, r) => a + Number(r.amount || 0), 0))} />
-            </div>
-          )}
-
-          <Section n="3" title="¿Qué funciona mejor?"
-            hint="Elige un tipo de mensaje para ver su embudo y sus compras. Una compra puede contar en dos tipos; el total de arriba no la repite." />
-          <div className="wa-split">
-            <div className="main">
-              <div className="wa-card">
-                <div className="wa-card-head">
-                  <div>
-                    <div className="wa-card-title">Embudo</div>
-                    <div className="wa-hint">{current ? PURPOSE[current.purpose]?.hint : "No salieron mensajes en estas fechas."}</div>
-                  </div>
-                  <div className="wa-chips" role="group" aria-label="Tipo de mensaje">
-                    {funnel.map((r) => (
-                      <button key={r.purpose} type="button" aria-pressed={current?.purpose === r.purpose}
-                        className={`wa-chip round accent ${current?.purpose === r.purpose ? "is-on" : ""}`}
-                        onClick={() => pickType(r.purpose)}>
-                        {PURPOSE[r.purpose]?.label || r.purpose}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {current && (
-                  <>
-                    <div className="wa-res-funnel">
-                      {steps.map((s) => (
-                        <div className="step" key={s.key}>
-                          <div className="lbl"><b>{s.label}</b><span>{s.note}</span></div>
-                          <div className="track"><span className={s.tone} style={{ width: `${Math.max(Number(s.value) > 0 ? 2 : 0, share(s.value, current.reached))}%` }} /></div>
-                          <div className="val"><b>{num(s.value)}</b><span>{pct(s.value, current.reached)}</span></div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="wa-res-funnel-foot">
-                      <div><div className="k">Compras ligadas</div><div className="v">{num(current.sales)}</div></div>
-                      <div><div className="k">Monto</div><div className="v ok">{q(current.amount)}</div></div>
-                      <div><div className="k">Respondieron el mensaje</div><div className="v">{num(current.replied)} <small>{pct(current.replied, current.reached)}</small></div></div>
-                      {isSmall(current.reached) && <span className="wa-pill warn">muestra pequeña: menos de {SMALL} clientes</span>}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="side">
-              <div className="wa-card">
-                <div className="wa-card-head"><div className="wa-card-title">Qué trae más compras</div></div>
-                {funnel.length === 0 && <div className="wa-help">Sin mensajes en estas fechas.</div>}
-                {funnel.map((r) => (
-                  <button type="button" key={r.purpose} className={`wa-res-rank ${current?.purpose === r.purpose ? "is-on" : ""}`}
-                    onClick={() => pickType(r.purpose)}>
-                    <span className="top"><span>{PURPOSE[r.purpose]?.label || r.purpose}</span><b>{q(r.amount)}</b></span>
-                    <span className="wa-res-bar"><span className="ok" style={{ width: `${share(r.amount, funnelMax)}%` }} /></span>
-                    <span className="sub">
-                      {num(r.sales)} compras · {pct(r.buyers, r.reached)} compró{isSmall(r.reached) ? ` · solo ${num(r.reached)} clientes` : ""}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {campaigns.length > 0 && (
-            <div className="wa-card flush">
-              <div className="wa-card-head"><div className="wa-card-title">Campañas</div></div>
-              <div className="wa-table-wrap">
-                <table className="wa-table wa-res-table">
-                  <thead>
-                    <tr>
-                      <th>Campaña</th>
-                      <th className="num">Recibieron</th>
-                      <th>Leyeron</th>
-                      <th>Compraron</th>
-                      <th className="num">Compras</th>
-                      <th className="num">Monto</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {campaigns.map((c) => (
-                      <tr key={c.campaign_id}>
-                        <td>
-                          <b>{c.name}</b>
-                          {c.launched_at && <div className="sub">{formatWaDate(c.launched_at)}</div>}
-                          {isSmall(c.reached) && <div><span className="wa-pill warn">muestra pequeña</span></div>}
-                        </td>
-                        <td className="num big">{num(c.reached)}</td>
-                        <td><Rate value={c.read} whole={c.reached} tone="read" /></td>
-                        <td><Rate value={c.buyers} whole={c.reached} tone="ok" /></td>
-                        <td className="num">{num(c.sales)}</td>
-                        <td className="amount"><Amount value={c.amount} max={campaignMax} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          <div className="wa-card flush">
-            <div className="wa-card-head">
-              <div>
-                <div className="wa-card-title">Compras ligadas a un mensaje</div>
-                <div className="wa-hint">Las últimas 60, para revisar una por una.</div>
-              </div>
-              <div className="wa-chips" role="group" aria-label="Filtrar compras por tipo de mensaje">
-                <button type="button" className={`wa-chip round ${salesFilter === "ALL" ? "is-on" : ""}`}
-                  aria-pressed={salesFilter === "ALL"} onClick={() => setSalesFilter("ALL")}>
-                  Todas<span className="n">{num(allSales.length)}</span>
-                </button>
-                {funnel.filter((r) => Number(r.sales) > 0).map((r) => (
-                  <button key={r.purpose} type="button" className={`wa-chip round ${salesFilter === r.purpose ? "is-on" : ""}`}
-                    aria-pressed={salesFilter === r.purpose} onClick={() => setSalesFilter(r.purpose)}>
-                    {PURPOSE[r.purpose]?.label || r.purpose}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="wa-table-wrap">
-              <table className="wa-table">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Cliente</th>
-                    <th>Venta</th>
-                    <th>Después de</th>
-                    <th className="num">Días</th>
-                    <th className="num">Monto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sales.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="empty">
-                        {allSales.length === 0 ? "Todavía no hay compras ligadas a un mensaje." : "Ninguna de las últimas compras viene de este tipo de mensaje."}
-                      </td>
-                    </tr>
-                  )}
-                  {sales.map((s) => (
-                    <tr key={`${s.channel}-${s.sale_id}`}>
-                      <td>{formatWaDate(s.at)}</td>
-                      <td>{s.name || "Sin nombre"}<div className="sub">{formatWaPhone(s.phone)}</div></td>
-                      <td>
-                        <span className={`wa-pill ${s.channel === "KIOSCO" ? "ok" : "info"}`}>{s.channel === "KIOSCO" ? "Kiosco" : "En línea"}</span>
-                        <div className="sub">#{s.sale_ref}</div>
-                      </td>
-                      <td>
-                        <div className="wa-tags">
-                          {String(s.purposes || "").split(",").filter(Boolean).map((p) => (
-                            <span className="wa-tag" key={p}>{PURPOSE[p]?.label || p}</span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="num">{Number(s.days_after || 0).toFixed(1)}</td>
-                      <td className="num"><b>{q(s.amount)}</b></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <WaResultsByOrigin d={data.byOrigin} days={days} baseline={base} msgCostUsd={cost}
+            aiCostUsd={ai.ready !== false ? Number(aiT.cost_usd || 0) : 0} />
 
           {Number(chatT.sales) > 0 && (
             <div className="wa-card flush">
@@ -769,7 +496,7 @@ function WaResultsTab() {
             </div>
           )}
 
-          <Section n="4" title="¿Quién compra en los kioscos?"
+          <Section n="6" title="¿Quién compra en los kioscos?"
             hint="Sexo y edad de quien pagó, según lo que se anota en caja. Son todas las ventas de kiosco, hayan recibido mensaje o no." />
           <WaBuyersProfile from={filters.from} to={filters.to} includeTest={filters.includeTest} />
 
