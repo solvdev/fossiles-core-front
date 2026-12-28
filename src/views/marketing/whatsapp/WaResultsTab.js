@@ -838,8 +838,8 @@ function WaResultsTab() {
               )}
               <div className="wa-res-note">
                 {ai.pricesSet
-                  ? "Costo estimado con los precios por millón de tokens de Configuración > Asistente con IA."
-                  : "Sin precios en Configuración > Asistente con IA: solo se ven los tokens."}
+                  ? "Costo estimado con el precio de lista del modelo (o el que pongas en Configuración > Asistente con IA). No descuenta la caché, así que la factura real suele salir un poco más baja."
+                  : "Este modelo no tiene precio de lista cargado: pon los precios en Configuración > Asistente con IA para ver el costo."}
               </div>
             </details>
           )}
