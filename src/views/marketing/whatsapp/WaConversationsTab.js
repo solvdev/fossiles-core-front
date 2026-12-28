@@ -50,8 +50,19 @@ const advisorPauseUntil = (c) => {
 /** El sistema guarda «[El cliente envió una foto] pie»: con la foto a la vista solo hace falta el pie. */
 const withoutMediaNote = (body) => String(body || "").replace(/^\[[^\]]*envió[^\]]*\]\s*/, "");
 
+/** Nota de voz ya pasada a texto: el sistema la guarda como «[Audio del cliente] «…»». Sin transcripción devuelve "". */
+const AUDIO_MARK = "[Audio del cliente]";
+const audioText = (body) => {
+  const text = String(body || "");
+  return text.startsWith(AUDIO_MARK) ? text.slice(AUDIO_MARK.length).trim().replace(/^«|»$/g, "") : "";
+};
+
 /** Vista corta del último mensaje en la bandeja. */
 const lastPreview = (c) => {
+  if (c.last_type === "AUDIO" || String(c.last_body || "").startsWith(AUDIO_MARK)) {
+    const heard = audioText(c.last_body);
+    return `🎤 Audio${heard ? ` · ${heard}` : ""}`;
+  }
   if (c.last_type !== "IMAGE") return c.last_body;
   const caption = withoutMediaNote(c.last_body);
   return `📷 Foto${caption ? ` · ${caption}` : ""}`;
@@ -769,10 +780,18 @@ function WaConversationsTab({ onChange }) {
                         <img src={m.template_params} alt={withoutMediaNote(m.body) || (m.direction === "IN" ? "Foto del cliente" : "Foto enviada")} loading="lazy" />
                       </a>
                     )}
+                    {m.msg_type === "AUDIO" && m.template_params && (
+                      <audio className="wa-audio" controls preload="none" src={m.template_params}>
+                        <a href={m.template_params} target="_blank" rel="noopener noreferrer">Escuchar el audio</a>
+                      </audio>
+                    )}
+                    {m.msg_type === "AUDIO" && audioText(m.body) && <span className="wa-audio-label">Lo que dijo</span>}
                     <span className="txt">
                       {m.msg_type === "IMAGE" && m.template_params
                         ? withoutMediaNote(m.body)
-                        : m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}
+                        : m.msg_type === "AUDIO" || String(m.body || "").startsWith(AUDIO_MARK)
+                          ? audioText(m.body) || (m.template_params ? "" : "🎤 Audio (no se pudo guardar)")
+                          : m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}
                     </span>
                     <span className="meta">
                       <span title={formatWaDate(when)}>{when ? hhmm(when) : ""}</span>
