@@ -776,3 +776,9 @@ body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer
   .wa-org-week { grid-template-columns: 1fr 110px; }
   .wa-org-week .wa-org-stack { grid-column: 1 / -1; order: 3; }
 }
+
+/* Resultados: vistas */
+.wa-res-views { margin-bottom: 18px; }
+.wa-org-chart-head { margin: 4px 0 10px; }
+.wa-org-shortcuts { margin-top: 16px; }
+.wa-org-shortcuts .wa-kpi .s.go { color: var(--wa-accent-ink); font-weight: 600; margin-top: 6px; }

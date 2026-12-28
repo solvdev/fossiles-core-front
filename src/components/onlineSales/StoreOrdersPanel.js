@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { confirmStoreOrder, discardStoreOrder, getStoreOrdersToConfirm } from "../../services/onlineSaleService";
+import { askStoreOrder, confirmStoreOrder, discardStoreOrder, getStoreOrdersToConfirm } from "../../services/onlineSaleService";
 import "./BotOrdersPanel.css";
 
 const REFRESH_MS = 60000;
@@ -84,6 +84,20 @@ function StoreOrderCard({ order, canConfirm, onDone }) {
     }
   };
 
+  const askWithBot = async () => {
+    if (order.waAsked && !window.confirm("El bot ya se lo pidió. ¿Mandarle el mensaje otra vez?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await askStoreOrder(order.id);
+      onDone(`El bot le escribió a ${order.customer_name || "el cliente"}. Su respuesta aparecerá en el pedido.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const discard = async () => {
     const warning = order.paid ? " Este pedido YA ESTÁ COBRADO con tarjeta: si lo descartas hay que anular el cobro en BAC." : "";
     const reason = window.prompt(`¿Por qué se descarta el pedido de ${order.customer_name || "este cliente"}? (no se crea venta)${warning}`);
@@ -142,9 +156,12 @@ function StoreOrderCard({ order, canConfirm, onDone }) {
 
       {canConfirm ? (
         <div className="bo-actions">
+          <button type="button" className="ol-btn" onClick={askWithBot} disabled={busy}>
+            {order.waAsked ? "Volver a pedir con el bot" : order.paid ? "Pedir autorización con el bot" : "Pedir confirmación con el bot"}
+          </button>
           {link && (
             <a className="ol-btn" href={link} target="_blank" rel="noopener noreferrer">
-              {order.waStatus ? "Escribirle yo por WhatsApp" : order.paid ? "Pedir autorización por WhatsApp" : "Confirmar por WhatsApp"}
+              Escribirle yo por WhatsApp
             </a>
           )}
           {order.paid && (
