@@ -6,6 +6,7 @@ import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaCo
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
 import WaChatSale from "./WaChatSale";
+import WaPendingOrder from "./WaPendingOrder";
 import WaQuickReplies, { fillQuickReply, quickReplyShortcut } from "./WaQuickReplies";
 import { prepareImage } from "./waImages";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
@@ -778,6 +779,13 @@ function WaConversationsTab({ onChange }) {
                 <button type="button" className="wa-link" onClick={openSale}>Registrar venta</button>
               </div>
             )}
+            {(thread.pendingOrders || []).map((o) => (
+              <WaPendingOrder key={o.id} order={o} canConfirm={canSell} onDone={(r) => {
+                if (r.customerTold) showSuccess(`Venta #${r.saleNumber} creada. Al cliente ya le llegó el aviso de pedido confirmado.`);
+                else showWarning(`Venta #${r.saleNumber} creada, pero no se le pudo avisar al cliente por el chat. Escríbele tú.`);
+                loadThread(contact.id, true);
+              }} />
+            ))}
             <div className="wa-thread-msgs">
               {(thread.messages || []).map((m) => {
                 const k = bubbleKind(m);
