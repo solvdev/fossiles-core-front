@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Input, Spinner } from "reactstrap";
-import { createChatSale, getChatSalePrefill, getChatSaleProduct, PAYMENT_METHODS, quoteChatSale, SALESPERSONS, SOCIAL_NETWORKS } from "services/onlineSaleService";
+import { createChatSale, getChatSalePrefill, getChatSaleProduct, PAYMENT_METHODS, quoteChatSale, SALESPERSONS, SHIPPING_CARRIERS, SOCIAL_NETWORKS } from "services/onlineSaleService";
 import { formatWaShort, lookupWaProducts } from "services/whatsappService";
 import { showError } from "utils/notificationHelper";
 
@@ -27,6 +27,7 @@ const emptyForm = () => ({
   packaging: false,
   shippingCost: "",
   socialNetwork: "WHATSAPP",
+  shippingCarrier: "FORZA_DELIVERY",
   salesperson: localStorage.getItem(SALESPERSON_KEY) || "",
   notes: "",
 });
@@ -424,6 +425,12 @@ function WaChatSale({ contactId, draft, onDraft, onClose, onSaved }) {
                 {SOCIAL_NETWORKS.filter((s) => s.value !== "WEB").map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </Input>
             </div>
+          </div>
+          <div className="wa-field">
+            <label htmlFor="wa-sale-carrier">Transporte</label>
+            <Input id="wa-sale-carrier" type="select" value={form.shippingCarrier} onChange={set("shippingCarrier")}>
+              {SHIPPING_CARRIERS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </Input>
           </div>
           <label className="wa-sale-check">
             <input type="checkbox" checked={form.packaging} onChange={(e) => setForm((f) => ({ ...f, packaging: e.target.checked }))} />
