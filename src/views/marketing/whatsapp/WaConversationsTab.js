@@ -16,6 +16,7 @@ const TABS = [
   { key: "POR_ATENDER", text: "Por atender", count: "pending" },
   { key: "BOT", text: "Con el bot", count: "bot" },
   { key: "ASESOR", text: "Con asesor", count: "advisor" },
+  { key: "VENDIDO", text: "Ventas", count: "sold" },
   { key: "TODOS", text: "Todos" },
 ];
 
@@ -76,6 +77,7 @@ const statusOf = (c) => {
 const STATUS_PILL = {
   BOT: { text: "Con el bot", tone: "ok" },
   ASESOR: { text: "Con asesor", tone: "info" },
+  VENDIDO: { text: "Vendido", tone: "ok" },
   OTRO: { text: "Mensaje automático", tone: "" },
 };
 
