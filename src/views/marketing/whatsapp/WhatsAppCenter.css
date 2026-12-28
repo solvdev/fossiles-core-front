@@ -251,6 +251,8 @@ body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer
 .wa-center .wa-photo { display: block; width: 180px; max-width: 100%; margin-bottom: 4px; }
 /* Fotos del cliente y del asesor: enteras (una boleta de depósito recortada no sirve). */
 .wa-center .wa-photo.full { width: 260px; }
+.wa-center .wa-audio { display: block; width: 260px; max-width: 100%; height: 36px; margin-bottom: 4px; }
+.wa-center .wa-audio-label { display: block; font-size: 11px; opacity: 0.65; }
 .wa-center .wa-photo.full img { aspect-ratio: auto; max-height: 340px; object-fit: contain; }
 .wa-center .wa-tools { margin-top: 6px; font-size: 12px; }
 .wa-center .wa-tools summary { cursor: pointer; color: var(--wa-muted, #6b6760); }
