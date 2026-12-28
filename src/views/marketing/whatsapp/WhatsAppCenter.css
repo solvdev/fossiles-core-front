@@ -702,19 +702,20 @@ body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer
 }
 
 /* Bandeja: pestañas por quién tiene el chat, filtros que se combinan y chips de origen y etiquetas */
-.wa-inbox-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--wa-line); overflow-x: auto; }
-.wa-inbox-tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 6px 8px; font-size: 13px; color: var(--wa-muted); cursor: pointer; white-space: nowrap; }
+.wa-inbox-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; border-bottom: 1px solid var(--wa-line); }
+.wa-inbox-tab { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-width: 0; margin: 0; background: none; border: 0; border-radius: 0; border-bottom: 3px solid transparent; padding: 4px 2px 6px; font-size: 12px; line-height: 1.2; color: var(--wa-muted); cursor: pointer; text-align: center; }
+.wa-inbox-tab .t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wa-inbox-tab:hover { color: var(--wa-ink); }
 .wa-inbox-tab.is-on { color: var(--wa-ink); font-weight: 600; border-bottom-color: var(--wa-accent); }
-.wa-inbox-tab .n { margin-left: 5px; background: var(--wa-line-soft); color: var(--wa-gray); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; }
-.wa-inbox-tab.alert .n { background: var(--wa-warn-soft); color: var(--wa-warn); }
+.wa-inbox-tab .n { order: -1; background: var(--wa-line-soft); color: var(--wa-gray); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; }
+.wa-inbox-tab.is-urgent .n { background: var(--wa-warn-soft); color: var(--wa-warn); }
 .wa-inbox-tab:focus-visible, .wa-filter-select:focus-visible, .wa-filter-chip:focus-visible { outline: 2px solid var(--wa-info); outline-offset: 2px; }
 .wa-inbox-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .wa-filter-select { min-height: 32px; border-radius: 8px; border: 1px solid #cdd2da; background: #fff; color: var(--wa-ink); font-size: 12px; padding: 0 6px; min-width: 0; }
 .wa-inbox-active { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wa-filter-chip { border: 1px solid var(--wa-accent-line); background: var(--wa-accent-soft); color: var(--wa-accent-ink); border-radius: 999px; font-size: 12px; font-weight: 600; padding: 3px 10px; cursor: pointer; }
 .wa-inbox-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--wa-muted); }
-.wa-inbox-foot .wa-link { font-size: 12px; }
+.wa-inbox-foot .wa-link { font-size: 12px; white-space: nowrap; margin-left: 8px; }
 .wa-net { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--wa-gray); white-space: nowrap; }
 .wa-net::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #25d366; }
 .wa-net.WA_KIOSCO::before { background: #0b6e4f; }
