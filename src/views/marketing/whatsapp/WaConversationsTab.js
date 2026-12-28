@@ -2,33 +2,82 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Input, Modal, ModalBody, Spinner } from "reactstrap";
 import { useAuth } from "contexts/AuthContext";
-import { formatWaDate, formatWaPhone, formatWaShort, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaImageLink, replyWaThread, setWaBotPaused, setWaChatLabel, waBotTake, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
+import { formatWaDate, formatWaPhone, formatWaShort, getWaChatLabels, getWaConversationCounts, getWaConversations, getWaConversationsPulse, getWaQuickReplies, getWaThread, replyWaImage, replyWaImageLink, replyWaThread, saveWaChatLabel, setWaBotPaused, setWaChatLabel, waBotTake, setWaContactBlocked, splitWaTags, updateWaContact, waErrorInfo, WA_PURPOSE_LABEL, WA_STATUS_LABEL, waChannelLabel, waNetworkOf } from "services/whatsappService";
 import WaMenuImage from "./WaMenuImage";
 import WaEmojiPicker from "./WaEmojiPicker";
 import WaChatSale from "./WaChatSale";
+import WaPendingOrder from "./WaPendingOrder";
 import WaQuickReplies, { fillQuickReply, quickReplyShortcut } from "./WaQuickReplies";
 import { prepareImage } from "./waImages";
 import { showError, showSuccess, showWarning } from "utils/notificationHelper";
 
-const FILTERS = ["Todas", "Sin responder", "Esperan asesor", "Kioscos", "Venta en línea", "Seguimiento", "Facebook", "Instagram", "Bloqueados"];
+/** Pestañas de la bandeja: quién tiene el chat. El servidor manda «status» en cada chat y filtra por él. */
+const TABS = [
+  { key: "POR_ATENDER", text: "Por atender", count: "pending" },
+  { key: "BOT", text: "Con el bot", count: "bot" },
+  { key: "ASESOR", text: "Con asesor", count: "advisor" },
+  { key: "TODOS", text: "Todos" },
+];
+
+/** Canal: por dónde escribe el cliente. Un chat está en uno solo. */
+const CHANNELS = [
+  { key: "WA_LINEA", text: "WhatsApp venta en línea", short: "WhatsApp" },
+  { key: "WA_KIOSCO", text: "WhatsApp kioscos", short: "WhatsApp kioscos" },
+  { key: "MESSENGER", text: "Messenger", short: "Messenger" },
+  { key: "INSTAGRAM", text: "Instagram", short: "Instagram" },
+];
+
+/** Origen: qué trajo al cliente (lo calcula el servidor con lo último que recibió antes de escribir). */
+const SOURCES = [
+  { key: "ANUNCIO", text: "Anuncio" },
+  { key: "KIOSCO", text: "Compra en kiosco" },
+  { key: "CAMPANA", text: "Campaña" },
+  { key: "TIENDA", text: "Tienda web" },
+  { key: "DIRECTO", text: "Escribió directo" },
+];
 
 /**
- * Etiquetas que el asesor puede poner desde el chat (se guardan en wa_contact.tags). KIOSCO y VENTA_LINEA las pone el
- * sistema según por dónde entró el cliente; el asesor puede corregirlas y así separar venta en línea de lo de kiosco.
+ * Etiquetas fijas que el asesor puede poner desde el chat (se guardan en wa_contact.tags). KIOSCO y VENTA_LINEA las pone
+ * el sistema según por dónde entró el cliente; el asesor puede corregirlas. Las demás las crea el equipo y llegan del
+ * servidor (getWaChatLabels).
  */
 const WA_LABELS = [
-  { tag: "VENTA_LINEA", text: "Venta en línea", tone: "info" },
-  { tag: "KIOSCO", text: "Kiosco", tone: "ok" },
-  { tag: "SEGUIMIENTO", text: "Seguimiento", tone: "warn" },
-  { tag: "REQUIERE_ASESOR", text: "Requiere asesor", tone: "bad" },
+  { tag: "VENTA_LINEA", name: "Venta en línea", color: "green", fixed: true },
+  { tag: "KIOSCO", name: "Kiosco", color: "blue", fixed: true },
+  { tag: "SEGUIMIENTO", name: "Seguimiento", color: "yellow", fixed: true },
+  { tag: "REQUIERE_ASESOR", name: "Requiere asesor", color: "red", fixed: true },
 ];
+
+/** Marcas internas del sistema: sirven al bot y a los reportes, no son etiquetas para el asesor. */
+const SYSTEM_TAGS = ["PRUEBA", "LIMITE_BOT", "BOT_ATIENDE", "PEDIDO_LISTO", "VENTA_BOT", "ANUNCIO", "REGLA_ASESORA", "NO_WHATSAPP",
+  "FACEBOOK", "INSTAGRAM", "MESSENGER", "HOMBRE", "MUJER"];
+const isSystemTag = (tag) => SYSTEM_TAGS.includes(tag) || tag.startsWith("CUMPLE");
 
 const hasTag = (c, tag) => splitWaTags(c?.tags).includes(tag);
 
 /** Kiosco o venta en línea: manda la etiqueta del asesor; si no hay, lo que indica el canal por el que escribió. */
 const isKioskChat = (c) => hasTag(c, "KIOSCO") || (!hasTag(c, "VENTA_LINEA") && c.last_channel === "KIOSCO");
-const isOnlineChat = (c) => hasTag(c, "VENTA_LINEA")
-  || (!hasTag(c, "KIOSCO") && waNetworkOf(c.phone) === "WHATSAPP" && c.last_channel !== "KIOSCO");
+
+const channelOf = (c) => {
+  const net = waNetworkOf(c.phone);
+  if (net === "FACEBOOK") return "MESSENGER";
+  if (net === "INSTAGRAM") return "INSTAGRAM";
+  return isKioskChat(c) ? "WA_KIOSCO" : "WA_LINEA";
+};
+
+/** Quién tiene el chat. Lo manda el servidor; con una versión anterior del servidor se deduce de lo que hay. */
+const statusOf = (c) => {
+  if (c.status) return c.status;
+  if (c.blocked_at) return "OTRO";
+  if (hasTag(c, "REQUIERE_ASESOR") || c.unanswered) return "POR_ATENDER";
+  return c.bot_paused ? "ASESOR" : "BOT";
+};
+
+const STATUS_PILL = {
+  BOT: { text: "Con el bot", tone: "ok" },
+  ASESOR: { text: "Con asesor", tone: "info" },
+  OTRO: { text: "Mensaje automático", tone: "" },
+};
 
 /** Quién habló en cada burbuja: cliente, asistente de IA, asesor o una plantilla automática. */
 const bubbleKind = (m) => {
@@ -64,9 +113,20 @@ const reactionOf = (body) => {
   return text.startsWith(REACTION_MARK) ? text.slice(REACTION_MARK.length).replace(/\]$/, "").trim() : "";
 };
 
+/** Tarjeta del anuncio del que llegó el cliente (mensaje ANUNCIO): el sistema la guarda como JSON. null si no se lee. */
+const adCard = (m) => {
+  if (m.msg_type !== "ANUNCIO") return null;
+  try {
+    return JSON.parse(m.template_params) || {};
+  } catch (e) {
+    return {};
+  }
+};
+
 /** Vista corta del último mensaje en la bandeja. */
 const lastPreview = (c) => {
   if (reactionOf(c.last_body)) return `Reaccionó con ${reactionOf(c.last_body)}`;
+  if (c.last_type === "ANUNCIO") return "📣 Llegó desde un anuncio";
   if (c.last_type === "AUDIO" || String(c.last_body || "").startsWith(AUDIO_MARK)) {
     const heard = audioText(c.last_body);
     return `🎤 Audio${heard ? ` · ${heard}` : ""}`;
@@ -120,8 +180,14 @@ const usd = (v) => (v === null || v === undefined ? null : `US$ ${Number(v).toFi
 function WaConversationsTab({ onChange }) {
   const [list, setList] = useState([]);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("Todas");
-  const [picked, setPicked] = useState([]); // chats elegidos en «Sin responder» para que los conteste el bot
+  const [tab, setTab] = useState("TODOS"); // pestaña: una de TABS o BLOQUEADOS
+  const [channel, setChannel] = useState("");
+  const [source, setSource] = useState("");
+  const [labelFilter, setLabelFilter] = useState([]); // etiquetas elegidas: sale el chat que tenga cualquiera
+  const [counts, setCounts] = useState({});
+  const [labels, setLabels] = useState(WA_LABELS);
+  const [newLabel, setNewLabel] = useState(null); // texto de la etiqueta que se está creando desde el chat
+  const [picked, setPicked] = useState([]); // chats elegidos en «Por atender» para que los conteste el bot
   const [taking, setTaking] = useState(false);
   const [listFailed, setListFailed] = useState(false);
   const listLoadedRef = useRef(false);
@@ -160,7 +226,10 @@ function WaConversationsTab({ onChange }) {
     listBusyRef.current += 1;
     if (!silent) setLoading(true);
     try {
-      const rows = (await getWaConversations({ search, needsAdvisor: filter === "Esperan asesor" || undefined, unanswered: filter === "Sin responder" || undefined })) || [];
+      const status = tab === "BLOQUEADOS" ? "OTRO" : tab === "TODOS" ? undefined : tab;
+      // Los contadores van aparte y sin esperar: si fallan (servidor anterior) las pestañas salen sin número.
+      getWaConversationCounts().then((c) => setCounts(c || {})).catch(() => {});
+      const rows = (await getWaConversations({ search, status })) || [];
       // Si mientras tanto salió otra carga (otro filtro u otra búsqueda), esta respuesta ya no va.
       if (turn === listTurnRef.current) setList(rows);
       listLoadedRef.current = true;
@@ -222,7 +291,11 @@ function WaConversationsTab({ onChange }) {
 
   useEffect(() => {
     loadList();
-  }, [filter]);
+  }, [tab]);
+
+  useEffect(() => {
+    getWaChatLabels().then((rows) => rows && rows.length && setLabels(rows)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setThread(null);
@@ -566,19 +639,54 @@ function WaConversationsTab({ onChange }) {
     }
   };
 
+  /** Crea una etiqueta del equipo desde el chat y se la pone a esta conversación. */
+  const createLabel = async () => {
+    const name = (newLabel || "").trim();
+    if (!name) {
+      setNewLabel(null);
+      return;
+    }
+    try {
+      const before = labels.map((l) => l.tag);
+      const rows = (await saveWaChatLabel({ name, color: "gray" })) || [];
+      setLabels(rows);
+      setNewLabel(null);
+      const made = rows.find((l) => !before.includes(l.tag));
+      if (made) await toggleLabel(made.tag);
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+
   const visible = list.filter((c) => {
-    // Los bloqueados salen de la bandeja y solo se ven en su filtro.
-    if (filter === "Bloqueados") return Boolean(c.blocked_at);
-    if (c.blocked_at) return false;
-    if (filter === "Kioscos") return isKioskChat(c);
-    if (filter === "Venta en línea") return isOnlineChat(c);
-    if (filter === "Seguimiento") return hasTag(c, "SEGUIMIENTO");
-    if (filter === "Facebook") return waNetworkOf(c.phone) === "FACEBOOK";
-    if (filter === "Instagram") return waNetworkOf(c.phone) === "INSTAGRAM";
+    // Los bloqueados salen de la bandeja y solo se ven en su pestaña.
+    if (tab === "BLOQUEADOS") {
+      if (!c.blocked_at) return false;
+    } else {
+      if (c.blocked_at) return false;
+      if (tab !== "TODOS" && statusOf(c) !== tab) return false;
+    }
+    if (channel && channelOf(c) !== channel) return false;
+    if (source && (c.source || "DIRECTO") !== source) return false;
+    if (labelFilter.length && !labelFilter.some((t) => hasTag(c, t))) return false;
     return true;
   });
 
-  const picking = filter === "Sin responder";
+  // Etiquetas para filtrar: las del equipo y Seguimiento. Kiosco/Venta en línea ya son el canal y «Requiere asesor» la pestaña.
+  const filterLabels = labels.filter((l) => !["VENTA_LINEA", "KIOSCO", "REQUIERE_ASESOR"].includes(l.tag));
+  const labelOf = (tag) => labels.find((l) => l.tag === tag);
+  const activeFilters = [
+    channel && { key: "c", text: CHANNELS.find((x) => x.key === channel)?.text, clear: () => setChannel("") },
+    source && { key: "s", text: `Origen: ${SOURCES.find((x) => x.key === source)?.text}`, clear: () => setSource("") },
+    ...labelFilter.map((t) => ({ key: `l${t}`, text: labelOf(t)?.name || t, clear: () => setLabelFilter((p) => p.filter((x) => x !== t)) })),
+  ].filter(Boolean);
+  const clearFilters = () => {
+    setChannel("");
+    setSource("");
+    setLabelFilter([]);
+  };
+
+  const picking = tab === "POR_ATENDER";
   const pickable = picking ? visible.filter((c) => c.window_open) : [];
   const pickedNow = picked.filter((id) => pickable.some((c) => c.id === id));
 
@@ -609,7 +717,7 @@ function WaConversationsTab({ onChange }) {
         : { tone: "ok", text: "El asistente responde solo. Ventana de 24 h abierta: también puedes escribir como asesor." };
 
   const offer = contact ? answeredOffer(thread.messages) : null;
-  const otherTags = contactTags.filter((t) => !WA_LABELS.some((l) => l.tag === t));
+  const otherTags = contactTags.filter((t) => !labels.some((l) => l.tag === t) && !isSystemTag(t));
   const sideOpen = Boolean(contact) && (saleOpen || panelOpen);
   const saleHint = canSell ? "Crear la venta en línea de este cliente" : "Tu usuario no tiene permiso para crear ventas en línea";
   let lastDay = "";
@@ -632,13 +740,44 @@ function WaConversationsTab({ onChange }) {
               {loading ? <Spinner size="sm" /> : "Buscar"}
             </button>
           </div>
-          <div className="wa-chips">
-            {FILTERS.map((f) => (
-              <button key={f} type="button" className={`wa-chip round ${filter === f ? "is-on" : ""}`} aria-pressed={filter === f}
-                onClick={() => setFilter(f)}>
-                {f}
+          <div className="wa-inbox-tabs" role="tablist" aria-label="Quién tiene el chat">
+            {TABS.map((t) => (
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
+                className={`wa-inbox-tab ${tab === t.key ? "is-on" : ""} ${t.key === "POR_ATENDER" ? "alert" : ""}`} onClick={() => setTab(t.key)}>
+                {t.text}
+                {t.count && counts[t.count] != null && <span className="n">{counts[t.count]}</span>}
               </button>
             ))}
+          </div>
+          <div className="wa-inbox-filters">
+            <select className="wa-filter-select" aria-label="Canal" value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <option value="">Canal: todos</option>
+              {CHANNELS.map((x) => <option key={x.key} value={x.key}>{x.text}</option>)}
+            </select>
+            <select className="wa-filter-select" aria-label="Origen" value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="">Origen: todos</option>
+              {SOURCES.map((x) => <option key={x.key} value={x.key}>{x.text}</option>)}
+            </select>
+            <select className="wa-filter-select" aria-label="Etiquetas" value=""
+              onChange={(e) => e.target.value && setLabelFilter((p) => (p.includes(e.target.value) ? p : [...p, e.target.value]))}>
+              <option value="">Etiquetas{labelFilter.length ? ` (${labelFilter.length})` : ""}</option>
+              {filterLabels.filter((l) => !labelFilter.includes(l.tag)).map((l) => <option key={l.tag} value={l.tag}>{l.name}</option>)}
+            </select>
+          </div>
+          {(activeFilters.length > 0 || tab === "BLOQUEADOS") && (
+            <div className="wa-inbox-active">
+              {tab === "BLOQUEADOS" && (
+                <button type="button" className="wa-filter-chip" onClick={() => setTab("TODOS")} title="Volver a todos los chats">Bloqueados ✕</button>
+              )}
+              {activeFilters.map((a) => (
+                <button key={a.key} type="button" className="wa-filter-chip" onClick={a.clear} title="Quitar este filtro">{a.text} ✕</button>
+              ))}
+              {activeFilters.length > 0 && <button type="button" className="wa-link" onClick={clearFilters}>Limpiar</button>}
+            </div>
+          )}
+          <div className="wa-inbox-foot">
+            <span>{visible.length} {visible.length === 1 ? "chat" : "chats"}{list.length >= 300 ? " · se muestran los 300 más recientes" : ""}</span>
+            {tab !== "BLOQUEADOS" && <button type="button" className="wa-link" onClick={() => setTab("BLOQUEADOS")}>Ver bloqueados</button>}
           </div>
         </div>
         {picking && visible.length > 0 && (
@@ -658,13 +797,20 @@ function WaConversationsTab({ onChange }) {
             <div className="wa-empty" role="status">
               {listFailed ? "No se pudieron cargar las conversaciones. Reintentando…"
                 : loading || !listLoadedRef.current ? "Cargando conversaciones…"
-                : picking ? "No hay chats sin responder." : "Sin conversaciones."}
+                : activeFilters.length ? "Ningún chat con esos filtros."
+                : picking ? "No hay chats por atender." : "Sin conversaciones."}
             </div>
           )}
           {visible.map((c) => {
             const tags = splitWaTags(c.tags);
             const advisor = tags.includes("REQUIERE_ASESOR");
-            const state = c.blocked_at ? "Bloqueado" : advisor ? "Espera asesor" : c.bot_paused ? "Bot pausado" : advisorPauseUntil(c) ? "Asesor atendiendo" : "Bot";
+            const st = statusOf(c);
+            const pill = c.blocked_at ? { text: "Bloqueado", tone: "bad" }
+              : st === "POR_ATENDER" ? { text: advisor ? "Espera asesor" : "Sin responder", tone: advisor ? "bad" : "warn" }
+              : STATUS_PILL[st] || STATUS_PILL.OTRO;
+            const ch = channelOf(c);
+            const src = c.source && c.source !== "DIRECTO" ? SOURCES.find((x) => x.key === c.source) : null;
+            const chatLabels = labels.filter((l) => !["VENTA_LINEA", "KIOSCO", "REQUIERE_ASESOR"].includes(l.tag) && tags.includes(l.tag));
             return (
               <div key={c.id} className={picking ? "wa-pick-row" : undefined}>
               {picking && (
@@ -683,12 +829,16 @@ function WaConversationsTab({ onChange }) {
                 </span>
                 <span className="p">{c.last_direction === "OUT" ? "Tú: " : ""}{lastPreview(c)}</span>
                 <span className="pills">
-                  <span className={`wa-pill ${waNetworkOf(c.phone) === "WHATSAPP" ? "" : "info"}`}>{waChannelLabel(c.last_channel)}</span>
-                  <span className={`wa-pill ${state === "Bot" ? "ok" : "warn"}`}>{state}</span>
+                  <span className={`wa-net ${ch}`} title={CHANNELS.find((x) => x.key === ch)?.text}>{CHANNELS.find((x) => x.key === ch)?.short}</span>
+                  <span className={`wa-pill ${pill.tone}`}>{pill.text}</span>
                   {tags.includes("BOT_ATIENDE") && <span className="wa-pill ok">Bot elegido</span>}
-                  {c.unanswered && !picking && <span className="wa-pill warn">Sin responder</span>}
                   {picking && !c.window_open && <span className="wa-pill bad">Más de 24 h</span>}
-                  {tags.includes("SEGUIMIENTO") && <span className="wa-pill warn">Seguimiento</span>}
+                  {src && (
+                    <span className="wa-src" title={c.source_detail ? `Llegó por: ${c.source_detail}` : `Llegó por: ${src.text}`}>
+                      {src.text}{c.source === "ANUNCIO" && c.source_detail ? `: ${c.source_detail}` : ""}
+                    </span>
+                  )}
+                  {chatLabels.map((l) => <span key={l.tag} className={`wa-lbl c-${l.color || "gray"}`}>{l.name}</span>)}
                 </span>
                 </span>
               </button>
@@ -749,16 +899,29 @@ function WaConversationsTab({ onChange }) {
                   Meta no le entrega
                 </span>
               )}
-              {WA_LABELS.map((l) => {
+              {labels.map((l) => {
                 const on = hasTag(contact, l.tag);
                 return (
                   <button key={l.tag} type="button" aria-pressed={on}
-                    className={`wa-label-chip ${l.tone} ${on ? "is-on" : ""}`} onClick={() => toggleLabel(l.tag)}
-                    title={on ? `Quitar la etiqueta ${l.text}` : `Poner la etiqueta ${l.text}`}>
-                    {on ? "✓ " : "+ "}{l.text}
+                    className={`wa-label-chip c-${l.color || "gray"} ${on ? "is-on" : ""}`} onClick={() => toggleLabel(l.tag)}
+                    title={on ? `Quitar la etiqueta ${l.name}` : `Poner la etiqueta ${l.name}`}>
+                    {on ? "✓ " : "+ "}{l.name}
                   </button>
                 );
               })}
+              {newLabel === null ? (
+                <button type="button" className="wa-link" onClick={() => setNewLabel("")}
+                  title="Crear una etiqueta nueva. El color y el nombre se cambian en Configuración › Etiquetas del chat.">
+                  Nueva etiqueta
+                </button>
+              ) : (
+                <input className="wa-label-new" autoFocus maxLength={24} placeholder="Nombre y Enter" aria-label="Nombre de la etiqueta nueva"
+                  value={newLabel} onChange={(e) => setNewLabel(e.target.value)} onBlur={() => !newLabel.trim() && setNewLabel(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") createLabel();
+                    if (e.key === "Escape") setNewLabel(null);
+                  }} />
+              )}
             </div>
             {banner && <div className={`wa-banner ${banner.tone}`}>{banner.text}</div>}
             {offer && !saleOpen && canSell && (
@@ -767,6 +930,13 @@ function WaConversationsTab({ onChange }) {
                 <button type="button" className="wa-link" onClick={openSale}>Registrar venta</button>
               </div>
             )}
+            {(thread.pendingOrders || []).map((o) => (
+              <WaPendingOrder key={o.id} order={o} canConfirm={canSell} onDone={(r) => {
+                if (r.customerTold) showSuccess(`Venta #${r.saleNumber} creada. Al cliente ya le llegó el aviso de pedido confirmado.`);
+                else showWarning(`Venta #${r.saleNumber} creada, pero no se le pudo avisar al cliente por el chat. Escríbele tú.`);
+                loadThread(contact.id, true);
+              }} />
+            ))}
             <div className="wa-thread-msgs">
               {(thread.messages || []).map((m) => {
                 const k = bubbleKind(m);
@@ -788,6 +958,17 @@ function WaConversationsTab({ onChange }) {
                         <img src={m.template_params} alt={withoutMediaNote(m.body) || (m.direction === "IN" ? "Foto del cliente" : "Foto enviada")} loading="lazy" />
                       </a>
                     )}
+                    {adCard(m) && (
+                      <a className="wa-ad-card" href={adCard(m).url || adCard(m).image || undefined} target="_blank"
+                        rel="noopener noreferrer" title="Abrir la publicación">
+                        {adCard(m).image && <img src={adCard(m).image} alt="" loading="lazy" />}
+                        <span>
+                          <small>📣 Llegó desde {adCard(m).sourceType === "post" ? "una publicación" : "un anuncio"} de Facebook / Instagram</small>
+                          {adCard(m).headline && <strong>{adCard(m).headline}</strong>}
+                          {adCard(m).body && <em>{adCard(m).body}</em>}
+                        </span>
+                      </a>
+                    )}
                     {m.msg_type === "AUDIO" && m.template_params && (
                       <audio className="wa-audio" controls preload="metadata" src={m.template_params}>
                         <a href={m.template_params} target="_blank" rel="noopener noreferrer">Escuchar el audio</a>
@@ -797,6 +978,8 @@ function WaConversationsTab({ onChange }) {
                     <span className="txt">
                       {m.msg_type === "IMAGE" && m.template_params
                         ? withoutMediaNote(m.body)
+                        : adCard(m)
+                          ? ""
                         : reactionOf(m.body)
                           ? <><span className="wa-reaction">{reactionOf(m.body)}</span> Reaccionó a un mensaje</>
                         : m.msg_type === "AUDIO" || String(m.body || "").startsWith(AUDIO_MARK)

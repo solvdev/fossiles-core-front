@@ -46,7 +46,8 @@ function BotOrderCard({ order, canConfirm, onDone }) {
     setError("");
     try {
       const r = await confirmBotOrder(order.id, { reference: reference.trim(), paymentMethod: method });
-      onDone(`Venta #${r.saleNumber} creada desde el pedido del bot de ${order.customer_name || "WhatsApp"}.`);
+      onDone(`Venta #${r.saleNumber} creada desde el pedido del bot de ${order.customer_name || "WhatsApp"}. ${
+        r.customerTold ? "Al cliente ya le llegó el aviso de pedido confirmado." : "No se le pudo avisar por el chat: escríbele tú."}`);
     } catch (e) {
       setError(e.message);
       setBusy(false);
