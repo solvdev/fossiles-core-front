@@ -64,9 +64,20 @@ const reactionOf = (body) => {
   return text.startsWith(REACTION_MARK) ? text.slice(REACTION_MARK.length).replace(/\]$/, "").trim() : "";
 };
 
+/** Tarjeta del anuncio del que llegó el cliente (mensaje ANUNCIO): el sistema la guarda como JSON. null si no se lee. */
+const adCard = (m) => {
+  if (m.msg_type !== "ANUNCIO") return null;
+  try {
+    return JSON.parse(m.template_params) || {};
+  } catch (e) {
+    return {};
+  }
+};
+
 /** Vista corta del último mensaje en la bandeja. */
 const lastPreview = (c) => {
   if (reactionOf(c.last_body)) return `Reaccionó con ${reactionOf(c.last_body)}`;
+  if (c.last_type === "ANUNCIO") return "📣 Llegó desde un anuncio";
   if (c.last_type === "AUDIO" || String(c.last_body || "").startsWith(AUDIO_MARK)) {
     const heard = audioText(c.last_body);
     return `🎤 Audio${heard ? ` · ${heard}` : ""}`;
@@ -788,6 +799,17 @@ function WaConversationsTab({ onChange }) {
                         <img src={m.template_params} alt={withoutMediaNote(m.body) || (m.direction === "IN" ? "Foto del cliente" : "Foto enviada")} loading="lazy" />
                       </a>
                     )}
+                    {adCard(m) && (
+                      <a className="wa-ad-card" href={adCard(m).url || adCard(m).image || undefined} target="_blank"
+                        rel="noopener noreferrer" title="Abrir la publicación">
+                        {adCard(m).image && <img src={adCard(m).image} alt="" loading="lazy" />}
+                        <span>
+                          <small>📣 Llegó desde {adCard(m).sourceType === "post" ? "una publicación" : "un anuncio"} de Facebook / Instagram</small>
+                          {adCard(m).headline && <strong>{adCard(m).headline}</strong>}
+                          {adCard(m).body && <em>{adCard(m).body}</em>}
+                        </span>
+                      </a>
+                    )}
                     {m.msg_type === "AUDIO" && m.template_params && (
                       <audio className="wa-audio" controls preload="metadata" src={m.template_params}>
                         <a href={m.template_params} target="_blank" rel="noopener noreferrer">Escuchar el audio</a>
@@ -797,6 +819,8 @@ function WaConversationsTab({ onChange }) {
                     <span className="txt">
                       {m.msg_type === "IMAGE" && m.template_params
                         ? withoutMediaNote(m.body)
+                        : adCard(m)
+                          ? ""
                         : reactionOf(m.body)
                           ? <><span className="wa-reaction">{reactionOf(m.body)}</span> Reaccionó a un mensaje</>
                         : m.msg_type === "AUDIO" || String(m.body || "").startsWith(AUDIO_MARK)

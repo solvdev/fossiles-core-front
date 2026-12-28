@@ -187,6 +187,9 @@ export const deleteWaProductPhoto = (id) => send("DELETE", `/product-photos/phot
 export const lookupWaProducts = (q, categoryId) =>
   get("/lookup/products", categoryId ? { q, categoryId } : { q }, "No se pudieron buscar productos.");
 export const lookupWaCategories = () => get("/lookup/categories", {}, "No se pudieron cargar las categorías.");
+// Anuncios y publicaciones de Meta que traen clientes al chat
+export const getWaAds = () => get("/ads", {}, "No se pudieron cargar los anuncios.");
+export const updateWaAd = (id, body) => send("PUT", `/ads/${id}`, body, "No se pudo guardar el anuncio.");
 export const lookupWaKiosks = () => get("/lookup/kiosks", {}, "No se pudieron cargar los kioscos.");
 
 // Campañas
