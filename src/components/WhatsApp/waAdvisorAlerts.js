@@ -4,6 +4,8 @@
  * por usuario en este navegador, así que al resto del sistema no le aparece nada.
  */
 
+import notifSound from "assets/sounds/notif.mp3";
+
 export const WA_ALERTS_EVENT = "wa-advisor-alerts-changed";
 
 const userKey = () => {
@@ -35,13 +37,30 @@ const getAudio = () => {
   return audioCtx;
 };
 
+let notifAudio = null;
+
+/** El sonido de aviso (notif.mp3), cargado una sola vez. */
+const getNotif = () => {
+  if (notifAudio === null) {
+    try {
+      notifAudio = new Audio(notifSound);
+      notifAudio.preload = "auto";
+    } catch (_e) {
+      notifAudio = false;
+    }
+  }
+  return notifAudio || null;
+};
+
 /** Desbloquea el audio: los navegadores solo dejan sonar después de un clic o una tecla del usuario. */
 export const unlockWaAudio = () => {
   getAudio();
+  const a = getNotif();
+  if (a) a.load();
 };
 
-/** Un «pop-pop» corto y suave, del estilo de un mensaje nuevo en WhatsApp (dibujado aquí, no es su archivo). */
-export const playWaPop = () => {
+/** El «pop-pop» dibujado aquí: respaldo por si el archivo de sonido no se puede reproducir. */
+const playSynthPop = () => {
   const ctx = getAudio();
   if (!ctx) return;
   const blip = (start, from, to) => {
@@ -61,6 +80,22 @@ export const playWaPop = () => {
   const now = ctx.currentTime + 0.02;
   blip(now, 620, 900);
   blip(now + 0.13, 880, 1250);
+};
+
+/** Suena el aviso de mensaje nuevo: notif.mp3, y si el navegador no lo deja, el «pop-pop» de respaldo. */
+export const playWaPop = () => {
+  const a = getNotif();
+  if (!a) {
+    playSynthPop();
+    return;
+  }
+  try {
+    a.currentTime = 0;
+    const played = a.play();
+    if (played && played.catch) played.catch(() => playSynthPop());
+  } catch (_e) {
+    playSynthPop();
+  }
 };
 
 /** Activa o apaga el aviso. Al activar (es un clic) pide el permiso de notificaciones y suena una vez de prueba. */
