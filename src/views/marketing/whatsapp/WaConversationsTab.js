@@ -57,8 +57,16 @@ const audioText = (body) => {
   return text.startsWith(AUDIO_MARK) ? text.slice(AUDIO_MARK.length).trim().replace(/^«|»$/g, "") : "";
 };
 
+/** Reacción del cliente a un mensaje: el sistema la guarda como «[Reaccionó con 👍]». Devuelve el emoji o "". */
+const REACTION_MARK = "[Reaccionó con ";
+const reactionOf = (body) => {
+  const text = String(body || "").trim();
+  return text.startsWith(REACTION_MARK) ? text.slice(REACTION_MARK.length).replace(/\]$/, "").trim() : "";
+};
+
 /** Vista corta del último mensaje en la bandeja. */
 const lastPreview = (c) => {
+  if (reactionOf(c.last_body)) return `Reaccionó con ${reactionOf(c.last_body)}`;
   if (c.last_type === "AUDIO" || String(c.last_body || "").startsWith(AUDIO_MARK)) {
     const heard = audioText(c.last_body);
     return `🎤 Audio${heard ? ` · ${heard}` : ""}`;
@@ -781,7 +789,7 @@ function WaConversationsTab({ onChange }) {
                       </a>
                     )}
                     {m.msg_type === "AUDIO" && m.template_params && (
-                      <audio className="wa-audio" controls preload="none" src={m.template_params}>
+                      <audio className="wa-audio" controls preload="metadata" src={m.template_params}>
                         <a href={m.template_params} target="_blank" rel="noopener noreferrer">Escuchar el audio</a>
                       </audio>
                     )}
@@ -789,6 +797,8 @@ function WaConversationsTab({ onChange }) {
                     <span className="txt">
                       {m.msg_type === "IMAGE" && m.template_params
                         ? withoutMediaNote(m.body)
+                        : reactionOf(m.body)
+                          ? <><span className="wa-reaction">{reactionOf(m.body)}</span> Reaccionó a un mensaje</>
                         : m.msg_type === "AUDIO" || String(m.body || "").startsWith(AUDIO_MARK)
                           ? audioText(m.body) || (m.template_params ? "" : "🎤 Audio (no se pudo guardar)")
                           : m.body || (m.template_name ? `[Plantilla ${m.template_name}]` : "")}
