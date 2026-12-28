@@ -10,6 +10,7 @@ import WaBotRules from "./WaBotRules";
 import WaBotDocuments from "./WaBotDocuments";
 import WaQuickReplies from "./WaQuickReplies";
 import WaAds from "./WaAds";
+import WaChatLabels from "./WaChatLabels";
 
 const MODES = [
   ["OFF", "Apagado", "No sale ningún mensaje; las ventas no dejan factura ni oferta pendientes."],
@@ -278,6 +279,7 @@ function WaSettingsTab({ onSaved }) {
     ["redes", "Facebook e Instagram", fbOn || igOn ? [fbOn && "Messenger", igOn && "Instagram"].filter(Boolean).join(" y ") : "Apagado",
       fbOn || igOn ? "ok" : ""],
     ["anuncios", "Anuncios de Meta", "De qué producto es cada anuncio", ""],
+    ["etiquetas", "Etiquetas del chat", "Para clasificar las conversaciones", ""],
     ["respuestas-rapidas", "Respuestas rápidas", "Mensajes del asesor con /nombre", ""],
     ["respuestas", "Lo que dice el bot", "Tienda, pedido y temas", ""],
     ["documentos", "Documentos del bot", "Preguntas frecuentes y habilidades", ""],
@@ -790,6 +792,13 @@ function WaSettingsTab({ onSaved }) {
                   <Input type="textarea" rows={12} readOnly value={botPrompt} className="mt-2 small" />
                 </details>
               )}
+            </Panel>
+          )}
+
+          {current === "etiquetas" && (
+            <Panel title="Etiquetas del chat"
+              help="Las etiquetas sirven para clasificar las conversaciones y filtrarlas en la bandeja. Las ve y las pone cualquier asesor desde el chat. Al borrar una, se quita de todos los chats.">
+              <WaChatLabels />
             </Panel>
           )}
 
