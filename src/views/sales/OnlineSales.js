@@ -46,6 +46,7 @@ import StoreOrdersPanel from "../../components/onlineSales/StoreOrdersPanel";
 import PendingExchangeReceptions, { ReceptionReasonModal } from "../../components/onlineSales/PendingExchangeReceptions";
 import { carrierOf, fold, statusOf } from "../../components/onlineLedger/onlineLedgerHelper";
 import "../../components/onlineLedger/OnlineLedger.css";
+import OrderHistoryModal from "components/orderHistory/OrderHistoryModal";
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
@@ -599,6 +600,7 @@ const VOID_SITUATIONS = {
 // ─── Componente Principal ────────────────────────────────────────
 
 function OnlineSales() {
+  const [historyTarget, setHistoryTarget] = useState(null);
   const { hasRole, hasAnyRole, hasPermission } = useAuth();
   const canEditFel = canEditTaxInvoiceFel({ hasRole, hasAnyRole, hasPermission });
 
@@ -2395,6 +2397,8 @@ function OnlineSales() {
       )}
       <SheetAction tone="info" icon="nc-ruler-pencil" title="Editar" onClick={() => openEditForm(sale)} />
       <SheetAction icon="nc-single-copy-04" title="Imprimir hoja de envío" onClick={() => void printShipmentDocument(sale)} />
+      <SheetAction icon="nc-time-alarm" title="Historial: quién hizo qué y qué falta"
+        onClick={() => setHistoryTarget({ onlineSaleId: sale.id })} />
       {(() => {
         // Cambio y devolución siempre a la vista; solo se usan cuando la venta ya salió (como antes).
         const sent = sale.status === "ENVIADO" || sale.status === "ENTREGADO";
@@ -4397,6 +4401,8 @@ function OnlineSales() {
           </Card>
         </TabPane>
       </TabContent>
+
+      <OrderHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />
 
       {/* ═══ MODAL FORMULARIO ═══ */}
       <Modal isOpen={showForm} toggle={() => setShowForm(false)} size="lg" modalClassName="online-sale-form-modal">

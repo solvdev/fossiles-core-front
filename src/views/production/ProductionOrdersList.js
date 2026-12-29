@@ -39,6 +39,7 @@ import {
 } from "utils/productionOrderPrintHtml";
 import { isManagedCinchoOrderType, isCinchoOrderType } from "utils/cinchoProductionHelper";
 import { isLuisFelipeVendorFlow } from "utils/luisFelipeVendorHelper";
+import OrderHistoryModal from "components/orderHistory/OrderHistoryModal";
 
 const OP_EXPORT_HEADERS = [
   { label: "OP", value: "opCode" },
@@ -109,6 +110,7 @@ function ProductionOrdersList() {
 
   const [showForm, setShowForm] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [historyTarget, setHistoryTarget] = useState(null);
   // Orden sugerida por Reposición de kioscos: abre el formulario de nueva orden ya cargado. Se guarda aquí.
   const [prefillOrder, setPrefillOrder] = useState(null);
 
@@ -1031,6 +1033,9 @@ function ProductionOrdersList() {
                                     Tareas
                                   </span>
                                 </DropdownItem>
+                                <DropdownItem onClick={() => setHistoryTarget({ productionOrderId: order.id })}>
+                                  Historial
+                                </DropdownItem>
                                 {canEdit && (
                                   <DropdownItem onClick={() => handleEdit(order.id)}>Editar</DropdownItem>
                                 )}
@@ -1125,6 +1130,8 @@ function ProductionOrdersList() {
           </Card>
         </Col>
       </Row>
+
+      <OrderHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />
 
       <ProductionOrderForm
         orderId={selectedOrderId}

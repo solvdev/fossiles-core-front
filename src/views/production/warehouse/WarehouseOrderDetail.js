@@ -21,6 +21,7 @@ import {
   groupWarehouseUnits,
 } from "./warehouseUtils";
 import DispatchModal from "./DispatchModal";
+import OrderHistoryModal from "components/orderHistory/OrderHistoryModal";
 
 const clampQty = (raw, max) => {
   const n = Number(raw);
@@ -38,6 +39,7 @@ const WarehouseOrderDetail = ({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dispatchModal, setDispatchModal] = useState({ open: false, sale: null });
+  const [historyTarget, setHistoryTarget] = useState(null);
   const [unitSearch, setUnitSearch] = useState("");
   const [unitStatusFilter, setUnitStatusFilter] = useState(mode === "receipt" ? "PENDING" : "ALL");
   /** @type {[Record<string, number>, Function]} groupKey → qty a recibir */
@@ -327,6 +329,17 @@ const WarehouseOrderDetail = ({
         )}
       </Alert>
 
+      <div className="text-right mb-2">
+        <Button
+          size="sm"
+          color="info"
+          outline
+          onClick={() => setHistoryTarget({ productionOrderId: order.productionOrderId })}
+        >
+          Historial de la orden
+        </Button>
+      </div>
+
       {!isReceiptMode && (
         <Progress value={progress.pct} color={progress.pct >= 100 ? "success" : "info"} className="mb-3" style={{ height: 8 }} />
       )}
@@ -512,6 +525,18 @@ const WarehouseOrderDetail = ({
                     </span>
                   </Col>
                   <Col md="4" className="text-right">
+                    {shipment.onlineSaleId && (
+                      <Button
+                        size="sm"
+                        color="info"
+                        outline
+                        className="mr-1"
+                        title="Quién hizo qué y qué falta para enviar"
+                        onClick={() => setHistoryTarget({ onlineSaleId: shipment.onlineSaleId })}
+                      >
+                        Historial
+                      </Button>
+                    )}
                     {shipment.saleStatus !== "ENVIADO" && shipment.saleStatus !== "ENTREGADO" && (
                       <Button
                         size="sm"
@@ -556,6 +581,8 @@ const WarehouseOrderDetail = ({
           ))}
         </div>
       )}
+
+      <OrderHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />
 
       <DispatchModal
         isOpen={dispatchModal.open}

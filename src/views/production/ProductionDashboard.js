@@ -18,6 +18,7 @@ import { formatProductionOrderCodeDate, formatProductionOrderSelectLabel } from 
 import { buildLeatherView, fmtFt2, swatchFor } from "utils/leatherDemandReport";
 import LeatherDemandPanel from "./LeatherDemandPanel";
 import OrderProgressPanel from "./OrderProgressPanel";
+import OrderAttentionPanel from "./OrderAttentionPanel";
 
 const ACTIONS = [
   { label: "OPs", path: "/admin/production-orders", color: "primary" },
@@ -37,6 +38,7 @@ const TABS = [
   { key: "resumen", label: "Resumen" },
   { key: "avance", label: "Avance por orden" },
   { key: "cuero", label: "Cuero por color" },
+  { key: "detenidas", label: "Órdenes detenidas" },
 ];
 
 const STATUS = {
@@ -757,6 +759,7 @@ function ProductionDashboard() {
 
       {tab === "resumen" && resumenBody}
       {tab === "avance" && <OrderProgressPanel />}
+      {tab === "detenidas" && <OrderAttentionPanel />}
       {tab === "cuero" && (
         <LeatherDemandPanel data={leather} loading={leatherLoading} error={leatherError} onReload={loadLeather} />
       )}

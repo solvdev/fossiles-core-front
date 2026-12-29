@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, CardBody, CardHeader, Col, Input, Row, Spinner, Table } from "reactstrap";
 import { getOrderProgress } from "services/productionProgressService";
+import OrderHistoryModal from "components/orderHistory/OrderHistoryModal";
 import {
   LINE_STAGE_FILTERS,
   LOCATIONS,
@@ -392,7 +393,7 @@ function TasksTable({ tasks, todayYmd }) {
   );
 }
 
-function OrderRow({ order, open, onToggle, todayYmd, now }) {
+function OrderRow({ order, open, onToggle, onHistory, todayYmd, now }) {
   const s = order.stages || {};
   const due = deliveryLabel(order);
   const working = (order.tasks || []).filter((t) => t.status === "IN_PROGRESS");
@@ -419,6 +420,16 @@ function OrderRow({ order, open, onToggle, todayYmd, now }) {
           <span className="ml-auto d-flex align-items-center" style={{ gap: 6 }}>
             {order.deliveryDate && <span style={{ fontSize: 12, color: MUTED }}>Entrega {fmtDate(order.deliveryDate)}</span>}
             <Chip color={due.tone} bg={due.bg} border={due.bg} strong>{due.text}</Chip>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-info my-0"
+              style={{ padding: "1px 8px", fontSize: 12 }}
+              title="Quién hizo qué y qué falta"
+              onClick={(e) => { e.stopPropagation(); onHistory(order.orderId); }}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              Historial
+            </button>
           </span>
         </div>
 
@@ -581,6 +592,7 @@ const PAGE = 60;
 
 /** Avance de cada OP activa en piezas por etapa, qué se trabaja ahora y sus tareas. */
 export default function OrderProgressPanel() {
+  const [historyTarget, setHistoryTarget] = useState(null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -780,6 +792,7 @@ export default function OrderProgressPanel() {
                   order={o}
                   open={openOrders.has(o.orderId)}
                   onToggle={() => toggleOrder(o.orderId)}
+                  onHistory={(orderId) => setHistoryTarget({ productionOrderId: orderId })}
                   todayYmd={todayYmd}
                   now={now}
                 />
@@ -795,6 +808,7 @@ export default function OrderProgressPanel() {
           )}
         </CardBody>
       </Card>
+      <OrderHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />
     </div>
   );
 }
