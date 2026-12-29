@@ -605,6 +605,10 @@ export const confirmBotOrder = (id, { reference, paymentMethod }) =>
   botOrderRequest(`/${id}/confirm`, { method: 'POST', body: JSON.stringify({ reference, paymentMethod }) },
     'No se pudo confirmar el pedido.');
 
+/** Le escribe al cliente por WhatsApp pidiéndole el número de boleta, transferencia o autorización que falta. */
+export const askBotOrderPayment = (id) =>
+  botOrderRequest(`/${id}/ask`, { method: 'POST' }, 'No se pudo pedir el número al cliente.');
+
 export const discardBotOrder = (id, reason) =>
   botOrderRequest(`/${id}/discard`, { method: 'POST', body: JSON.stringify({ reason }) }, 'No se pudo descartar el pedido.');
 
