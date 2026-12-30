@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { confirmBotOrder, discardBotOrder, getBotOrders } from "../../services/onlineSaleService";
+import { askBotOrderPayment, confirmBotOrder, discardBotOrder, getBotOrders } from "../../services/onlineSaleService";
 import "./BotOrdersPanel.css";
 
 const METHODS = [
@@ -11,6 +11,11 @@ const METHOD_LABEL = Object.fromEntries(METHODS);
 const REFERENCE_LABEL = {
   DEPOSITO: "No. de boleta o transferencia",
   VISALINK: "No. de autorización VisaLink",
+};
+// Lo que el botón le pide al cliente, según la forma de pago con la que quedó el pedido.
+const ASK_LABEL = {
+  DEPOSITO: "Pedir la boleta al cliente",
+  VISALINK: "Pedir la autorización al cliente",
 };
 const REFRESH_MS = 60000;
 
@@ -33,6 +38,7 @@ function BotOrderCard({ order, canConfirm, onDone }) {
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(order.error || "");
+  const [askedAt, setAskedAt] = useState(order.asked_at || null);
   const needsRef = method !== "CONTRA_ENTREGA";
   const refId = `bo-ref-${order.id}`;
   const link = waLink(order.phone);
@@ -50,6 +56,20 @@ function BotOrderCard({ order, canConfirm, onDone }) {
         r.customerTold ? "Al cliente ya le llegó el aviso de pedido confirmado." : "No se le pudo avisar por el chat: escríbele tú."}`);
     } catch (e) {
       setError(e.message);
+      setBusy(false);
+    }
+  };
+
+  // Recordatorio: el pedido se queda igual, solo sale el mensaje por WhatsApp.
+  const ask = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await askBotOrderPayment(order.id);
+      setAskedAt(new Date().toISOString());
+    } catch (e) {
+      setError(e.message);
+    } finally {
       setBusy(false);
     }
   };
@@ -130,11 +150,18 @@ function BotOrderCard({ order, canConfirm, onDone }) {
           <button type="button" className="ol-btn primary" onClick={confirm} disabled={busy}>
             {busy ? "Guardando…" : "Confirmar y crear venta"}
           </button>
+          {ASK_LABEL[order.payment_method] && (
+            <button type="button" className="ol-btn" onClick={ask} disabled={busy}
+              title="Le escribe por WhatsApp pidiéndole el número para confirmar su pago">
+              {ASK_LABEL[order.payment_method]}
+            </button>
+          )}
           <button type="button" className="ol-btn quiet" onClick={discard} disabled={busy}>Descartar</button>
         </div>
       ) : (
         <p className="bo-sub">Necesitas permiso para crear ventas en línea para confirmarlo.</p>
       )}
+      {askedAt && <p className="bo-sub" role="status">Se le pidió por WhatsApp el {when(askedAt)}.</p>}
       {error && <p className="bo-error" role="alert">{error}</p>}
     </article>
   );
