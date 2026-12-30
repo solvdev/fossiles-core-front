@@ -467,7 +467,8 @@ body.wa-chat-page .main-panel > .footer, body.wa-chat-page .main-panel > .footer
 .wa-res-chart .head .t { font-size: 13px; font-weight: 600; }
 .wa-res-chart .head .s { font-size: 12px; color: var(--wa-muted); font-variant-numeric: tabular-nums; }
 .wa-res-chart .bars { display: flex; align-items: flex-end; gap: 2px; height: 96px; border-bottom: 1px solid var(--wa-line); }
-.wa-res-chart .col { flex: 1 1 0; min-width: 2px; height: 100%; position: relative; }
+/* padding: 0 porque la clase .col de Bootstrap le pone 15px por lado y las barras se salían del cuadro. */
+.wa-res-chart .col { flex: 1 1 0; min-width: 2px; height: 100%; position: relative; padding: 0; }
 .wa-res-chart .col i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 3px 3px 0 0; background: var(--wa-gray); }
 .wa-res-chart .col i.ok { background: var(--wa-accent); }
 .wa-res-chart .col i.read { background: var(--wa-info); }
