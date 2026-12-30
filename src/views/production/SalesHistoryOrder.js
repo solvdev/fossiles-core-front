@@ -30,6 +30,7 @@ import {
   lineKey,
   quantityFor,
 } from "./salesHistoryOrderUtils";
+import StopOrderModal from "components/production/StopOrderModal";
 import "./SalesHistoryOrder.css";
 
 const COVERAGE_OPTIONS = [
@@ -88,6 +89,8 @@ function SalesHistoryOrder() {
   const growthNumber = Number(growthPercent);
   const growthValid = growthPercent !== "" && Number.isFinite(growthNumber) && growthNumber >= -90 && growthNumber <= 500;
 
+  const [stopTarget, setStopTarget] = useState(null);
+
   const loadPeriods = useCallback(async () => {
     try {
       setPeriods((await getSalesHistoryPeriods()) || []);
@@ -96,7 +99,8 @@ function SalesHistoryOrder() {
     }
   }, []);
 
-  const loadSuggestion = useCallback(async () => {
+  // keepEdits === true: recarga tras parar una orden, sin borrar lo que ya se escribió en «A producir».
+  const loadSuggestion = useCallback(async (keepEdits) => {
     if (!growthValid) return;
     setLoading(true);
     try {
@@ -109,7 +113,7 @@ function SalesHistoryOrder() {
         countKioskStock,
       });
       setSuggestion(data);
-      setEdits({});
+      if (keepEdits !== true) setEdits({});
     } catch (error) {
       showError(error.message);
     } finally {
@@ -540,7 +544,27 @@ function SalesHistoryOrder() {
                             fmt(kioskStock)
                           )}
                         </td>
-                        <td className="text-right">{fmt(line.inProduction)}</td>
+                        <td className="text-right">
+                          {fmt(line.inProduction)}
+                          {(line.orders || []).map((o) => (
+                            <div key={o.orderId}>
+                              <Button
+                                color="link"
+                                size="sm"
+                                className="p-0"
+                                title="Parar esta orden y dejar solo lo que sí sigue"
+                                onClick={() =>
+                                  setStopTarget({
+                                    orderId: o.orderId,
+                                    highlight: { productCode: line.productCode, colorName: line.colorName },
+                                  })
+                                }
+                              >
+                                {o.code}: {fmt(o.pending)}
+                              </Button>
+                            </div>
+                          ))}
+                        </td>
                         <td className="text-right">{fmt(line.demand)}</td>
                         <td className="text-right">
                           <Input
@@ -684,6 +708,13 @@ function SalesHistoryOrder() {
           </Button>
         </ModalFooter>
       </Modal>
+
+      <StopOrderModal
+        orderId={stopTarget ? stopTarget.orderId : null}
+        highlight={stopTarget ? stopTarget.highlight : null}
+        onClose={() => setStopTarget(null)}
+        onChanged={() => loadSuggestion(true)}
+      />
     </div>
   );
 }
