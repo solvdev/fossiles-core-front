@@ -54,6 +54,7 @@ import ProductPrices from "views/products/ProductPrices.js";
 
 // Producción
 import ProductionOrdersList from "views/production/ProductionOrdersList.js";
+import SalesHistoryOrder from "views/production/SalesHistoryOrder.js";
 import DailyProductionPlan from "views/production/DailyProductionPlan.js";
 import TasksByTable from "views/production/TasksByTable.js";
 import DeskHistory from "views/production/deskhistory/DeskHistory.js";
@@ -692,6 +693,19 @@ const routes = [
           create: "PRODUCCION.ORDENES_PRODUCCION.CREAR",
           edit: "PRODUCCION.ORDENES_PRODUCCION.EDITAR",
           delete: "PRODUCCION.ORDENES_PRODUCCION.ELIMINAR",
+        },
+      },
+      {
+        // Sugiere la OPK del mes con el historial subido por Excel; la orden se guarda en Órdenes de Producción.
+        path: "/sales-history-order",
+        name: "Orden por historial",
+        mini: "OH",
+        component: <SalesHistoryOrder />,
+        layout: "/admin",
+        module: "PRODUCCION",
+        permissions: {
+          view: "PRODUCCION.ORDENES_PRODUCCION.VER",
+          create: "PRODUCCION.ORDENES_PRODUCCION.CREAR",
         },
       },
       {
