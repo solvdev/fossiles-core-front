@@ -40,6 +40,7 @@ import {
 import { isManagedCinchoOrderType, isCinchoOrderType } from "utils/cinchoProductionHelper";
 import { isLuisFelipeVendorFlow } from "utils/luisFelipeVendorHelper";
 import OrderHistoryModal from "components/orderHistory/OrderHistoryModal";
+import StopOrderModal from "components/production/StopOrderModal";
 
 const OP_EXPORT_HEADERS = [
   { label: "OP", value: "opCode" },
@@ -111,6 +112,7 @@ function ProductionOrdersList() {
   const [showForm, setShowForm] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [historyTarget, setHistoryTarget] = useState(null);
+  const [stopOrderId, setStopOrderId] = useState(null);
   // Orden sugerida por Reposición de kioscos: abre el formulario de nueva orden ya cargado. Se guarda aquí.
   const [prefillOrder, setPrefillOrder] = useState(null);
 
@@ -1039,6 +1041,11 @@ function ProductionOrdersList() {
                                 {canEdit && (
                                   <DropdownItem onClick={() => handleEdit(order.id)}>Editar</DropdownItem>
                                 )}
+                                {canEdit && order.status !== "CANCELLED" && order.status !== "DRAFT" && (
+                                  <DropdownItem onClick={() => setStopOrderId(order.id)}>
+                                    {order.stoppedQty > 0 ? "Parar o reanudar" : "Parar orden"}
+                                  </DropdownItem>
+                                )}
                                 {canDelete && <DropdownItem divider />}
                                 {canDelete && (
                                   <DropdownItem className="text-danger" onClick={() => handleDeleteClick(order.id)}>
@@ -1090,7 +1097,20 @@ function ProductionOrdersList() {
                               </div>
                             </div>
                           </td>
-                          <td>{getStatusBadge(order.status)}</td>
+                          <td>
+                            {getStatusBadge(order.status)}
+                            {order.stoppedQty > 0 && (
+                              <Badge
+                                color="warning"
+                                className="ml-1"
+                                style={{ cursor: canEdit ? "pointer" : "default" }}
+                                title="Piezas paradas que se pueden reanudar"
+                                onClick={canEdit ? () => setStopOrderId(order.id) : undefined}
+                              >
+                                {order.stoppedQty} paradas
+                              </Badge>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -1132,6 +1152,7 @@ function ProductionOrdersList() {
       </Row>
 
       <OrderHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />
+      <StopOrderModal orderId={stopOrderId} onClose={() => setStopOrderId(null)} onChanged={refresh} />
 
       <ProductionOrderForm
         orderId={selectedOrderId}
