@@ -45,10 +45,15 @@ export const downloadSalesHistoryTemplate = async () => {
   window.URL.revokeObjectURL(url);
 };
 
-/** Revisa (apply = false) o guarda el Excel del mes. Guardar reemplaza lo que hubiera de ese mes. */
-export const importSalesHistory = async (file, { year, month, apply = false }) => {
+/**
+ * Revisa (apply = false) o guarda el Excel del mes. Guardar reemplaza lo que hubiera de ese mes.
+ * corrections: { products: { clave: idProducto }, colors: { clave: idColor } } con lo elegido en la revisión
+ * (0 = omitir esas filas). Al guardar, el back recuerda esas equivalencias para los próximos archivos.
+ */
+export const importSalesHistory = async (file, { year, month, apply = false, corrections = null }) => {
   const form = new FormData();
   form.append("file", file);
+  if (corrections) form.append("corrections", JSON.stringify(corrections));
   const params = new URLSearchParams({ year: String(year), month: String(month), dryRun: apply ? "false" : "true" });
   const response = await fetch(`${BASE}/import?${params.toString()}`, {
     method: "POST",

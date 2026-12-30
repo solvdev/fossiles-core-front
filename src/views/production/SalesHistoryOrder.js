@@ -78,6 +78,9 @@ function SalesHistoryOrder() {
   const [preview, setPreview] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const [uploading, setUploading] = useState(false);
+  // Lo que la persona elige para las filas que no cuadraron: clave del archivo → id del sistema ("0" = omitir).
+  const [productFixes, setProductFixes] = useState({});
+  const [colorFixes, setColorFixes] = useState({});
 
   const periodLabel = `${MONTH_NAMES[month - 1]} ${year}`;
   const targetLabel = `${MONTH_NAMES[month - 1]} ${year + 1}`;
@@ -132,6 +135,8 @@ function SalesHistoryOrder() {
       const result = await importSalesHistory(file, { year, month, apply: false });
       setPreview(result);
       setPreviewFile(file);
+      setProductFixes({});
+      setColorFixes({});
     } catch (error) {
       showError(error.message);
     } finally {
@@ -143,7 +148,18 @@ function SalesHistoryOrder() {
     if (!previewFile) return;
     setUploading(true);
     try {
-      const result = await importSalesHistory(previewFile, { year, month, apply: true });
+      const toIds = (fixes) =>
+        Object.fromEntries(
+          Object.entries(fixes)
+            .filter(([, value]) => value !== "")
+            .map(([key, value]) => [key, Number(value)])
+        );
+      const result = await importSalesHistory(previewFile, {
+        year,
+        month,
+        apply: true,
+        corrections: { products: toIds(productFixes), colors: toIds(colorFixes) },
+      });
       showSuccess(`Historial de ${periodLabel} guardado: ${fmt(result.totalUnits)} unidades.`);
       setPreview(null);
       setPreviewFile(null);
@@ -178,6 +194,49 @@ function SalesHistoryOrder() {
   };
 
   const lines = useMemo(() => suggestion?.lines || [], [suggestion]);
+
+  const unmatchedProducts = preview?.unmatchedProducts || [];
+  const unmatchedColors = preview?.unmatchedColors || [];
+  const pendingFixes =
+    unmatchedProducts.filter((item) => !productFixes[item.key]).length +
+    unmatchedColors.filter((item) => !colorFixes[item.key]).length;
+  const hasFixes = Object.values(productFixes).some(Boolean) || Object.values(colorFixes).some(Boolean);
+
+  const renderFixSelect = (item, fixes, setFixes, allOptions, label) => {
+    const suggestedIds = new Set((item.suggestions || []).map((option) => option.id));
+    const optionText = (option) => (option.code ? `${option.code} · ${option.name}` : option.name);
+    return (
+      <Input
+        type="select"
+        bsSize="sm"
+        className={fixes[item.key] ? "sho-fix-done" : ""}
+        value={fixes[item.key] ?? ""}
+        onChange={(e) => setFixes((prev) => ({ ...prev, [item.key]: e.target.value }))}
+        aria-label={label}
+      >
+        <option value="">Elegir…</option>
+        {item.suggestions?.length > 0 ? (
+          <optgroup label="Parecidos">
+            {item.suggestions.map((option) => (
+              <option key={`s-${option.id}`} value={option.id}>
+                {optionText(option)}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+        <option value="0">Omitir (no guardar estas filas)</option>
+        <optgroup label="Todos">
+          {(allOptions || [])
+            .filter((option) => !suggestedIds.has(option.id))
+            .map((option) => (
+              <option key={option.id} value={option.id}>
+                {optionText(option)}
+              </option>
+            ))}
+        </optgroup>
+      </Input>
+    );
+  };
 
   const visibleLines = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -510,15 +569,82 @@ function SalesHistoryOrder() {
             <>
               <p className="mb-2">
                 Se reconocieron <strong>{fmt(preview.lines?.length)} productos</strong> con{" "}
-                <strong>{fmt(preview.totalUnits)} unidades</strong> vendidas.
+                <strong>{fmt(preview.totalUnits)} unidades</strong> vendidas
+                {unmatchedProducts.length + unmatchedColors.length > 0 ? ", sin contar lo que falta elegir abajo" : ""}.
                 {preview.replacesExisting ? ` Al guardar se reemplaza el historial que ya había de ${periodLabel}.` : ""}
               </p>
+              {unmatchedProducts.length === 0 && unmatchedColors.length === 0 && !preview.issues?.length ? (
+                <Alert color="success" className="py-2 small mb-0">
+                  Todas las filas con venta se reconocieron.
+                </Alert>
+              ) : null}
+
+              {unmatchedProducts.length > 0 || unmatchedColors.length > 0 ? (
+                <Alert color="warning" className="py-2 small">
+                  Hay cosas del Excel que no están igual en el sistema. Elige a qué corresponde cada una: el
+                  sistema lo recuerda para la próxima vez. Lo que dejes sin elegir no se guarda.
+                </Alert>
+              ) : null}
+
+              {unmatchedProducts.length > 0 ? (
+                <>
+                  <h6 className="sho-fix-title">Productos que no se encontraron</h6>
+                  <Table size="sm" className="small sho-fix-table">
+                    <thead>
+                      <tr>
+                        <th>En el Excel</th>
+                        <th className="text-right">Unidades</th>
+                        <th>Corresponde a</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unmatchedProducts.map((item) => (
+                        <tr key={item.key}>
+                          <td>
+                            {item.code && item.code.toLowerCase() !== "pendiente" ? <strong>{item.code} </strong> : null}
+                            {item.name}
+                            {!item.suggestions?.length ? <div className="sho-fix-hint">Sin parecidos en el sistema</div> : null}
+                          </td>
+                          <td className="text-right">{fmt(item.units)}</td>
+                          <td className="sho-fix-cell">
+                            {renderFixSelect(item, productFixes, setProductFixes, preview.products, `Producto para ${item.name}`)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </>
+              ) : null}
+
+              {unmatchedColors.length > 0 ? (
+                <>
+                  <h6 className="sho-fix-title">Colores que no se encontraron</h6>
+                  <Table size="sm" className="small sho-fix-table">
+                    <thead>
+                      <tr>
+                        <th>En el Excel</th>
+                        <th className="text-right">Unidades</th>
+                        <th>Corresponde a</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unmatchedColors.map((item) => (
+                        <tr key={item.key}>
+                          <td>«{item.text}»</td>
+                          <td className="text-right">{fmt(item.units)}</td>
+                          <td className="sho-fix-cell">
+                            {renderFixSelect(item, colorFixes, setColorFixes, preview.colors, `Color para ${item.text}`)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </>
+              ) : null}
+
               {preview.issues?.length > 0 ? (
                 <>
-                  <Alert color="warning" className="py-2 small">
-                    {preview.issues.length} fila(s) no se pudieron reconocer y no se guardan. Corrígelas en el Excel
-                    y vuelve a subirlo, o guarda sin ellas.
-                  </Alert>
+                  <h6 className="sho-fix-title">Filas con otro problema (no se guardan)</h6>
                   <div className="sho-issues">
                     <Table size="sm" className="small mb-0">
                       <thead>
@@ -540,11 +666,7 @@ function SalesHistoryOrder() {
                     </Table>
                   </div>
                 </>
-              ) : (
-                <Alert color="success" className="py-2 small mb-0">
-                  Todas las filas con venta se reconocieron.
-                </Alert>
-              )}
+              ) : null}
             </>
           ) : null}
         </ModalBody>
@@ -552,8 +674,13 @@ function SalesHistoryOrder() {
           <Button color="secondary" outline onClick={() => setPreview(null)} disabled={uploading}>
             Cancelar
           </Button>
-          <Button color="primary" onClick={confirmImport} disabled={uploading || !preview?.lines?.length}>
-            {uploading ? <Spinner size="sm" /> : "Guardar historial"}
+          {pendingFixes > 0 ? <span className="sho-fix-pending">{pendingFixes} sin elegir</span> : null}
+          <Button
+            color="primary"
+            onClick={confirmImport}
+            disabled={uploading || (!preview?.lines?.length && !hasFixes)}
+          >
+            {uploading ? <Spinner size="sm" /> : pendingFixes > 0 ? "Guardar sin esas filas" : "Guardar historial"}
           </Button>
         </ModalFooter>
       </Modal>
