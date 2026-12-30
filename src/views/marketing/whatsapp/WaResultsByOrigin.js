@@ -104,11 +104,11 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
   const linkedSales = sum(attributed, "sales");
   const linkedAmount = sum(attributed, "amount");
   const none = of("NINGUNO");
-  const noneKiosk = none.filter((r) => r.channel === "KIOSCO");
   const noneOnline = none.filter((r) => r.channel === "EN_LINEA");
-  const totalSales = sum(rows, "sales");
-  const totalAmount = sum(rows, "amount");
   const rmk = byOrigin.find((o) => o.key === "REMARKETING");
+  // Remarketing sale de las compras en kiosco (factura por WhatsApp y oferta): cuánto de eso regresó a un kiosco.
+  const rmkKioskAmount = sum(of("REMARKETING").filter((r) => r.channel === "KIOSCO"), "amount");
+  const rmkOnlineAmount = sum(of("REMARKETING").filter((r) => r.channel === "EN_LINEA"), "amount");
   const recompra = byOrigin.find((o) => o.key === "RECOMPRA");
 
   const prevRows = d.previous || [];
@@ -157,7 +157,7 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
         <div className="wa-kpi">
           <div className="k">Ventas ligadas a WhatsApp y la página</div>
           <div className="v">{q(linkedAmount)}</div>
-          <div className="s">{num(linkedSales)} ventas · {pct(linkedAmount, totalAmount)} de todo lo vendido</div>
+          <div className="s">{num(linkedSales)} ventas</div>
           <div className="s">{delta === null ? "Sin ventas ligadas en el periodo anterior"
             : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta))} % contra el periodo anterior (${q(prevLinked)})`}</div>
         </div>
@@ -168,10 +168,10 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
           <div className="s">{num(rmk.withCode)} usaron su código · {num(rmk.sales - rmk.confirmed)} recibieron oferta y compraron</div>
         </div>
         <div className="wa-kpi">
-          <div className="k">Todo lo vendido en el periodo</div>
-          <div className="v">{q(totalAmount)}</div>
-          <div className="s">{num(totalSales)} ventas, kioscos y en línea</div>
-          <div className="s">Sirve para ver el peso real de cada origen</div>
+          <div className="k">Remarketing que volvió al kiosco</div>
+          <div className="v">{q(rmkKioskAmount)}</div>
+          <div className="s">{num(rmk.kiosk)} ventas en kiosco de clientes que recibieron oferta o usaron su código</div>
+          <div className="s">En línea: {num(rmk.online)} ventas ({q(rmkOnlineAmount)})</div>
         </div>
         <div className="wa-kpi">
           <div className="k">Costo (mensajes + IA)</div>
@@ -221,17 +221,17 @@ function WaResultsByOrigin({ d, days, baseline, msgCostUsd, aiCostUsd, view = "G
               ))}
               <tr className="wa-org-muted">
                 <td>
-                  <b>Sin relación con WhatsApp del sistema ni la página</b>
+                  <b>Venta en línea sin chat en el sistema</b>
                   <div className="wa-hint">
-                    Kioscos: {num(sum(noneKiosk, "sales"))} ventas ({q(sum(noneKiosk, "amount"))}).
-                    {" "}Venta en línea registrada a mano, sin chat en el sistema: {num(sum(noneOnline, "sales"))} ventas ({q(sum(noneOnline, "amount"))})
+                    Registrada a mano, sin conversación en el sistema ni pedido de la página
                     {noneOnline.length > 0 && ` — ${noneOnline.map((r) => `${NETWORK[r.network] || r.network || "sin red"} ${num(r.sales)}`).join(", ")}`}.
+                    {" "}La venta normal de los kioscos no se muestra aquí: solo lo que pasó por WhatsApp.
                   </div>
                 </td>
-                <td className="text-end big">{num(sum(none, "sales"))}</td>
-                <td className="text-end"><b>{q(sum(none, "amount"))}</b></td>
+                <td className="text-end big">{num(sum(noneOnline, "sales"))}</td>
+                <td className="text-end"><b>{q(sum(noneOnline, "amount"))}</b></td>
                 <td className="text-end">—</td><td>—</td><td>—</td><td className="text-end">—</td>
-                <td className="text-end">{q(prevOf("NINGUNO"))}</td>
+                <td className="text-end">—</td>
               </tr>
             </tbody>
           </table>
