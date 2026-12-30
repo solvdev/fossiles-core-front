@@ -183,8 +183,20 @@
   padding: 24px 8px !important;
 }
 
-.sho-muted {
-  color: #a09a94;
+.sho-kiosk-warn {
+  display: inline-block;
+  background: #fff4d6;
+  color: #7a4b00;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sho-kiosk-warn-text {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 400;
 }
 
 .sho-abc {

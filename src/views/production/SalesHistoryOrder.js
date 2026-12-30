@@ -64,7 +64,8 @@ function SalesHistoryOrder() {
   const [month, setMonth] = useState(initial.month);
   const [growthPercent, setGrowthPercent] = useState("0");
   const [coverageMonths, setCoverageMonths] = useState(1);
-  const [countKioskStock, setCountKioskStock] = useState(true);
+  // Lo que ya hay en kioscos es un aviso: solo resta si el usuario lo pide.
+  const [countKioskStock, setCountKioskStock] = useState(false);
   const [useRecentWhenHigher, setUseRecentWhenHigher] = useState(false);
 
   const [periods, setPeriods] = useState([]);
@@ -199,6 +200,15 @@ function SalesHistoryOrder() {
     });
     return { opk, opc, total: opk + opc };
   }, [lines, edits]);
+
+  // Líneas que se van a producir aunque los kioscos ya tengan lo de todo el mes.
+  const coveredByKiosks = useMemo(
+    () =>
+      lines.filter(
+        (line) => quantityFor(line, edits) > 0 && line.demand > 0 && (Number(line.kioskStock) || 0) >= line.demand
+      ).length,
+    [lines, edits]
+  );
 
   const openOrder = (kind) => {
     const prefill = buildHistoryOrder(kind, lines, edits, {
@@ -354,6 +364,14 @@ function SalesHistoryOrder() {
             </Alert>
           ) : null}
 
+          {!countKioskStock && coveredByKiosks > 0 ? (
+            <Alert color="warning" className="py-2 small">
+              <strong>{fmt(coveredByKiosks)} producto(s)</strong> de la orden ya tienen en kioscos lo que se vendió
+              en todo el mes. Están marcados en la tabla: se producen igual, a menos que les bajes la cantidad o
+              marques «Descontar lo que ya está en kioscos».
+            </Alert>
+          ) : null}
+
           <div className="sho-tiles">
             <div className="sho-tile">
               <span className="sho-tile-label">Vendido en {periodLabel}</span>
@@ -433,6 +451,9 @@ function SalesHistoryOrder() {
                   visibleLines.map((line) => {
                     const key = lineKey(line);
                     const trend = TREND_LABEL[line.trend];
+                    const kioskStock = Number(line.kioskStock) || 0;
+                    const kioskWarning =
+                      !countKioskStock && line.demand > 0 && kioskStock >= line.demand && quantityFor(line, edits) > 0;
                     return (
                       <tr key={key}>
                         <td>
@@ -450,7 +471,16 @@ function SalesHistoryOrder() {
                         <td className="text-right">{fmt(line.historySold)}</td>
                         <td className="text-right">{Math.round(Number(line.recentMonthly) || 0) || "—"}</td>
                         <td className="text-right">{fmt(line.warehouseStock)}</td>
-                        <td className={`text-right${countKioskStock ? "" : " sho-muted"}`}>{fmt(line.kioskStock)}</td>
+                        <td className="text-right">
+                          {kioskWarning ? (
+                            <span className="sho-kiosk-warn" title="En kioscos ya hay lo que se vendió en todo el mes">
+                              ⚠ {fmt(kioskStock)}
+                              <span className="sho-kiosk-warn-text">ya cubre el mes</span>
+                            </span>
+                          ) : (
+                            fmt(kioskStock)
+                          )}
+                        </td>
                         <td className="text-right">{fmt(line.inProduction)}</td>
                         <td className="text-right">{fmt(line.demand)}</td>
                         <td className="text-right">
