@@ -273,3 +273,38 @@
     margin-left: 0;
   }
 }
+
+/* Revisión del Excel: elegir a qué producto o color corresponde lo que no cuadró. */
+
+.sho-fix-title {
+  margin: 14px 0 4px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #2c2a28;
+  text-transform: none;
+}
+
+.sho-fix-table td {
+  vertical-align: middle;
+}
+
+.sho-fix-cell {
+  width: 52%;
+  min-width: 220px;
+}
+
+.sho-fix-done {
+  border-color: #1e6b34;
+  background: #f1f8f3;
+}
+
+.sho-fix-hint {
+  font-size: 0.74rem;
+  color: #8a5a00;
+}
+
+.sho-fix-pending {
+  margin-right: auto;
+  font-size: 0.84rem;
+  color: #8a5a00;
+}
