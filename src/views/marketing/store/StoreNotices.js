@@ -11,15 +11,16 @@ const KEYS = ["STORE_NOTIFY_ORDER", "STORE_ORDER_TEMPLATE", "STORE_NOTIFY_GUIDE"
   "STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "STORE_CANCELLED_TEMPLATE_TEXT",
   "STORE_UNPAID_TEMPLATE", "STORE_UNPAID_TEMPLATE_TEXT",
   "STORE_ASK_PAY_TEMPLATE", "STORE_ASK_PAY_TEMPLATE_TEXT",
+  "STORE_NOTIFY_INVOICE", "STORE_INVOICE_TEMPLATE", "STORE_INVOICE_TEMPLATE_TEXT",
   "STORE_SMTP_HOST", "STORE_SMTP_PORT", "STORE_SMTP_USER", "STORE_SMTP_PASSWORD", "STORE_SMTP_FROM_NAME"];
 const TEMPLATE_KEY = { STORE_NOTIFY_ASK_CARD: "ASK_CARD", STORE_NOTIFY_ASK_COD: "ASK_COD", STORE_NOTIFY_ORDER: "ORDER", STORE_NOTIFY_CONFIRMED: "CONFIRMED", STORE_NOTIFY_GUIDE: "GUIDE",
-  STORE_NOTIFY_CANCELLED: "CANCELLED", UNPAID: "UNPAID", ASK_PAY: "ASK_PAY" };
+  STORE_NOTIFY_CANCELLED: "CANCELLED", STORE_NOTIFY_INVOICE: "INVOICE", UNPAID: "UNPAID", ASK_PAY: "ASK_PAY" };
 // Avisos que no salen solos: los manda una persona con un botón.
 const MANUAL = ["UNPAID", "ASK_PAY"];
 const TEXT_KEY = { STORE_NOTIFY_ASK_CARD: "STORE_ASK_CARD_TEMPLATE_TEXT", STORE_NOTIFY_ASK_COD: "STORE_ASK_COD_TEMPLATE_TEXT",
   STORE_NOTIFY_ORDER: "STORE_ORDER_TEMPLATE_TEXT", STORE_NOTIFY_CONFIRMED: "STORE_CONFIRMED_TEMPLATE_TEXT",
   STORE_NOTIFY_GUIDE: "STORE_GUIDE_TEMPLATE_TEXT", STORE_NOTIFY_CANCELLED: "STORE_CANCELLED_TEMPLATE_TEXT", UNPAID: "STORE_UNPAID_TEMPLATE_TEXT",
-  ASK_PAY: "STORE_ASK_PAY_TEMPLATE_TEXT" };
+  ASK_PAY: "STORE_ASK_PAY_TEMPLATE_TEXT", STORE_NOTIFY_INVOICE: "STORE_INVOICE_TEMPLATE_TEXT" };
 // Avisos por correo: título y cuándo sale cada uno.
 const EMAILS = [
   ["STORE_EMAIL_ORDER", "Recibimos tu pedido", "Al entrar el pedido, con productos, total y enlace de seguimiento."],
@@ -29,7 +30,7 @@ const EMAILS = [
   ["STORE_EMAIL_INVOICE", "Tu factura electrónica", "Sale sola al emitir en Core la factura del pedido, a su NIT o como consumidor final."],
 ];
 // Datos de muestra para la vista previa (los mismos que ve Meta al revisar).
-const EXAMPLE = { ASK_PAY: ["María", "Q 317.00", "número de boleta o de transferencia"], ASK_CARD: ["María", "W261221-C8102C99", "Q 334.00"],
+const EXAMPLE = { INVOICE: ["María", "A1B2C3D4-1234567890", "Q 619.00"], ASK_PAY: ["María", "Q 317.00", "número de boleta o de transferencia"], ASK_CARD: ["María", "W261221-C8102C99", "Q 334.00"],
   ASK_COD: ["María", "W261221-C8102C99", "Q 334.00", "11 calle 15-25 zona 3, Villa Nueva, Guatemala"], ORDER: ["María", "W261221-C8102C99", "pago contra entrega"], CONFIRMED: ["María", "W261221-C8102C99"], CANCELLED: ["María", "W261221-C8102C99"], UNPAID: ["María", "Bolso Dama Angela, Billetera Edward", "https://fossilescorp.com/carrito"], GUIDE: ["María", "W261221-C8102C99", "Cargo Expreso", "123456789"] };
 const preview = (text, values) => (text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
 const STATUS = {
@@ -142,7 +143,9 @@ function StoreNotices() {
         <div style={{ background: "#e7f8ee", border: "1px solid #cdebd8", borderRadius: 8, padding: "8px 12px", marginTop: 6, whiteSpace: "pre-wrap" }}>
           <div className="wa-hint" style={{ marginBottom: 2 }}>Así le llega al cliente</div>
           {preview(draft, EXAMPLE[t.key])}
+          {t.button && <div style={{ borderTop: "1px solid #cdebd8", marginTop: 8, paddingTop: 6, textAlign: "center", color: "#0b6bcb", fontWeight: 600 }}>↗ {t.button}</div>}
         </div>
+        {t.button && <span className="wa-hint">El botón «{t.button}» lo pone el sistema con el enlace de cada factura; no se escribe en el texto.</span>}
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
           <span style={{ color, fontWeight: 600 }}>● {label}</span>
           {canSend && (
@@ -225,6 +228,8 @@ function StoreNotices() {
           {notice("STORE_NOTIFY_GUIDE", "STORE_GUIDE_TEMPLATE", "Tu pedido va en camino", "Cuando el pedido ya tiene guía.")}
           {notice("STORE_NOTIFY_CANCELLED", "STORE_CANCELLED_TEMPLATE", "Tu pedido fue cancelado",
             "Al descartar un pedido por confirmar, o al cancelar o anular su venta.")}
+          {notice("STORE_NOTIFY_INVOICE", "STORE_INVOICE_TEMPLATE", "Tu factura electrónica",
+            "Al generar la factura FEL de una venta en línea, con botón para verla. Sin plantilla aprobada solo le llega a quien escribió en las últimas 24 horas.")}
           {notice("UNPAID", "STORE_UNPAID_TEMPLATE", "Dejaste tu pedido sin terminar",
             "No sale sola: la envía venta en línea desde la pestaña Sin terminar. Meta la revisa como plantilla de marketing.")}
           {notice("ASK_PAY", "STORE_ASK_PAY_TEMPLATE", "Pedir la boleta o la autorización",
